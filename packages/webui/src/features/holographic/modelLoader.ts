@@ -740,6 +740,18 @@ export function loadMapMinimapImage(
           resolve(null);
         }
       };
+      // Canvas-clean load: in the packaged app the pack URL lives on a
+      // DIFFERENT origin (http://asset.localhost vs the webview's
+      // http://tauri.localhost), so a plain load cross-origin-taints every
+      // canvas the art lands on — the replay clip's GIF/WebP encoders
+      // (getImageData) and every share-shot toBlob then die with "The canvas
+      // has been tainted by cross-origin data" (2026-11-29 GIF-export
+      // report). The asset protocol answers every asset response with
+      // Access-Control-Allow-Origin: <window origin>, so the request
+      // succeeds and the decoded image stays origin-clean; the attribute
+      // is a no-op for the same-origin dev / embedded-copy URLs.
+      // It MUST precede src — the load's CORS mode is fixed when it starts.
+      img.crossOrigin = "anonymous";
       img.src = url;
     };
     attempt(firstExt, false);
