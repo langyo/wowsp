@@ -189,6 +189,12 @@
   }
 
   &__list-scroll__inner {
+    display: flex;
+    flex-direction: column;
+    /* Fills the viewport while short so a pane-level empty state can
+       center in it (the phone build's acquisition page); the populated
+       rail overflows the same way it did as a plain block. */
+    min-height: 100%;
     padding: 0.25rem 0.75rem 1rem;
   }
 
@@ -201,11 +207,16 @@
   }
 
   /* Phone build's acquisition empty state — the two prominent actions
-     (HTML file picker + desktop pairing wizard). */
+     (HTML file picker + desktop pairing wizard). The rail head keeps its
+     chrome above, so the block centres within the scroll viewport: auto
+     margins (hikari's safe-centering recipe) centre while there is room
+     and collapse to zero on a short window, where justify-content would
+     clip the overflowed top half out of the scrollport's reach. */
   &__acquire {
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
+    margin-block: auto;
     padding: 1rem 0.75rem 0.5rem;
   }
 
