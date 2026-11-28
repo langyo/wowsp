@@ -466,6 +466,53 @@ describe("minimap pack era fallback", () => {
     expect(resolveMapMinimapUrl(STEM)).toBe(`/models/maps/minimaps/${STEM}.webp`);
   });
 
+  it("loadMapMinimapImage loads the art CORS-clean (canvas-safe)", async () => {
+    // The decoded art is drawn into canvases whose pixels get READ — the
+    // replay clip's GIF/WebP encoders (getImageData) and the share shots
+    // (toBlob). In the packaged app the pack URL is a different origin
+    // (asset.localhost vs tauri.localhost), so the load must ride
+    // anonymous CORS or every pixel read dies with "The canvas has been
+    // tainted by cross-origin data". The attribute must also land BEFORE
+    // src — the load's CORS mode is fixed when it starts — and the
+    // cross-era retry (a fresh Image each attempt) must repeat it.
+    const ops: string[] = [];
+    const instances: Array<{ onload: (() => void) | null; onerror: (() => void) | null }> = [];
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        instances.push(this as never);
+      }
+      set crossOrigin(v: string) {
+        ops.push(`crossOrigin:${v}`);
+      }
+      set src(v: string) {
+        ops.push(`src:${v}`);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+
+    const pending = loadMapMinimapImage(STEM);
+    await Promise.resolve(); // let the loader create the first image
+    expect(instances.length).toBe(1);
+    expect(ops.slice(0, 2)).toEqual([
+      "crossOrigin:anonymous",
+      expect.stringContaining(`src:/models/maps/minimaps/${STEM}.`),
+    ]);
+
+    // The .webp miss retries .png on a SECOND Image — still CORS-clean.
+    instances[0]!.onerror!();
+    await Promise.resolve();
+    expect(instances.length).toBe(2);
+    expect(ops[ops.length - 2]).toBe("crossOrigin:anonymous");
+    expect(ops[ops.length - 1]).toContain(`src:/models/maps/minimaps/${STEM}.png`);
+
+    // Both eras missed: settle WITHOUT a load so the one-way family flag
+    // stays untouched for the flipping tests below.
+    instances[1]!.onerror!();
+    await expect(pending).resolves.toBeNull();
+  });
+
   it("loadMapMinimapImage locks the family only after the .png retry loads", async () => {
     const instances: Array<{ src: string; onload: (() => void) | null; onerror: (() => void) | null }> = [];
     class FakeImage {
