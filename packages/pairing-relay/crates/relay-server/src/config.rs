@@ -374,6 +374,7 @@ mod tests {
     fn the_store_parses_the_full_knob_set() {
         // The parse rules (blank→unset, bool spellings, min clamps) survive
         // the migration — now over the store layer instead of the env layer.
+        let _lock = crate::deployment::override_lock();
         crate::deployment::set_override_for_tests("wowsp.data_dir", vec!["./d".to_string()]);
         crate::deployment::set_override_for_tests(
             "wowsp.public_url",
@@ -430,6 +431,7 @@ mod tests {
     fn blank_store_values_mean_unset() {
         // The store layer keeps the same blank-means-unset rule the env
         // layer used to have: a whitespace-only file value is dropped.
+        let _lock = crate::deployment::override_lock();
         crate::deployment::set_override_for_tests("wowsp.notice", vec!["  ".to_string()]);
         let mut c = Config::default();
         c.apply_store();
