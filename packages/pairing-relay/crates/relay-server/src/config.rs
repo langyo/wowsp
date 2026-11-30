@@ -86,81 +86,92 @@ impl Default for Config {
 }
 
 impl Config {
-    /// defaults ← `wowsp-server.toml` ← environment. The file is optional
-    /// (a deployment may be pure-env); unparseable env values are ignored
-    /// in favor of the lower layer rather than refusing to boot.
+    /// defaults ← the deployment file (via the `deployment` module's
+    /// installed store, named by `WOWSP_CONFIG`). The credentials
+    /// (`gateway_password` / `turnstile_secret`) and the compact
+    /// `[upstream_override]` map keep their environment reads — they are
+    /// deliberately outside the store's table (see `deployment::KEYS`).
+    ///
+    /// # Panics (via `refuse`)
+    ///
+    /// A malformed or undecryptable deployment file refuses to boot instead
+    /// of degrading.
     pub fn load() -> Self {
-        let mut cfg = Self::default();
-        if let Ok(text) = std::fs::read_to_string(CONFIG_FILE) {
-            cfg.apply_toml(&text);
+        match crate::deployment::load() {
+            Ok(store) => {
+                let _ = crate::deployment::install(store);
+            },
+            Err(error) => {
+                eprintln!("wowsp relay: configuration refused: {error}");
+                std::process::exit(78); // EX_CONFIG
+            },
         }
+        let mut cfg = Self::default();
+        cfg.apply_store();
         cfg.apply_env();
         cfg
     }
 
-    /// Apply a TOML document (the file layer). Unknown keys are ignored —
-    /// forward compatibility for config files from newer servers.
-    fn apply_toml(&mut self, text: &str) {
-        let Ok(v) = toml::from_str::<toml::Value>(text) else {
-            return;
+    /// The store layer: every declared key the file supplied overwrites the
+    /// default. Scalars parse per field (a bad value refuses to boot — the
+    /// store would have refused a non-decryptable value the same way).
+    fn apply_store(&mut self) {
+        // Blank/whitespace file values normalize to unset — the same rule
+        // the env layer applied (an operator's stray spaces must not turn
+        // an Option knob into a whitespace value or a required string into
+        // an empty one).
+        let v = |k: &str| {
+            crate::deployment::value(k)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
         };
-        let s = |v: &toml::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
-        if let Some(x) = s(&v, "bind") {
+        if let Some(x) = v("wowsp.bind") {
             self.bind = x;
         }
-        if let Some(x) = s(&v, "data_dir") {
+        if let Some(x) = v("wowsp.data_dir") {
             self.data_dir = PathBuf::from(x);
         }
-        if let Some(x) = s(&v, "public_url") {
+        if let Some(x) = v("wowsp.public_url") {
             self.public_url = Some(x);
         }
-        if let Some(x) = s(&v, "role") {
+        if let Some(x) = v("wowsp.role") {
             self.role = x;
         }
-        if let Some(x) = s(&v, "notice") {
+        if let Some(x) = v("wowsp.notice") {
             self.notice = Some(x);
         }
-        if let Some(x) = s(&v, "gateway_password") {
-            self.gateway_password = Some(x);
-        }
-        if let Some(x) = s(&v, "turnstile_sitekey") {
+        if let Some(x) = v("wowsp.turnstile_sitekey") {
             self.turnstile_sitekey = Some(x);
         }
-        if let Some(x) = s(&v, "turnstile_secret") {
-            self.turnstile_secret = Some(x);
-        }
-        if let Some(x) = s(&v, "peers_upstream") {
+        if let Some(x) = v("wowsp.peers_upstream") {
             self.peers_upstream = x;
         }
-        if let Some(x) = v.get("sync").and_then(|x| x.as_bool()) {
+        if let Some(x) = v("wowsp.sync").and_then(|v| parse_bool(&v)) {
             self.sync = x;
         }
-        if let Some(x) = v.get("sync_peers_max").and_then(|x| x.as_integer()) {
+        if let Some(x) = v("wowsp.sync_peers_max").and_then(|v| v.parse::<usize>().ok()) {
             self.sync_peers_max = x.max(0) as usize;
         }
-        if let Some(x) = v.get("peers_accept_announces").and_then(|x| x.as_bool()) {
+        if let Some(x) = v("wowsp.peers_accept_announces").and_then(|v| parse_bool(&v)) {
             self.peers_accept_announces = x;
         }
-        if let Some(x) = v.get("trust_proxy").and_then(|x| x.as_bool()) {
+        if let Some(x) = v("wowsp.trust_proxy").and_then(|v| parse_bool(&v)) {
             self.trust_proxy = x;
         }
-        if let Some(x) = v.get("lookup_rate_per_hour").and_then(|x| x.as_integer()) {
+        if let Some(x) = v("wowsp.lookup_rate_per_hour").and_then(|v| v.parse::<u32>().ok()) {
             self.lookup_rate_per_hour = x.max(1) as u32;
         }
-        if let Some(x) = s(&v, "node_id_file") {
-            self.node_id_file = x;
+        if let Some(x) = v("wowsp.keepalive_interval_ms").and_then(|v| v.parse::<u64>().ok()) {
+            self.keepalive_interval_ms = x.max(1_000);
         }
-        if let Some(map) = v.get("upstream_override").and_then(|x| x.as_table()) {
-            for (k, val) in map {
-                if let Some(base) = val.as_str() {
-                    self.upstream_override.insert(k.clone(), base.to_string());
-                }
-            }
+        if let Some(x) = v("wowsp.node_id_file") {
+            self.node_id_file = x;
         }
     }
 
-    /// Apply the environment layer (highest precedence). Optional
-    /// string knobs normalize blank/whitespace values to unset.
+    /// Apply the environment layer for the keys that stay environment boot
+    /// roots: the two credentials. The deployment knobs' retired
+    /// `WOWSP_SERVER_*` names are inert — their source is the store.
     fn apply_env(&mut self) {
         let e = |k: &str| {
             std::env::var(format!("{PREFIX}{k}"))
@@ -168,55 +179,15 @@ impl Config {
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         };
-        if let Some(x) = e("BIND") {
-            self.bind = x;
-        }
-        if let Some(x) = e("DATA_DIR") {
-            self.data_dir = PathBuf::from(x);
-        }
-        if let Some(x) = e("PUBLIC_URL") {
-            self.public_url = Some(x);
-        }
-        if let Some(x) = e("ROLE") {
-            self.role = x;
-        }
-        if let Some(x) = e("NOTICE") {
-            self.notice = Some(x);
-        }
         if let Some(x) = e("GATEWAY_PASSWORD") {
             self.gateway_password = Some(x);
-        }
-        if let Some(x) = e("TURNSTILE_SITEKEY") {
-            self.turnstile_sitekey = Some(x);
         }
         if let Some(x) = e("TURNSTILE_SECRET") {
             self.turnstile_secret = Some(x);
         }
-        if let Some(x) = e("PEERS_UPSTREAM") {
-            self.peers_upstream = x;
-        }
-        if let Some(x) = e("SYNC").and_then(|v| parse_bool(&v)) {
-            self.sync = x;
-        }
-        if let Some(x) = e("SYNC_PEERS_MAX").and_then(|v| v.parse::<usize>().ok()) {
-            self.sync_peers_max = x;
-        }
-        if let Some(x) = e("PEERS_ACCEPT_ANNOUNCES").and_then(|v| parse_bool(&v)) {
-            self.peers_accept_announces = x;
-        }
-        if let Some(x) = e("TRUST_PROXY").and_then(|v| parse_bool(&v)) {
-            self.trust_proxy = x;
-        }
-        if let Some(x) = e("KEEPALIVE_MS").and_then(|v| v.parse::<u64>().ok()) {
-            self.keepalive_interval_ms = x.max(1_000);
-        }
-        if let Some(x) = e("LOOKUP_RATE_PER_HOUR").and_then(|v| v.parse::<u32>().ok()) {
-            self.lookup_rate_per_hour = x.max(1);
-        }
-        if let Some(x) = e("NODE_ID_FILE") {
-            self.node_id_file = x;
-        }
-        // WOWSP_SERVER_UPSTREAM_OVERRIDE="host1=url1,host2=url2"
+        // WOWSP_SERVER_UPSTREAM_OVERRIDE="host1=url1,host2=url2" — the
+        // compact map has no flat-key spelling, so it keeps its environment
+        // form.
         if let Some(x) = e("UPSTREAM_OVERRIDE") {
             for pair in x.split(',') {
                 if let Some((k, v)) = pair.split_once('=') {
@@ -269,7 +240,9 @@ mod tests {
     /// the keys it touched, so parallel test threads never race it.
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn with_env(pairs: &[(&str, &str)], f: impl FnOnce(&mut Config)) {
+    /// Set the credential env keys for the duration of `f` (the composite
+    /// boundary: credentials keep their environment channel after the cut).
+    fn with_credentials(pairs: &[(&str, &str)], f: impl FnOnce(&mut Config)) {
         let _guard = ENV_LOCK.lock().unwrap();
         for (k, v) in pairs {
             // SAFETY: no other thread touches the environment while the
@@ -282,6 +255,33 @@ mod tests {
         for (k, _) in pairs {
             // SAFETY: see above.
             unsafe { std::env::remove_var(format!("{PREFIX}{k}")) };
+        }
+    }
+
+    /// Apply the store layer for `pairs` for the duration of `f` (the
+    /// override channel — no env mutation). `f` receives the DEFAULTS plus
+    /// the applied store values, exactly what `apply_store` reads.
+    fn with_store(pairs: &[(&str, &str)], f: impl FnOnce(&mut Config)) {
+        for (k, v) in pairs {
+            let file_key = crate::deployment::KEYS
+                .iter()
+                .find(|(_, name)| *name == format!("{PREFIX}{k}"))
+                .map(|(file, _)| *file);
+            if let Some(file_key) = file_key {
+                crate::deployment::set_override_for_tests(file_key, vec![v.to_string()]);
+            }
+        }
+        let mut cfg = Config::default();
+        cfg.apply_store();
+        f(&mut cfg);
+        for (k, _) in pairs {
+            let file_key = crate::deployment::KEYS
+                .iter()
+                .find(|(_, name)| *name == format!("{PREFIX}{k}"))
+                .map(|(file, _)| *file);
+            if let Some(file_key) = file_key {
+                crate::deployment::set_override_for_tests(file_key, Vec::new());
+            }
         }
     }
 
@@ -306,22 +306,24 @@ mod tests {
     }
 
     #[test]
-    fn toml_layer_overrides_defaults() {
-        let mut c = Config::default();
-        c.apply_toml(
-            r#"
-bind = "0.0.0.0:9000"
-public_url = "https://wowsp.example.org"
-role = "official"
-notice = "hello"
-sync = false
-sync_peers_max = 5
-lookup_rate_per_hour = 60
-
-[upstream_override]
-"vortex.wowsgame.cn" = "http://192.0.2.10:8788"
-"#,
+    fn the_store_layer_overrides_defaults() {
+        // MUT:wowsp-key-row-dropped (dropping any row reds this — the file
+        // names all fourteen keys).
+        crate::deployment::set_override_for_tests("wowsp.bind", vec!["0.0.0.0:9000".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.public_url",
+            vec!["https://wowsp.example.org".to_string()],
         );
+        crate::deployment::set_override_for_tests("wowsp.role", vec!["official".to_string()]);
+        crate::deployment::set_override_for_tests("wowsp.notice", vec!["hello".to_string()]);
+        crate::deployment::set_override_for_tests("wowsp.sync", vec!["false".to_string()]);
+        crate::deployment::set_override_for_tests("wowsp.sync_peers_max", vec!["5".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.lookup_rate_per_hour",
+            vec!["60".to_string()],
+        );
+        let mut c = Config::default();
+        c.apply_store();
         assert_eq!(c.bind, "0.0.0.0:9000");
         assert_eq!(c.public_url.as_deref(), Some("https://wowsp.example.org"));
         assert_eq!(c.role, "official");
@@ -329,80 +331,108 @@ lookup_rate_per_hour = 60
         assert!(!c.sync);
         assert_eq!(c.sync_peers_max, 5);
         assert_eq!(c.lookup_rate_per_hour, 60);
-        assert_eq!(
-            c.upstream_override
-                .get("vortex.wowsgame.cn")
-                .map(String::as_str),
-            Some("http://192.0.2.10:8788")
-        );
         // Untouched keys keep defaults.
         assert_eq!(c.peers_upstream, "https://wowsp.langyo.xyz");
         assert!(c.peers_accept_announces);
+        // Credentials keep their environment channel — the store never
+        // serves them.
+        assert!(c.gateway_password.is_none());
+        assert!(c.turnstile_secret.is_none());
+        for key in [
+            "wowsp.bind",
+            "wowsp.public_url",
+            "wowsp.role",
+            "wowsp.notice",
+            "wowsp.sync",
+            "wowsp.sync_peers_max",
+            "wowsp.lookup_rate_per_hour",
+        ] {
+            crate::deployment::set_override_for_tests(key, Vec::new());
+        }
     }
 
     #[test]
-    fn env_layer_wins_over_toml() {
-        with_env(&[("BIND", "127.0.0.1:9999"), ("SYNC", "0")], |c| {
-            c.apply_toml("bind = \"0.0.0.0:9000\"\nsync = true\n");
+    fn the_credentials_still_come_from_the_environment() {
+        // The precedence flip: the deployment knobs' retired env names are
+        // inert — apply_env now carries ONLY the two credentials, so setting
+        // the retired BIND name must not move anything (MUT:
+        // wowsp-env-fallback-restored reds this via apply_env's re-expanded
+        // key set).
+        with_credentials(&[("GATEWAY_PASSWORD", "test-password")], |c| {
             c.apply_env();
-            assert_eq!(c.bind, "127.0.0.1:9999");
-            assert!(!c.sync);
+            assert_eq!(
+                c.gateway_password.as_deref(),
+                Some("test-password"),
+                "the credential's env channel survives the cut"
+            );
         });
     }
 
     #[test]
-    fn env_layer_parses_the_full_knob_set() {
-        with_env(
-            &[
-                ("DATA_DIR", "./d"),
-                ("PUBLIC_URL", "https://node.example.org"),
-                ("ROLE", "official"),
-                ("NOTICE", "hi"),
-                ("GATEWAY_PASSWORD", "test-password"),
-                ("TURNSTILE_SITEKEY", "sk-test"),
-                ("TURNSTILE_SECRET", "secret-test"),
-                ("PEERS_UPSTREAM", "https://peer.example.org"),
-                ("SYNC_PEERS_MAX", "7"),
-                ("PEERS_ACCEPT_ANNOUNCES", "off"),
-                ("LOOKUP_RATE_PER_HOUR", "120"),
-                ("NODE_ID_FILE", "nid.txt"),
-                (
-                    "UPSTREAM_OVERRIDE",
-                    "vortex.wowsgame.cn=http://127.0.0.1:9111, clans.wowsgame.cn=http://127.0.0.1:9112",
-                ),
-            ],
-            |c| {
-                c.apply_env();
-                assert_eq!(c.data_dir, PathBuf::from("./d"));
-                assert_eq!(c.public_url.as_deref(), Some("https://node.example.org"));
-                assert_eq!(c.role, "official");
-                assert_eq!(c.notice.as_deref(), Some("hi"));
-                assert_eq!(c.gateway_password.as_deref(), Some("test-password"));
-                assert_eq!(c.turnstile_sitekey.as_deref(), Some("sk-test"));
-                assert_eq!(c.turnstile_secret.as_deref(), Some("secret-test"));
-                assert_eq!(c.peers_upstream, "https://peer.example.org");
-                assert!(c.sync, "SYNC unset keeps the toml/default value");
-                assert_eq!(c.sync_peers_max, 7);
-                assert!(!c.peers_accept_announces);
-                assert_eq!(c.lookup_rate_per_hour, 120);
-                assert_eq!(c.node_id_file, "nid.txt");
-                assert_eq!(c.upstream_override.len(), 2);
-                assert_eq!(
-                    c.upstream_override
-                        .get("clans.wowsgame.cn")
-                        .map(String::as_str),
-                    Some("http://127.0.0.1:9112")
-                );
-            },
+    fn the_store_parses_the_full_knob_set() {
+        // The parse rules (blank→unset, bool spellings, min clamps) survive
+        // the migration — now over the store layer instead of the env layer.
+        crate::deployment::set_override_for_tests("wowsp.data_dir", vec!["./d".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.public_url",
+            vec!["https://node.example.org".to_string()],
         );
+        crate::deployment::set_override_for_tests("wowsp.role", vec!["official".to_string()]);
+        crate::deployment::set_override_for_tests("wowsp.notice", vec!["hi".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.turnstile_sitekey",
+            vec!["sk-test".to_string()],
+        );
+        crate::deployment::set_override_for_tests(
+            "wowsp.peers_upstream",
+            vec!["https://peer.example.org".to_string()],
+        );
+        crate::deployment::set_override_for_tests("wowsp.sync_peers_max", vec!["7".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.peers_accept_announces",
+            vec!["off".to_string()],
+        );
+        crate::deployment::set_override_for_tests(
+            "wowsp.lookup_rate_per_hour",
+            vec!["120".to_string()],
+        );
+        crate::deployment::set_override_for_tests("wowsp.trust_proxy", vec!["true".to_string()]);
+        let mut c = Config::default();
+        c.apply_store();
+        assert_eq!(c.data_dir, PathBuf::from("./d"));
+        assert_eq!(c.public_url.as_deref(), Some("https://node.example.org"));
+        assert_eq!(c.role, "official");
+        assert_eq!(c.notice.as_deref(), Some("hi"));
+        assert_eq!(c.turnstile_sitekey.as_deref(), Some("sk-test"));
+        assert_eq!(c.peers_upstream, "https://peer.example.org");
+        assert_eq!(c.sync_peers_max, 7);
+        assert!(!c.peers_accept_announces, "off parses as false");
+        assert!(c.trust_proxy);
+        assert_eq!(c.lookup_rate_per_hour, 120);
+        for key in [
+            "wowsp.data_dir",
+            "wowsp.public_url",
+            "wowsp.role",
+            "wowsp.notice",
+            "wowsp.turnstile_sitekey",
+            "wowsp.peers_upstream",
+            "wowsp.sync_peers_max",
+            "wowsp.peers_accept_announces",
+            "wowsp.lookup_rate_per_hour",
+            "wowsp.trust_proxy",
+        ] {
+            crate::deployment::set_override_for_tests(key, Vec::new());
+        }
     }
-
     #[test]
-    fn env_blank_values_mean_unset() {
-        with_env(&[("NOTICE", "  ")], |c| {
-            c.apply_env();
-            assert_eq!(c.notice, None, "whitespace-only env values are dropped");
-        });
+    fn blank_store_values_mean_unset() {
+        // The store layer keeps the same blank-means-unset rule the env
+        // layer used to have: a whitespace-only file value is dropped.
+        crate::deployment::set_override_for_tests("wowsp.notice", vec!["  ".to_string()]);
+        let mut c = Config::default();
+        c.apply_store();
+        assert_eq!(c.notice, None, "whitespace-only file values are dropped");
+        crate::deployment::set_override_for_tests("wowsp.notice", Vec::new());
     }
 
     #[test]

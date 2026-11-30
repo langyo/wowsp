@@ -17,6 +17,8 @@
 
 pub mod blocks;
 pub mod config;
+/// The file-backed deployment knobs (kirino-config; see `packages/pairing-relay/crates/relay-server/src/deployment.rs`).
+pub mod deployment;
 pub mod gateway;
 pub mod http;
 pub mod lookup;

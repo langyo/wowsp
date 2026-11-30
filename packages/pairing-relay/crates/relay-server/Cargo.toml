@@ -29,6 +29,7 @@ name = "wowsp-server"
 path = "src/main.rs"
 
 [dependencies]
+kirino-config = "^0.9"
 relay-core = { path = "../relay-core" }
 # HTTP + WS surface. axum 0.8 uses "{param}" path syntax.
 axum = { version = "^0.8", features = ["ws"] }
