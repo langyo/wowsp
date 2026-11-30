@@ -121,6 +121,17 @@ fn overrides() -> &'static std::sync::Mutex<std::collections::HashMap<&'static s
     OVERRIDES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+/// The per-binary lock every override-using test must hold across its
+/// set → use → clear sequence: two tests' overrides on the same map would
+/// otherwise interleave (the map's own mutex serialises single calls, not
+/// whole sequences).
+pub fn override_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// Test-support overrides, per key. Returns nothing — there is no guard to
 /// hold: holding the map's own lock across a test would deadlock the next
 /// `set` call in the same test. Overrides stay in the map until the SAME
@@ -248,6 +259,7 @@ mod tests {
     #[test]
     fn the_override_channel_feeds_value() {
         // No store installed: the override path must not depend on one.
+        let _lock = override_lock();
         set_override_for_tests("wowsp.bind", vec!["0.0.0.0:9001".to_string()]);
         assert_eq!(
             value("wowsp.bind").as_deref(),

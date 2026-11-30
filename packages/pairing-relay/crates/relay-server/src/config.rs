@@ -309,6 +309,7 @@ mod tests {
     fn the_store_layer_overrides_defaults() {
         // MUT:wowsp-key-row-dropped (dropping any row reds this — the file
         // names all fourteen keys).
+        let _lock = crate::deployment::override_lock();
         crate::deployment::set_override_for_tests("wowsp.bind", vec!["0.0.0.0:9000".to_string()]);
         crate::deployment::set_override_for_tests(
             "wowsp.public_url",
@@ -358,6 +359,7 @@ mod tests {
         // the retired BIND name must not move anything (MUT:
         // wowsp-env-fallback-restored reds this via apply_env's re-expanded
         // key set).
+        let _lock = crate::deployment::override_lock();
         with_credentials(&[("GATEWAY_PASSWORD", "test-password")], |c| {
             c.apply_env();
             assert_eq!(
