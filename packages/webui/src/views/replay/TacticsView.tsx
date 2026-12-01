@@ -25,6 +25,7 @@ import { Check, FileArchive, FolderOpen, Map as MapIcon, Save, Users } from "@lu
 import { api } from "@/api";
 import { useGameDetect } from "@/features/gamedetect/useGameDetect";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
+import { useShipsUiStore } from "@/stores/shipsUi";
 import { loadMapBounds, type MapBounds } from "@/features/holographic/modelLoader";
 import { loadMapInsights, type MapInsightsDoc } from "@/features/holographic/insightsLoader";
 import TacticalPlanStage from "@/features/holographic/tactical/PlanStage";
@@ -75,6 +76,7 @@ export default defineComponent({
   setup() {
     const gd = useGameDetect();
     const encyclopedia = useEncyclopediaStore();
+const shipsUi = useShipsUiStore();
     const toast = useToast();
     const { dataLanguage } = useLanguage();
     const route = useRoute();
@@ -250,7 +252,7 @@ export default defineComponent({
       const build = (side: TeamSide, entries: Lineup[TeamSide]): PlanUnit[] => {
         const spawns = spawnPoses(b, side, entries.length);
         return entries.map((entry, i) => {
-          const unit = resolveUnit(entry, byId);
+          const unit = resolveUnit(entry, byId, shipsUi.treeRealm);
           const n = (seen.get(unit.name) ?? 0) + 1;
           seen.set(unit.name, n);
           return {

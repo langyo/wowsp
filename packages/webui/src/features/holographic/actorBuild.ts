@@ -38,7 +38,13 @@ import { updateLabelPositions } from "./labelOverlay";
 import { buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
 import { buildPlaneTrails, buildPlaneCloud, buildPlaneFormations, resolvePlaneCarriers } from "./planeWarfare";
 import { buildShipStatusIndex } from "./shipStatusModel";
-import { peakHpOf, resolveMaxHp, encyclopediaHullHealth } from "./shipHp";
+import { shipLiveStats } from "@/features/replay/shipLiveStats";
+import {
+  peakHpOf,
+  replayHpFallbacks,
+  resolveMaxHp,
+  encyclopediaHullHealth,
+} from "./shipHp";
 import { ammoOfColor } from "./tactical/shellTypes";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
 import { useLanguage } from "@/i18n/useLanguage";
@@ -579,11 +585,21 @@ export function rebuildActors(ctx: MapInternals) {
     // encyclopedia / offline hull values stand in when neither knows the
     // ship so the label still shows a (static) health line.
     const arenaMax = ctx.arenaIdentities?.get(traj.entityId)?.maxHealth ?? null;
+    // Both static rungs follow the RECORDED client too (shipHp.ts's
+    // replayHpFallbacks): the encyclopedia and the offline name DB are WG
+    // bakes, so a Lesta replay quotes its own card instead.
+    const branch = ctx.dataBranch.value;
+    const hpFallbacks = replayHpFallbacks({
+      branch,
+      encHealth: encyclopediaHullHealth(shipInfo),
+      bakeHp: shipLiveStats(rosterEntry?.shipId ?? traj.kind?.shipId, branch)?.hp ?? null,
+      offlineHp: offline?.hp ?? null,
+    });
     const maxHp = resolveMaxHp(
       arenaMax,
       traj.hpSamples,
-      encyclopediaHullHealth(shipInfo),
-      offline?.hp ?? null,
+      hpFallbacks.encHealth,
+      hpFallbacks.offlineHp,
     );
     newLabels.push({
       entityId: traj.entityId,

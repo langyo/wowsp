@@ -1,11 +1,17 @@
 /**
- * Per-ship combat-card data for the live-battle panel (`/live`), served from
- * the baked asset `@/data/ship_live_stats.json` (generator:
- * `scripts/extract_ship_live_stats.py`; sources and merge rules are documented
- * there). The panel renders a whole roster and refreshes every 3 s, so every
- * value must be synchronously available — a static import beats 24 IPC calls
- * per roster, and keeps working where GameParams does not exist (phone app,
- * no game install).
+ * Per-ship combat-card data for the live-battle panel (`/live`) and every
+ * replay surface that quotes ship capability, served from the baked assets
+ * `@/data/ship_live_stats.json` / `@/data/ship_live_stats_lesta.json` — one
+ * per CLIENT (generator: `scripts/extract_ship_live_stats.py --realm`;
+ * sources and merge rules are documented there). The panel renders a whole
+ * roster and refreshes every 3 s, so every value must be synchronously
+ * available — a static import beats 24 IPC calls per roster, and keeps
+ * working where GameParams does not exist (phone app, no game install).
+ *
+ * Every accessor takes the client branch the surrounding surface renders
+ * (`ShipDataBranch`, utils/realms): a recorded replay names the client that
+ * recorded it, everything else degrades to WG — the same branch vocabulary
+ * the consumable kit and the module-stats packs already use.
  *
  * Every record is the ship's CAPABILITY, not a loadout: neither GameParams
  * nor the WG encyclopedia carries per-player equipment, signals or commander
@@ -17,25 +23,55 @@
  * i18n namespaces, so components stay declarative.
  */
 import liveStatsRaw from "@/data/ship_live_stats.json";
-import { t } from "@/i18n";
-import { i18n } from "@/i18n";
+import lestaLiveStatsRaw from "@/data/ship_live_stats_lesta.json";
+import { i18n, t } from "@/i18n";
+import type { ShipDataBranch } from "@/utils/realms";
 import { SHIP_TYPE_SHORT } from "@/utils/shipAggregation";
 import type { AaBands, ShipLiveStats } from "./shipLiveStatsTypes";
 import { tierToRoman } from "@wowsp/holo";
 
 export type { AaBands, ShipLiveStats };
 
-const LIVE_STATS = liveStatsRaw as Record<string, ShipLiveStats>;
+/** One baked card per CLIENT (scripts/extract_ship_live_stats.py --realm):
+ *  the WG lane is the historical merge of the bundled WG encyclopedia and
+ *  the WG client's GameParams; the Lesta lane is the Lesta client's own
+ *  numbers. The two share most ship ids while their values have diverged
+ *  (hull HP alone differs on 18 of 907 shared ids — PRSB710 108300 vs
+ *  91800, PRSC990 55800 vs 45000 — plus 47 concealment and 119 main-gun
+ *  ranges), so a RECORDED replay must quote the card of the client that
+ *  recorded it, exactly like the consumable kit and the module-stats packs.
+ */
+const LIVE_STATS: Record<ShipDataBranch, Record<string, ShipLiveStats>> = {
+  wg: liveStatsRaw as Record<string, ShipLiveStats>,
+  lesta: lestaLiveStatsRaw as Record<string, ShipLiveStats>,
+};
 
-/** Combat-card record for a shipId, or null when the bake has no entry
- *  (event ships outside both sources — the panel then shows no strip). */
-export function shipLiveStats(shipId: number | string | undefined | null): ShipLiveStats | null {
+/** Combat-card record for a shipId in one client's data, or null when the
+ *  bake has no entry (event ships outside both sources — the panel then
+ *  shows no strip). `branch` names the client the surrounding surface
+ *  renders: the replay's own client for replay playback, WG (the
+ *  encyclopedia's primary realm) everywhere else.
+ *
+ *  A Lesta lookup falls back to the WG row only when the Lesta bake has NO
+ *  entry for the id at all — the "data beats nothing" rule the backend's
+ *  realm-partitioned bundle already applies (`ShipDataRealm::other`): ships
+ *  the Lesta client never carried still get a card. A shared id always
+ *  quotes its OWN realm. */
+export function shipLiveStats(
+  shipId: number | string | undefined | null,
+  branch: ShipDataBranch = "wg",
+): ShipLiveStats | null {
   if (shipId == null) return null;
-  return LIVE_STATS[String(shipId)] ?? null;
+  const key = String(shipId);
+  if (branch === "lesta") return LIVE_STATS.lesta[key] ?? LIVE_STATS.wg[key] ?? null;
+  return LIVE_STATS.wg[key] ?? null;
 }
 
-export function hasShipLiveStats(shipId: number | string | undefined | null): boolean {
-  return shipLiveStats(shipId) != null;
+export function hasShipLiveStats(
+  shipId: number | string | undefined | null,
+  branch: ShipDataBranch = "wg",
+): boolean {
+  return shipLiveStats(shipId, branch) != null;
 }
 
 /** Roman-numeral tier ("X", "★" for superships) or null for unknown tiers. */
@@ -94,10 +130,11 @@ export function shipTypeShort(
 export function shipTypeBadgeShort(
   type: string | null | undefined,
   shipId: number | null | undefined,
+  branch: ShipDataBranch = "wg",
 ): string {
   if (!type) return "?";
   if (type === "Cruiser" && shipId != null) {
-    const cal = shipLiveStats(shipId)?.cal;
+    const cal = shipLiveStats(shipId, branch)?.cal;
     if (cal != null && cal > 0) return cal >= CA_CALIBER_MM ? "CA" : "CL";
     return SHIP_TYPE_SHORT.Cruiser;
   }

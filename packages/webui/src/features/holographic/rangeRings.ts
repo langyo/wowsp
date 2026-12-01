@@ -102,7 +102,10 @@ export function resolveSelfRings(
 ): RangeRingDef[] {
   if (shipId == null) return [];
   const key = String(shipId);
-  const stats = shipLiveStats(key);
+  // The card follows the SAME branch as the kit: a Lesta replay quotes
+  // Lesta's main/secondary/torpedo/concealment numbers (the realms
+  // rebalanced them apart), never the WG bake's.
+  const stats = shipLiveStats(key, branch);
   const kit = kitEntryFor(key, branch);
   const byKind = new Map<RingKind, number>();
   const km = (v: number | undefined) => (typeof v === "number" && v > 0 ? v * 1000 : null);

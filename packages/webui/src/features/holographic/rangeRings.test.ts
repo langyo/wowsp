@@ -59,6 +59,23 @@ describe("resolveSelfRings", () => {
     expect(partial.get("detect")).toBe(stock.get("detect"));
   });
 
+  it("quotes the replay client's own weapon ranges per branch", () => {
+    // 3256792528 is a shared cruiser the realms rebalanced apart: WG main
+    // 18.4 km / sec 7.3 / det 15.3, Lesta 16.1 / 6.6 / 14.1. The rings
+    // must follow the SAME branch as the kit beside them.
+    const wg = new Map(resolveSelfRings(3256792528, "wg").map((r) => [r.kind, r.meters]));
+    const lesta = new Map(
+      resolveSelfRings(3256792528, "lesta").map((r) => [r.kind, r.meters]),
+    );
+    // km → m conversion is float math, so compare to the metre.
+    expect(wg.get("main")).toBeCloseTo(18400, 3);
+    expect(wg.get("secondary")).toBeCloseTo(7300, 3);
+    expect(wg.get("detect")).toBeCloseTo(15300, 3);
+    expect(lesta.get("main")).toBeCloseTo(16100, 3);
+    expect(lesta.get("secondary")).toBeCloseTo(6600, 3);
+    expect(lesta.get("detect")).toBeCloseTo(14100, 3);
+  });
+
   it("quotes the replay client's own radar/hydro radii per branch", () => {
     // 4179539280 is a shared hull whose kits diverge: WG radar 9 km /
     // hydro 3 km, Lesta radar 10 km / hydro 5 km — a replay must show its

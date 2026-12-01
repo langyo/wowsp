@@ -271,7 +271,7 @@ export default defineComponent({
      *  Placement rides the ROW element (data-hint-pos): toward the modal's
      *  centre — right of ours, left of theirs. */
     function hintCardOf(entry: LineupEntry): Record<string, unknown> {
-      const unit = resolveUnit(entry, byId.value);
+      const unit = resolveUnit(entry, byId.value, shipsUi.treeRealm);
       const ship = unit.ship;
       const build = entryBuild(entry, ship);
       const slotGroups = slotGroupsOf(entry);
@@ -394,7 +394,7 @@ export default defineComponent({
               {{
                 item: ({ item, index }: { item: LineupEntry & { key: string }; index: number }) => {
                   const entry = item;
-                  const unit = resolveUnit(entry, byId.value);
+                  const unit = resolveUnit(entry, byId.value, shipsUi.treeRealm);
                   const torps = torpedoOptionsOf(unit);
                   const groups = slotGroupsOf(entry);
                   const fallbackOptions = groups ? [] : bakedToggleOptions(entry.shipId);
@@ -623,7 +623,7 @@ export default defineComponent({
           }}
           title={i18nT("tactics.lineup.configTitle", {
             name: loadoutEntry.value
-              ? resolveUnit(loadoutEntry.value, byId.value).name
+              ? resolveUnit(loadoutEntry.value, byId.value, shipsUi.treeRealm).name
               : "",
           })}
           width="min(78rem, 96vw)"

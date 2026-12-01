@@ -21,6 +21,7 @@ import type {
   VehicleEntry,
 } from "@/api";
 import type { PostBattleData } from "@/features/replay/postBattle";
+import type { ShipDataBranch } from "@/utils/realms";
 
 /** Peak of the entity's HP packet stream. A LOWER BOUND of the true total:
  *  for enemies first observed after taking damage the peak is that damaged
@@ -43,6 +44,42 @@ export function encyclopediaHullHealth(
     | undefined;
   const h = dp?.hull?.health;
   return h != null && typeof h === "number" ? h : null;
+}
+
+/** The two BAKED rungs of [`resolveMaxHp`], resolved for the client that
+ *  RECORDED the replay being watched.
+ *
+ *  The WG encyclopedia (`ships_basics.json` — a WG API bake) is WG-only
+ *  data through and through, so a Lesta replay never touches it: for the
+ *  shared ids the realms rebalanced apart it carries the OTHER client's
+ *  totals (PRSB710: encyclopedia 108300, Lesta client 91800). The offline
+ *  name DB is MIXED — a WG base plus a Lesta merge (build_lesta_overlay.py
+ *  writes Lesta-derived `hp` rows for the ships only that client carries)
+ *  — so it stays the LAST rung on both branches: on a Lesta replay the
+ *  recorded client's card answers first, and the name-DB row only fills
+ *  ships whose card has no hull HP (mostly Lesta-only hulls, whose DB row
+ *  IS the Lesta number). A shared id whose card missed would still read
+ *  the DB's WG figure there — the accepted "data beats nothing" trade,
+ *  same as every other fallback in this chain.
+ *
+ *  A WG branch keeps the historical rungs with one deliberate improvement:
+ *  the WG card bake — a per-ship GameParams read — is preferred over the
+ *  name DB's coarse max-hull figure (three ids in the current bake differ,
+ *  in the card's favour).
+ */
+export function replayHpFallbacks(args: {
+  branch: ShipDataBranch;
+  /** `encyclopediaHullHealth` of the entry the caller already resolved. */
+  encHealth: number | null;
+  /** The recorded client's baked card HP (`shipLiveStats(id, branch)?.hp`). */
+  bakeHp: number | null;
+  /** `shipOfflineEntry(id)?.hp` — the offline name DB (WG base + Lesta merge). */
+  offlineHp: number | null;
+}): { encHealth: number | null; offlineHp: number | null } {
+  if (args.branch === "lesta") {
+    return { encHealth: null, offlineHp: args.bakeHp ?? args.offlineHp };
+  }
+  return { encHealth: args.encHealth, offlineHp: args.bakeHp ?? args.offlineHp };
 }
 
 /** Resolve a ship's total (max) HP. Priority: the arena's authoritative

@@ -174,3 +174,55 @@ describe("shipLiveStats", () => {
     expect(shipTypeBadgeShort(null, 4277090288)).toBe("?");
   });
 });
+
+describe("realm lanes", () => {
+  // One card per CLIENT (scripts/extract_ship_live_stats.py --realm): the
+  // two clients share most ship ids while their numbers have diverged, so
+  // a replay must quote the client that recorded it.
+  const SHARED_CRUISER = 3256792528; // WG 55800 hp / 18.4 km / cal 220, Lesta 45000 / 16.1 / 180
+  const SHARED_BB = 3550426576; // WG 108300 hp, Lesta 91800
+  const LESTA_ONLY = 3256759760; // a Lesta-exclusive hull
+  const WG_ONLY = 3248404240; // a hull the Lesta bake never carried
+
+  it("quotes the WG lane by default", () => {
+    expect(shipLiveStats(SHARED_BB)?.hp).toBe(108300);
+    expect(shipLiveStats(SHARED_CRUISER)?.hp).toBe(55800);
+    expect(shipLiveStats(SHARED_CRUISER)?.main).toBeCloseTo(18.4, 1);
+    expect(shipLiveStats(SHARED_CRUISER, "wg")?.hp).toBe(55800);
+  });
+
+  it("quotes the Lesta lane for a Lesta-branch lookup", () => {
+    // The split's whole point: a Lesta replay must not read WG's
+    // 108300 hp for a hull the Lesta client lists at 91800.
+    expect(shipLiveStats(SHARED_BB, "lesta")?.hp).toBe(91800);
+    expect(shipLiveStats(SHARED_CRUISER, "lesta")?.hp).toBe(45000);
+    expect(shipLiveStats(SHARED_CRUISER, "lesta")?.main).toBeCloseTo(16.1, 1);
+    expect(shipLiveStats(SHARED_CRUISER, "lesta")?.det).toBeCloseTo(14.1, 1);
+    expect(shipLiveStats(SHARED_CRUISER, "lesta")?.cal).toBe(180);
+  });
+
+  it("carries Lesta-only hulls the WG lane never had", () => {
+    // Before the split their card was empty on every replay.
+    expect(shipLiveStats(LESTA_ONLY)).toBeNull();
+    expect(shipLiveStats(LESTA_ONLY, "lesta")?.hp).toBe(16200);
+    expect(shipLiveStats(LESTA_ONLY, "lesta")?.spd).toBeCloseTo(42.5, 1);
+  });
+
+  it("falls back to the WG row only for ids the Lesta bake lacks", () => {
+    // Ships the Lesta client never carried keep a card ("data beats
+    // nothing", the rule the Rust bundle applies).
+    expect(shipLiveStats(WG_ONLY, "lesta")?.hp).toBe(shipLiveStats(WG_ONLY)?.hp);
+    expect(hasShipLiveStats(WG_ONLY, "lesta")).toBe(true);
+    expect(shipLiveStats(9999999999, "lesta")).toBeNull();
+    expect(shipLiveStats(null, "lesta")).toBeNull();
+  });
+
+  it("badges cruisers off the requested lane's caliber", () => {
+    // PRSC990: WG 220 mm (CA), Lesta 180 mm — still heavy on both, but
+    // the caliber itself must follow the lane the caller names.
+    expect(shipTypeBadgeShort("Cruiser", SHARED_CRUISER)?.length).toBeGreaterThan(0);
+    expect(shipLiveStats(SHARED_CRUISER, "lesta")?.cal).toBe(180);
+    expect(shipTypeBadgeShort("Cruiser", SHARED_CRUISER, "lesta")).toBe("CA");
+  });
+});
+

@@ -15,6 +15,7 @@ import {
   encyclopediaHullHealth,
   inferDarkDeaths,
   peakHpOf,
+  replayHpFallbacks,
   resolveMaxHp,
 } from "./shipHp";
 
@@ -28,6 +29,51 @@ describe("peakHpOf", () => {
   it("returns null for missing or empty streams", () => {
     expect(peakHpOf(undefined)).toBeNull();
     expect(peakHpOf([])).toBeNull();
+  });
+});
+
+describe("replayHpFallbacks", () => {
+  // The recorded client's card, the WG encyclopedia and the WG offline
+  // name DB never agree on a rebalanced shared id (PRSB710: Lesta 91800,
+  // WG card 108300, WG name DB 108300).
+  const ARGS = { encHealth: 108300, bakeHp: 91800, offlineHp: 108300 };
+
+  it("keeps both WG rungs on a WG replay, card first", () => {
+    const fb = replayHpFallbacks({ ...ARGS, branch: "wg" });
+    expect(fb.encHealth).toBe(108300);
+    expect(fb.offlineHp).toBe(91800); // the WG card outranks the name DB
+  });
+
+  it("drops the WG encyclopedia rung on a Lesta replay", () => {
+    // A Lesta replay must not fall back to the WG encyclopedia for a
+    // shared id: the recorded client's own card answers.
+    const fb = replayHpFallbacks({ ...ARGS, branch: "lesta" });
+    expect(fb.encHealth).toBeNull();
+    expect(fb.offlineHp).toBe(91800);
+  });
+
+  it("keeps the name DB as the LAST rung on both branches", () => {
+    // The name DB is a WG base PLUS a Lesta merge: its row is the only
+    // total some Lesta-only hulls have (their card bake misses hull HP),
+    // so a Lesta card miss falls to it rather than to nothing.
+    const lestaMiss = replayHpFallbacks({
+      branch: "lesta",
+      encHealth: 40000,
+      bakeHp: null,
+      offlineHp: 20000, // a Lesta-merged row (SMF2024 event hull)
+    });
+    expect(lestaMiss.encHealth).toBeNull();
+    expect(lestaMiss.offlineHp).toBe(20000);
+
+    // Same ordering on the WG branch.
+    const wgMiss = replayHpFallbacks({
+      branch: "wg",
+      encHealth: 40000,
+      bakeHp: null,
+      offlineHp: 30010,
+    });
+    expect(wgMiss.encHealth).toBe(40000);
+    expect(wgMiss.offlineHp).toBe(30010);
   });
 });
 

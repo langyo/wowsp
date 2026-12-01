@@ -35,6 +35,7 @@ import { HkPopover, HkScrollContainer } from "@celestia-island/hikari";
 
 import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
+import type { ShipDataBranch } from "@/utils/realms";
 import BattleIcon from "@/components/base/BattleIcon";
 import AppTag from "@/components/base/AppTag";
 import NationFlag from "@/components/base/NationFlag";
@@ -101,9 +102,18 @@ export default defineComponent({
      *  lookup key (entityShipVariant.ts; event ships mounting several
      *  hull variants of one shipId). Null keeps the shipId-level stats. */
     playerName: { type: String, default: null },
+    /** The client the card quotes ("wg" | "lesta", utils/realms): a
+     *  recorded replay names the client that recorded it, so its rows
+     *  never carry the other realm's HP/ranges. Absent degrades to WG,
+     *  the encyclopedia's primary realm. */
+    branch: { type: String, default: "wg" },
   },
   setup(props) {
     const { dataLanguage } = useLanguage();
+    /** The card's client: the host's replay realm, WG for anything else. */
+    const branch = computed<ShipDataBranch>(() =>
+      props.branch === "lesta" ? "lesta" : "wg",
+    );
 
     // shipOfflineEntry reads plain (non-reactive) module state, so the
     // runtime registrations that land after mount are invisible to the
@@ -121,7 +131,7 @@ export default defineComponent({
       return entityShipVariantFor(null, props.playerName);
     });
     const stats = computed(() => {
-      const base = shipLiveStats(props.shipId);
+      const base = shipLiveStats(props.shipId, branch.value);
       const override = variantOverride.value;
       if (!override) return base;
       return { ...base, ...override };

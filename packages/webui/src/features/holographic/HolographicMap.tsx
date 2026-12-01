@@ -38,7 +38,7 @@ import {
   shouldHandleTransportKey,
 } from "./kbdTransport";
 import { arenaIdentities, resolveRosterAssignments } from "./rosterRoles";
-import { encyclopediaHullHealth, resolveMaxHp } from "./shipHp";
+import { encyclopediaHullHealth, replayHpFallbacks, resolveMaxHp } from "./shipHp";
 import HoloShipTooltip from "./HoloShipTooltip";
 import {
   clearActors,
@@ -250,7 +250,7 @@ import { STATIC_REPORT_READ_TIMEOUT_MS as DEBUG_READ_TIMEOUT_MS } from "@/api/mo
 import { parsePostBattle } from "@/features/replay/postBattle";
 import LoadingNote from "@/components/base/LoadingNote";
 import { AI_NAME, fetchRosterStatsByNames, type RosterStat } from "@/composables/useRosterStats";
-import { tierRoman } from "@/features/replay/shipLiveStats";
+import { shipLiveStats, tierRoman } from "@/features/replay/shipLiveStats";
 import ToastCardBase, { type ToastCardBaseInstance } from "@/components/layout/ToastCardBase";
 import {
   EMPTY_ROSTER_VIEW,
@@ -1455,11 +1455,20 @@ const RECORDED_DOLLY_MIN = -40;
         // (shipHp.ts); a stale stream peak made dark-killed ships read at
         // full HP and late-spotted ones under-report their total.
         const info = props.encyclopedia.get(v.shipId) as ShipInfo | undefined;
+        // Both baked HP rungs follow the RECORDED client (shipHp.ts's
+        // replayHpFallbacks): a Lesta replay must not quote the WG
+        // encyclopedia / WG offline name DB for a shared ship id.
+        const hpFallbacks = replayHpFallbacks({
+          branch: dataBranch.value,
+          encHealth: encyclopediaHullHealth(info),
+          bakeHp: shipLiveStats(v.shipId, dataBranch.value)?.hp ?? null,
+          offlineHp: shipOfflineEntry(v.shipId)?.hp ?? null,
+        });
         const maxHp = resolveMaxHp(
           identities?.get(entityId)?.maxHealth,
           traj?.hpSamples,
-          encyclopediaHullHealth(info),
-          shipOfflineEntry(v.shipId)?.hp ?? null,
+          hpFallbacks.encHealth,
+          hpFallbacks.offlineHp,
         );
         byPlayer.set(v.id, { traj, deathTime: traj?.deathTime ?? null, maxHp });
       }
@@ -2644,6 +2653,17 @@ const RECORDED_DOLLY_MIN = -40;
       };
     });
 
+    /** The replay's client branch: the host's rail identity first (the
+     *  resolved branch — ReplayView's openReplayBranch carries the rail
+     *  entry's install kind / realm), the bare container extension only
+     *  when a host omits the prop, WG when nothing identifies it.
+     *  Resolved BEFORE the internals are created — the scene builders
+     *  (actorBuild's label HP) read it through `ctx.dataBranch`. */
+    const dataBranch = computed<ShipDataBranch>(() => {
+      if (props.branch === "wg" || props.branch === "lesta") return props.branch;
+      return branchOfReplay(props.replayPath);
+    });
+
     // ── Shared map internals ───────────────────────────────────────────────
     // Every pool / slot / epoch / cache holder the scene builders and the
     // per-frame painters share lives on this one explicit context object
@@ -2652,6 +2672,7 @@ const RECORDED_DOLLY_MIN = -40;
     // …) receive it instead of closing over setup state.
     const ctx = createMapInternals({
       props,
+      dataBranch,
       api,
       container,
       current,
@@ -3323,12 +3344,6 @@ const RECORDED_DOLLY_MIN = -40;
     const rangeMenuOpen = ref(false);
     const selfRingsView = ref<RangeRingDef[]>([]);
     armRangeRingPrefsPersist();
-    /** The replay's client branch: the host's rail identity first, the
-     *  container extension as the fallback, WG when nothing identifies it. */
-    const dataBranch = computed<ShipDataBranch>(() => {
-      if (props.branch === "wg" || props.branch === "lesta") return props.branch;
-      return branchOfReplay(props.replayPath);
-    });
     // The per-player hull-variant epoch rides the sources: a late variant
     // resolution (event ships, entityShipVariant.ts) re-resolves the self
     // ring set with the recorded player's ACTUAL hull concealment.
@@ -5777,6 +5792,7 @@ const RECORDED_DOLLY_MIN = -40;
             statsLoading={nameStatsLoading.value}
             statsMode={props.statsMode}
             encyclopedia={props.encyclopedia}
+            branch={dataBranch.value}
             onCardHover={(b: boolean) => {
               tipCardHover.value = b;
             }}

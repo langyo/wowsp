@@ -484,7 +484,12 @@ export default defineComponent({
     });
     const typeShort = computed(() => {
       const ship = viewShip.value;
-      return ship ? shipTypeBadgeShort(ship.type, ship.shipId) : "?";
+      // The CA/CL split reads the SAME realm the panel's numbers render:
+      // PRSC990 guns read 220 mm on WG vs 180 mm on Lesta (both over the
+      // 155 mm heavy-cruiser boundary, so the badge stays CA on both).
+      return ship
+        ? shipTypeBadgeShort(ship.type, ship.shipId, dataBranch.value)
+        : "?";
     });
 
     return () => (
