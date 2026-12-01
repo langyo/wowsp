@@ -56,21 +56,21 @@ reads; secrets belong in the service environment, never in a tracked file).
 
 | Env var (toml key) | Default | Meaning |
 | --- | --- | --- |
-| `WOWSP_SERVER_BIND` (`bind`) | `127.0.0.1:8787` | listen address — `0.0.0.0:8787` for LAN/public |
-| `WOWSP_SERVER_DATA_DIR` (`data_dir`) | `./wowsp-server-data` | SQLite db + node-id file (created on startup) |
-| `WOWSP_SERVER_PUBLIC_URL` (`public_url`) | unset | this deployment's public base URL. When set (and https + name-shaped) the node lists itself in its own registry and best-effort re-announces to peersUpstream every sweep; an http/IP-literal value is kept as a private row (§5.3) |
-| `WOWSP_SERVER_ROLE` (`role`) | `community` | informational (`official\|community`), rides `node.role` |
-| `WOWSP_SERVER_NOTICE` (`notice`) | unset | operator message riding both health documents |
-| `WOWSP_SERVER_GATEWAY_PASSWORD` (`gateway_password`) | unset | gateway password (absent ⇒ off; 5 failures/min → 5 min IP lock) |
+| config `bind` (`bind`) | `127.0.0.1:8787` | listen address — `0.0.0.0:8787` for LAN/public |
+| config `data_dir` (`data_dir`) | `./wowsp-server-data` | SQLite db + node-id file (created on startup) |
+| config `public_url` (`public_url`) | unset | this deployment's public base URL. When set (and https + name-shaped) the node lists itself in its own registry and best-effort re-announces to peersUpstream every sweep; an http/IP-literal value is kept as a private row (§5.3) |
+| config `role` (`role`) | `community` | informational (`official\|community`), rides `node.role` |
+| config `notice` (`notice`) | unset | operator message riding both health documents |
+| config `gateway_password` (`gateway_password`) | unset | gateway password (absent ⇒ off; 5 failures/min → 5 min IP lock) |
 | `WOWSP_SERVER_TURNSTILE_SITEKEY` / `_SECRET` | unset | Turnstile gating for /gateway/session (siteverify via reqwest) |
-| `WOWSP_SERVER_PEERS_UPSTREAM` (`peers_upstream`) | `https://wowsp.langyo.xyz` | where the server list is subscribed (§5.1) |
-| `WOWSP_SERVER_SYNC` (`sync`) | `true` | pull blocks from peers on a local cache miss (§5.4) |
-| `WOWSP_SERVER_SYNC_PEERS_MAX` (`sync_peers_max`) | `3` | peers asked per miss (3 s budget each) |
-| `WOWSP_SERVER_PEERS_ACCEPT_ANNOUNCES` (`peers_accept_announces`) | `true` | accept `POST /api/peers/announce` (off → 403) |
-| `WOWSP_SERVER_LOOKUP_RATE_PER_HOUR` (`lookup_rate_per_hour`) | `240` | per-IP hourly budget on /api/lookup/* |
-| `WOWSP_SERVER_NODE_ID_FILE` (`node_id_file`) | `node-id.txt` | node-id file name inside the data dir |
-| `WOWSP_SERVER_TRUST_PROXY` (`trust_proxy`) | `false` | trust `X-Real-IP` / the first `X-Forwarded-For` hop for the per-IP budgets and the gateway password lockout. OFF by default: the headers are client-spoofable whenever the server is directly exposed, and a forged one resets every budget. Enable ONLY behind a reverse proxy that OVERWRITES those headers |
-| `WOWSP_SERVER_UPSTREAM_OVERRIDE` (`[upstream_override]` map) | empty | **test/air-gap only**: `host1=base1,host2=base2` remap of OUTBOUND dials (lookup upstreams, announce liveness callbacks, peer block fetches). Lets the integration tests stand a mock in for an allowlisted host and an air-gapped LAN pin a name to a local address. |
+| config `peers_upstream` (`peers_upstream`) | `https://wowsp.langyo.xyz` | where the server list is subscribed (§5.1) |
+| config `sync` (`sync`) | `true` | pull blocks from peers on a local cache miss (§5.4) |
+| config `sync_peers_max` (`sync_peers_max`) | `3` | peers asked per miss (3 s budget each) |
+| config `peers_accept_announces` (`peers_accept_announces`) | `true` | accept `POST /api/peers/announce` (off → 403) |
+| config `lookup_rate_per_hour` (`lookup_rate_per_hour`) | `240` | per-IP hourly budget on /api/lookup/* |
+| config `node_id_file` (`node_id_file`) | `node-id.txt` | node-id file name inside the data dir |
+| config `trust_proxy` | `false` | trust `X-Real-IP` / the first `X-Forwarded-For` hop for the per-IP budgets and the gateway password lockout. OFF by default: the headers are client-spoofable whenever the server is directly exposed, and a forged one resets every budget. Enable ONLY behind a reverse proxy that OVERWRITES those headers |
+| config `upstream_override` (`[upstream_override]` map) | empty | **test/air-gap only**: `host1=base1,host2=base2` remap of OUTBOUND dials (lookup upstreams, announce liveness callbacks, peer block fetches). Lets the integration tests stand a mock in for an allowlisted host and an air-gapped LAN pin a name to a local address. |
 
 Example `wowsp-server.toml`:
 
