@@ -13,7 +13,7 @@
  *  pill group (its teleported chrome is queried off the body). */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { nextTick, reactive } from "vue";
 
 import {
   GIF_MAX_FRAMES,
@@ -2171,7 +2171,7 @@ describe("HoloExportModal view toggle", () => {
     Array.from(document.body.querySelectorAll<HTMLElement>('[role="group"]'));
 
   it("offers 2D / 3D as a second button group and writes the pick", async () => {
-    const s = settings();
+    const s = reactive(settings());
     mount(HoloExportModal, {
       props: {
         modelValue: true,
@@ -2248,7 +2248,7 @@ describe("HoloExportModal format toggle", () => {
   };
 
   it("offers MP4 / WebM / GIF / WebP and writes the container + format defaults", async () => {
-    const s = settings();
+    const s = reactive(settings());
     mount(HoloExportModal, {
       props: {
         modelValue: true,

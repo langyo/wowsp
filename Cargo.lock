@@ -5706,9 +5706,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shun"
-version = "0.6.29"
+version = "0.6.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fc8183747b7819cf3188eefee048196c7c11c327763b0cdaec775dc88f79d08"
+checksum = "07b09d66346c4d3ee5d390d212707bf83c091612c247f6f12daa4fe61ceed757"
 dependencies = [
  "libc",
  "mslnk",
