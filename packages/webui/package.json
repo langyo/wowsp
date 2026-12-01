@@ -24,14 +24,14 @@
     "html-to-image": "^1.11.13",
     "mediabunny": "^1",
     "pinia": "^4",
-    "three": "^0.186",
+    "three": "^0.187",
     "vue": "^3",
     "vue-i18n": "^11",
     "vue-router": "^5"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
-    "@types/three": "^0.186",
+    "@types/three": "^0.187",
     "@vitejs/plugin-vue": "^6",
     "@vitejs/plugin-vue-jsx": "^5",
     "@vue/test-utils": "^2",
