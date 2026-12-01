@@ -16,13 +16,13 @@
     "@celestia-island/hikari": "^0.55.485",
     "@lucide/vue": "^1",
     "@wowsp/holo": "workspace:*",
-    "three": "^0.186",
+    "three": "^0.187",
     "vue": "^3",
     "vue-i18n": "^11",
     "vue-router": "^5"
   },
   "devDependencies": {
-    "@types/three": "^0.186",
+    "@types/three": "^0.187",
     "@vitejs/plugin-vue": "^6",
     "@vitejs/plugin-vue-jsx": "^5",
     "sass": "^1",

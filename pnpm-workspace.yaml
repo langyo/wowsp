@@ -155,3 +155,11 @@ overrides:
   # One vite-plugin resolution across the workspace.
   "@vitejs/plugin-vue": ^*
   "@vitejs/plugin-vue-jsx": ^*
+  # One three.js instance across the workspace (the 0.187 bump's reason, in
+  # reverse): holo's auto-installed peer context and console's hikari peer
+  # used to resolve their own older copies, and with webui/website on 0.187
+  # the app bundle carried TWO three modules — holo's three code and the
+  # host's would fail instanceof checks and split loader caches
+  # (THREE's "Multiple instances" warning fires on exactly this). The same
+  # single-instance rule the vite plugins above already enforce.
+  three: ^0.187
