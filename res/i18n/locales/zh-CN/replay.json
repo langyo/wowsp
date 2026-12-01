@@ -824,7 +824,14 @@
     "torpedoDetail": "认同 {a}% · 均值 {p}% · 可发射 {n} · 实发 {l}（仅诊断，不计入总分）",
     "torpedoNotCovered": "该舰无鱼雷模型或不适用",
     "torpedoEffectiveness": "预期效果 {e}%（条件于已发射 {l} 次，仅诊断，非命中率）",
-    "torpedoEffectivenessThin": "样本少（{l} 次发射），仅供参考"
+    "torpedoEffectivenessThin": "样本少（{l} 次发射），仅供参考",
+    "modelMissingTitle": "尚未安装 AI 推理模型",
+    "modelMissingDesc": "AI 战报依赖决策模型包，它不随应用一起发布。下载一次即可启用全部 AI 功能——本战报、地图走位建议与战后评分。",
+    "modelMissingDownload": "下载推理模型",
+    "modelMissingDownloading": "下载中",
+    "modelMissingOpenResources": "打开资源设置",
+    "modelMissingDownloadFailed": "模型下载失败：{message}",
+    "modelMissingRestart": "下载在后台进行，完成后战报会自动重新加载。"
   },
   "detail": {
     "title": "对局详情"

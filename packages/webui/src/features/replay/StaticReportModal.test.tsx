@@ -142,16 +142,48 @@ vi.mock("@celestia-island/hikari", () => {
     props: ["title", "error"],
     render: () => null,
   });
+  // The missing-model prompt's failure note: a pass-through so the wiring
+  // test can read its localized message.
+  const HkAlertStub = defineComponent({
+    name: "HkAlert",
+    props: ["variant", "size", "message"],
+    setup(props) {
+      return () => h("div", { class: "hk-alert-stub" }, props.message);
+    },
+  });
   return {
     HkModal: HkModalStub,
     HkButton: HkButtonStub,
     HkSpinner: HkSpinnerStub,
     HkScrollContainer: HkScrollContainerStub,
+    HkAlert: HkAlertStub,
     useBreakpoint,
     HkJsonTree: HkJsonTreeStub,
     HkErrorLanding: HkErrorLandingStub,
   };
 });
+
+/** The download prompt's verb, reduced to what the window pins: whether it
+ *  may seat at all, whether a pass runs, and the install outcome. The REAL
+ *  classifier has its own suite (modelMissing.test.ts). */
+const prompt = vi.hoisted(() => ({
+  /** Whether this build can install a pack at all (false = portable build). */
+  canInstall: true,
+  downloading: { value: false } as { value: boolean },
+  failed: { value: null as string | null },
+  install: vi.fn(async () => true),
+}));
+
+vi.mock("./modelMissing", () => ({
+  useModelMissingPrompt: () => ({
+    canDownload: () => prompt.canInstall,
+    downloading: prompt.downloading,
+    failed: prompt.failed,
+    install: prompt.install,
+  }),
+  isModelPackMissing: () => true,
+  MODEL_MISSING_CODE: "ai-models-missing",
+}));
 
 vi.mock("@/features/holographic/StaticReportPanel", () => ({
   default: defineComponent({
@@ -176,6 +208,11 @@ beforeEach(() => {
   share.copyShot.mockClear();
   panel.capturePng.mockClear();
   panel.capturePng.mockResolvedValue(new Uint8Array([1, 2, 3]));
+  prompt.canInstall = true;
+  prompt.downloading.value = false;
+  prompt.failed.value = null;
+  prompt.install.mockClear();
+  prompt.install.mockResolvedValue(true);
 });
 
 describe("StaticReportModal", () => {
@@ -261,5 +298,80 @@ describe("StaticReportModal", () => {
     await w.findComponent(HkModal).vm.$emit("update:modelValue", false);
     await flushPromises();
     expect(w.emitted("close")).toHaveLength(1);
+  });
+
+  /* ── the missing-model face (2026-11 report) ─────────────────────────────
+   * A published install ships no model pack, so the report's very first open
+   * fails with the ladder's diagnostic sentence. That is a pending download,
+   * not breakage: the window must ask for the pack instead of rendering the
+   * raw RpcError through the generic error card. */
+  describe("missing model pack", () => {
+    it("replaces the raw error card with the download prompt", () => {
+      const w = mountModal({ error: "ai-models-missing: no AI model pack", modelMissing: true });
+      // The generic failure face is GONE — the raw ladder sentence must never
+      // reach the player as an error card.
+      expect(w.findComponent(ErrorCard).exists()).toBe(false);
+      expect(w.find(".wowsp-report-modal__missing").exists()).toBe(true);
+      expect(w.find(".wowsp-report-modal__missing-title").text()).toBe(
+        "replay.report.modelMissingTitle",
+      );
+      expect(w.find(".wowsp-report-modal__missing-desc").text()).toBe(
+        "replay.report.modelMissingDesc",
+      );
+    });
+
+    it("keeps the ordinary error card for a REAL model failure", () => {
+      // A corrupt/foreign pack is not fixed by re-downloading: the raw
+      // sentence is what a bug report needs.
+      const w = mountModal({ error: "no usable debug model for WOWSP_DEBUG_FIRE_MODEL" });
+      expect(w.findComponent(ErrorCard).exists()).toBe(true);
+      expect(w.find(".wowsp-report-modal__missing").exists()).toBe(false);
+    });
+
+    it("runs the shared install pass and re-asks the host afterwards", async () => {
+      const w = mountModal({ error: "ai-models-missing", modelMissing: true });
+      const buttons = w.findAll(".wowsp-report-modal__missing-actions button");
+      expect(buttons).toHaveLength(2);
+      await buttons[0].trigger("click");
+      await flushPromises();
+      // The pass is the SAME ai-models download the settings card runs.
+      expect(prompt.install).toHaveBeenCalledTimes(1);
+      // A successful install re-runs the report fetch (the ladder retries a
+      // merely-absent pack, so no restart is needed).
+      expect(w.emitted("retry")).toHaveLength(1);
+    });
+
+    it("does not re-ask the host when the install failed", async () => {
+      prompt.install.mockResolvedValueOnce(false);
+      const w = mountModal({ error: "ai-models-missing", modelMissing: true });
+      await w.findAll(".wowsp-report-modal__missing-actions button")[0].trigger("click");
+      await flushPromises();
+      expect(w.emitted("retry")).toBeUndefined();
+    });
+
+    it("hands the user to the resource settings as the escape hatch", async () => {
+      const w = mountModal({ error: "ai-models-missing", modelMissing: true });
+      const buttons = w.findAll(".wowsp-report-modal__missing-actions button");
+      await buttons[1].trigger("click");
+      expect(w.emitted("openResources")).toHaveLength(1);
+    });
+
+    it("shows the pass failure inline instead of a toast-only dead end", () => {
+      prompt.failed.value = "no endpoint";
+      const w = mountModal({ error: "ai-models-missing", modelMissing: true });
+      expect(w.find(".hk-alert-stub").text()).toBe(
+        "replay.report.modelMissingDownloadFailed",
+      );
+    });
+
+    it("seats no download verb in a build that cannot run inference", () => {
+      // A portable build has no ONNX Runtime: offering the download would
+      // install models it can never load.
+      prompt.canInstall = false;
+      const w = mountModal({ error: "ai-models-missing", modelMissing: true });
+      const buttons = w.findAll(".wowsp-report-modal__missing-actions button");
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].text()).toBe("replay.report.modelMissingOpenResources");
+    });
   });
 });

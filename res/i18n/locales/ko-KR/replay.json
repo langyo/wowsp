@@ -824,7 +824,14 @@
     "torpedoDetail": "일치도 {a}% · 평균 {p}% · 발사 가능 {n} · 발사 {l}(진단용, 총점 미포함)",
     "torpedoNotCovered": "이 함선의 어뢰 모델 없음/해당 없음",
     "torpedoEffectiveness": "기대 효과 {e}%(발사 {l}회 조건, 진단용이며 명중률 아님)",
-    "torpedoEffectivenessThin": "표본 부족({l}회 발사) — 참고용"
+    "torpedoEffectivenessThin": "표본 부족({l}회 발사) — 참고용",
+    "modelMissingTitle": "AI 추론 모델이 설치되지 않았습니다",
+    "modelMissingDesc": "AI 전보는 결정 모델 팩으로 동작하며, 이 팩은 앱과 별도로 배포됩니다. 한 번만 내려받으면 이 전보, 지도 이동 조언, 전투 후 점수를 포함한 모든 AI 기능을 사용할 수 있습니다.",
+    "modelMissingDownload": "추론 모델 내려받기",
+    "modelMissingDownloading": "내려받는 중",
+    "modelMissingOpenResources": "리소스 설정 열기",
+    "modelMissingDownloadFailed": "모델 내려받기 실패: {message}",
+    "modelMissingRestart": "내려받기는 백그라운드에서 계속되며, 완료되면 전보가 자동으로 다시 열립니다."
   },
   "detail": {
     "title": "전투 상세"

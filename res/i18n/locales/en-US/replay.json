@@ -824,7 +824,14 @@
     "torpedoDetail": "agreement {a}% · mean {p}% · can-launch {n} · launches {l} (diagnostic only, not part of the total score)",
     "torpedoNotCovered": "No torpedo model for this ship",
     "torpedoEffectiveness": "Expected effectiveness {e}% ({l} launched; conditional, diagnostic only — not a hit rate)",
-    "torpedoEffectivenessThin": "Thin sample ({l} launches) — treat with caution"
+    "torpedoEffectivenessThin": "Thin sample ({l} launches) — treat with caution",
+    "modelMissingTitle": "AI models are not installed",
+    "modelMissingDesc": "The AI battle report runs on the decision-model pack, which ships separately from the app. Download it once and every AI feature — this report, the map advice and the post-battle scores — becomes available.",
+    "modelMissingDownload": "Download AI models",
+    "modelMissingDownloading": "Downloading",
+    "modelMissingOpenResources": "Open resource settings",
+    "modelMissingDownloadFailed": "The model download failed: {message}",
+    "modelMissingRestart": "The download runs in the background; the report reopens as soon as it finishes."
   },
   "detail": {
     "title": "Battle detail"

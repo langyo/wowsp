@@ -824,7 +824,14 @@
     "torpedoDetail": "accord {a}% · moyenne {p}% · tirs possibles {n} · tirs {l} (diagnostic uniquement, hors score total)",
     "torpedoNotCovered": "Aucun modèle torpille pour ce navire",
     "torpedoEffectiveness": "Efficacité attendue {e}% ({l} tirs ; conditionnel, diagnostic uniquement — pas un taux de coup au but)",
-    "torpedoEffectivenessThin": "Échantillon faible ({l} tirs) — à titre indicatif"
+    "torpedoEffectivenessThin": "Échantillon faible ({l} tirs) — à titre indicatif",
+    "modelMissingTitle": "Les modèles d'IA ne sont pas installés",
+    "modelMissingDesc": "Le rapport de bataille IA s'appuie sur le paquet de modèles de décision, distribué séparément de l'application. Téléchargez-le une fois et toutes les fonctions d'IA — ce rapport, les conseils de carte et les scores d'après-bataille — seront disponibles.",
+    "modelMissingDownload": "Télécharger les modèles d'IA",
+    "modelMissingDownloading": "Téléchargement",
+    "modelMissingOpenResources": "Ouvrir les réglages des ressources",
+    "modelMissingDownloadFailed": "Le téléchargement des modèles a échoué : {message}",
+    "modelMissingRestart": "Le téléchargement continue en arrière-plan ; le rapport se rouvrira dès qu'il sera terminé."
   },
   "detail": {
     "title": "Détail de la bataille"
