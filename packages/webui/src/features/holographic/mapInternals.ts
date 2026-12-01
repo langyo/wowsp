@@ -378,8 +378,15 @@ export interface MapInternals extends MapInternalsDeps {
   smokeClusters: SmokeClusterState[];
   /** Shared translucent-disc pool the smoke bands render through — one
    *  InstancedMesh rewritten per tick (markerUpdate) instead of a mesh
-   *  per ring. Null until actorBuild creates it; disposed in clearActors. */
+   *  per ring. It writes ONLY the stencil coverage mask now (colorWrite
+   *  off); the visible band is the film quad below. Null until actorBuild
+   *  creates it; disposed in clearActors. */
   smokeDiscs: THREE.InstancedMesh | null;
+  /** Uniform smoke film: one quad filling the union of the alive puff
+   *  discs (stencil-marked by the pool above) at a fixed global alpha —
+   *  stacked per-disc blends used to saturate the band pure white (user
+   *  report). Null until actorBuild creates it; disposed in clearActors. */
+  smokeFilm: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null;
   /** Shell flight states (see ShellTraceState). */
   shellStates: ShellTraceState[];
   /** Fixed pool of trace GPU objects, assigned to airborne shells each
@@ -623,6 +630,7 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     modelWaiters: [],
     smokeClusters: [],
     smokeDiscs: null,
+    smokeFilm: null,
     shellStates: [],
     shellTraceSlots: [],
     wardRings: [],
@@ -770,6 +778,12 @@ export function clearActors(ctx: MapInternals) {
     ctx.smokeDiscs.geometry.dispose();
     (ctx.smokeDiscs.material as THREE.Material).dispose();
     ctx.smokeDiscs = null;
+  }
+  if (ctx.smokeFilm) {
+    scene.remove(ctx.smokeFilm);
+    ctx.smokeFilm.geometry.dispose();
+    ctx.smokeFilm.material.dispose();
+    ctx.smokeFilm = null;
   }
   ctx.planeAnchorAnim.clear();
   ctx.shipStatus.clear();
