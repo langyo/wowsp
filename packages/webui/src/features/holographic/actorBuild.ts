@@ -31,6 +31,7 @@ import { capLetter } from "./capZones";
 import {
   CAP_RING_PX, WARD_RING_PX,
   makeOverlayRing, OVERLAY_RING_ORDER, paintCapSprite,
+  SMOKE_STENCIL_REF, SMOKE_MASK_ORDER, SMOKE_FILM_ORDER, SMOKE_FILM_ALPHA,
 } from "./screenOverlays";
 import { clearActors, fitCamera, resolveRoleQuick, type MapInternals } from "./mapInternals";
 import { updateMarkersAt } from "./markerUpdate";
@@ -119,6 +120,12 @@ export function rebuildActors(ctx: MapInternals) {
   // Clusters of puffs at (almost) the same spot collapse into one
   // cluster: its countdown sprite follows the longest lifetime.
   ctx.smokeClusters.length = 0;
+  // Per-entity smoke seeds for the below-hull status rows (shipStatusModel):
+  // attributing each ENTITY at its own spawn (≈ the laying ship's stern)
+  // keeps the smoke chip on a smoker that steams away from the merged
+  // cluster's first-puff anchor — the old cluster join measured every
+  // entity against the FIRST puff and dropped ships >400 m from it.
+  const smokeSeeds: { t0: number; endT: number; x: number; z: number }[] = [];
   {
     const smokes = ctx.props.trajectories
       .filter((t) => t.kind?.entityType === 4 && t.samples.length >= 1)
@@ -129,6 +136,7 @@ export function rebuildActors(ctx: MapInternals) {
       const endT = ctx.props.leavesMap[tr.entityId] ?? lastT + 90;
       const s0 = sampleAt(tr, t0);
       if (!s0) continue;
+      smokeSeeds.push({ t0, endT, x: s0.x, z: s0.z });
       // Puff points from this entity's update track, thinned to a bounded
       // stride so a dense recorder stream cannot balloon the disc pool
       // (first + last kept — the band's head and tail anchor the shape).
@@ -172,29 +180,58 @@ export function rebuildActors(ctx: MapInternals) {
         }
       }
     }
-    // Shared translucent-disc pool: one InstancedMesh rewritten per tick
-    // (markerUpdate) instead of a ring mesh per cluster. Screen-space
-    // size is gone on purpose — the band is world-scaled (45 m puffs), so
-    // dollying in now reads as smoke rather than a fat donut. The discs
-    // ride above the weather mask like the other gameplay overlays
-    // (see weatherScene.STORM_ORDER).
+    // Coverage-mask pool + uniform film: the alive puff discs write stencil
+    // bit 1 and nothing else (colorWrite off — stacked per-disc alpha blends
+    // used to saturate the band pure white, ~8 × 0.34 ≈ 97%), then ONE quad
+    // fills exactly that coverage at a fixed global alpha, so the band reads
+    // as a single translucent screen (the 2D painter's union fill does the
+    // same). Screen-space size is still gone on purpose — the band is
+    // world-scaled (45 m puffs), so dollying in reads as smoke, not a donut.
+    // Both stages ride above the weather mask like the other gameplay
+    // overlays (see weatherScene.STORM_ORDER).
     const discGeom = new THREE.CircleGeometry(1, 20);
     discGeom.rotateX(-Math.PI / 2);
     const discMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      colorWrite: false,
       transparent: true,
-      opacity: 0.34,
       depthWrite: false,
+      stencilWrite: true,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilRef: SMOKE_STENCIL_REF,
+      stencilZPass: THREE.ReplaceStencilOp,
       side: THREE.DoubleSide,
     });
     const discs = new THREE.InstancedMesh(discGeom, discMat, SMOKE_DISC_CAP);
     discs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     discs.count = 0;
     discs.frustumCulled = false;
-    discs.renderOrder = OVERLAY_RING_ORDER;
+    discs.renderOrder = SMOKE_MASK_ORDER;
     discs.raycast = () => {}; // never intercept picks
     scene.add(discs);
     ctx.smokeDiscs = discs;
+    const film = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xf3f6f8,
+        transparent: true,
+        opacity: SMOKE_FILM_ALPHA,
+        depthWrite: false,
+        // Fill only where the mask pool marked live smoke this frame.
+        stencilWrite: true,
+        stencilFunc: THREE.EqualStencilFunc,
+        stencilRef: SMOKE_STENCIL_REF,
+        side: THREE.DoubleSide,
+      }),
+    );
+    film.rotation.x = -Math.PI / 2;
+    film.renderOrder = SMOKE_FILM_ORDER;
+    film.visible = false;
+    film.raycast = () => {}; // never intercept picks
+    scene.add(film);
+    ctx.smokeFilm = film;
+    // Bounds/ink are owned by markerUpdate's per-tick pass (terrain depth
+    // still occludes the film where islands rise through it — the mask
+    // discs' depth test marks the same reach).
     for (const cl of ctx.smokeClusters) {
       // 4x supersampled relative to its constant on-screen height so the
       // countdown stays crisp at any zoom.
@@ -292,7 +329,7 @@ export function rebuildActors(ctx: MapInternals) {
         return Math.hypot(dx, dz) <= reach;
       })
       .map((tm) => ({ t: tm.endT, x: tm.killX as number, z: tm.killZ as number, ownerId: tm.ownerId })),
-    smokes: ctx.smokeClusters.map((cl) => ({ t0: cl.t0, endT: cl.endT, x: cl.sx, z: cl.sz })),
+    smokes: smokeSeeds,
     shipTypes,
   });
 

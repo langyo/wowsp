@@ -128,6 +128,11 @@ export function useThreeScene(
       // Ask for the high-performance adapter where the browser honors the
       // hint — WebView2 currently ignores it on Windows, but it is free.
       powerPreference: "high-performance",
+      // The smoke band renders as ONE uniform film: the puff discs write a
+      // stencil coverage mask first, a film quad fills it at a fixed global
+      // alpha (see actorBuild / markerUpdate). r186 disables the stencil
+      // buffer by default — ask for it explicitly.
+      stencil: true,
     });
     // One-line adapter diagnostic: "which GPU is WebGL on" must be
     // answerable from a screenshot instead of guesswork.

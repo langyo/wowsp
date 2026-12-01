@@ -91,8 +91,11 @@ const SALVO_WINDOW_S = 2;
 const GUN_FLASH_S = 1.2;
 const TORP_FLASH_S = 2;
 /** Salvo gaps beyond this stop rendering as a reload bar — a 5-minute lull
- *  draining a bar is noise, not information. */
+ *  draining a bar is noise, not information. Per weapon: DD torpedo tubes
+ *  legitimately reload 40–150 s, so the gun cap hid the fish countdown the
+ *  row exists to show (user report: zooming in showed no 再装填). */
 const MAX_RELOAD_S = 60;
+const MAX_TORP_RELOAD_S = 180;
 /** Impact positions within this distance of a ship count as hits on it
  *  (hull + a little splash tolerance; far misses stay misses). */
 const HIT_RADIUS = 160;
@@ -296,9 +299,9 @@ function wardWindows(src: ShipStatusSource, shipId: number): TimeWindow[] {
 export function shipStatusAt(idx: ShipStatusIndex | undefined, t: number): ShipStatusSnapshot | null {
   if (!idx) return null;
   const actions: ShipActionChip[] = [];
-  const gun = weaponChip(idx.gun, t, GUN_FLASH_S, "gun", (s) => s.ammo);
+  const gun = weaponChip(idx.gun, t, GUN_FLASH_S, MAX_RELOAD_S, "gun", (s) => s.ammo);
   if (gun) actions.push(gun);
-  const torp = weaponChip(idx.torp, t, TORP_FLASH_S, "torp", () => null);
+  const torp = weaponChip(idx.torp, t, TORP_FLASH_S, MAX_TORP_RELOAD_S, "torp", () => null);
   if (torp) actions.push(torp);
   for (const w of idx.smokes) {
     if (t < w.t0 || t > w.t1) continue;
@@ -389,6 +392,7 @@ function weaponChip<T extends { t: number }>(
   salvos: T[],
   t: number,
   flashS: number,
+  maxReloadS: number,
   key: "gun" | "torp",
   ammoOf: (salvo: T) => string | null,
 ): ShipActionChip | null {
@@ -413,16 +417,42 @@ function weaponChip<T extends { t: number }>(
       break;
     }
   }
-  if (next == null) return null;
-  const reload = next.t - last.t;
-  if (reload > MAX_RELOAD_S) return null;
+  const reload = next != null
+    ? next.t - last.t
+    // Trailing salvo: the next shot is unknowable, but THIS ship's own
+    // recent gaps project it — the bar keeps draining toward the expected
+    // next salvo instead of vanishing right after the flash (user report:
+    // the reload readout disappeared mid-load). A first-ever salvo has no
+    // gap to project from.
+    : projectedReloadS(salvos, last);
+  if (reload == null || reload > maxReloadS) return null;
+  const remain = next != null ? next.t - t : last.t + reload - t;
+  if (remain <= 0) return null;
   return {
     key,
     phase: "cooldown",
-    frac: (next.t - t) / reload,
-    secs: next.t - t,
+    frac: remain / reload,
+    secs: remain,
     ammo,
   };
+}
+
+/** Median of the ship's last three consecutive-salvo gaps — the steadiest
+ *  projection of the reload a trailing salvo is still serving (a single
+ *  gap swings with reload boosters; the median absorbs one-off shifts). */
+function projectedReloadS<T extends { t: number }>(
+  salvos: T[],
+  last: T,
+): number | null {
+  const gaps: number[] = [];
+  for (let i = 1; i < salvos.length; i++) {
+    gaps.push(salvos[i].t - salvos[i - 1].t);
+    if (salvos[i] === last) break;
+  }
+  const recent = gaps.slice(-3);
+  if (recent.length === 0) return null;
+  recent.sort((a, b) => a - b);
+  return recent[Math.floor(recent.length / 2)];
 }
 
 /** Group one owner's launches into salvo start times (bursts within
@@ -700,14 +730,19 @@ function victimOf(
   return victim;
 }
 
-/** Smoke clusters join to the ship nearest their first puff when it
- *  appeared (smoke spawns at the generator's stern); no ship within
- *  reach → unattributed, no chip. */
+/** Smoke SCREEN ENTITIES join to the ship nearest their own spawn point
+ *  (each entity spawns at the generator's stern, so a smoker that steams
+ *  away from its first puff keeps its chip — the old cluster-anchor join
+ *  measured every entity against the merged cluster's start and dropped
+ *  ships >400 m from it). Per-owner windows then merge while they touch,
+ *  so one continuous lay reads as a single chip. No ship within reach →
+ *  unattributed, no chip. */
 function attributeSmokes(
   src: ShipStatusSource,
   out: Map<number, ShipStatusIndex>,
   shipTrajs: EntityTrajectory[],
 ): void {
+  const byOwner = new Map<number, { t0: number; t1: number }[]>();
   for (const cl of src.smokes) {
     let owner: number | null = null;
     let bestD = 400;
@@ -723,7 +758,21 @@ function attributeSmokes(
       }
     }
     if (owner == null) continue;
-    out.get(owner)?.smokes.push({ t0: cl.t0, t1: cl.endT });
+    const list = byOwner.get(owner);
+    if (list) list.push({ t0: cl.t0, t1: cl.endT });
+    else byOwner.set(owner, [{ t0: cl.t0, t1: cl.endT }]);
   }
-  for (const idx of out.values()) idx.smokes.sort((a, b) => a.t0 - b.t0);
+  for (const [owner, wins] of byOwner) {
+    wins.sort((a, b) => a.t0 - b.t0);
+    const merged: TimeWindow[] = [];
+    for (const w of wins) {
+      const cur = merged[merged.length - 1];
+      // A 10 s slack bridges recorder-stream hiccups between an active
+      // layer's consecutive entities without gluing separate uses.
+      if (cur && w.t0 <= cur.t1 + 10) cur.t1 = Math.max(cur.t1, w.t1);
+      else merged.push({ ...w });
+    }
+    const idx = out.get(owner);
+    if (idx) idx.smokes = merged;
+  }
 }

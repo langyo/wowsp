@@ -25,7 +25,7 @@ import {
 } from "./planeFollow";
 import { shipOfflineEntry, shipNameFromOfflineDb, shipNameFromModelDb } from "./modelLoader";
 import { isAiName, isAiSinkVictim, isScriptedUnitName } from "@/utils/aiNames";
-import { sceneMapRect } from "./mapInternals";
+import { computeFullMapBounds, sceneMapRect } from "./mapInternals";
 import { updateCapsAndScore } from "./capSimulator";
 import {
   bankForTurnRate,
@@ -644,33 +644,23 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
     );
     (sprite.material as THREE.SpriteMaterial).map!.needsUpdate = true;
   });
-  // Smoke screens: translucent puff discs from the shared instanced pool
-  // (actorBuild) + a floating remaining-seconds tag per cluster. Each puff
-  // lives [t0, endT] and fades toward the water colour as it dissipates —
-  // surface ships and carriers lay identical smoke, and the band now reads
-  // as smoke in every view (the 2D painters draw the same puffs).
+  // Smoke screens: the alive puff discs write their coverage into the
+  // stencil buffer (actorBuild's mask pool) and ONE uniform film quad fills
+  // that union at a fixed global alpha — overlapping discs used to stack
+  // their blends into pure white and bury the hull and its below-hull chips
+  // (user report). Surface ships and carriers lay identical smoke, and the
+  // band reads as smoke in every view (the 2D painters union-fill the same
+  // puffs). The per-cluster countdown tag stays.
   {
     const discs = ctx.smokeDiscs;
+    const film = ctx.smokeFilm;
     let used = 0;
     if (discs) {
-      const water = new THREE.Color(
-        scenePalette() === SCENE_THEMES.light ? 0xc2d5e4 : 0x071827,
-      );
-      const smoke = new THREE.Color(0xf3f6f8);
-      const fade = new THREE.Color();
       const mat4 = new THREE.Matrix4();
       for (const cl of ctx.smokeClusters) {
         for (const puff of cl.puffs) {
           if (used >= discs.instanceMatrix.count) break;
           if (t < puff.t0 || t > puff.endT) continue;
-          // Dissipation: the puff's colour sinks into the water as its
-          // lifetime runs out (per-instance alpha is not a thing, so the
-          // fade rides the instance colour — reads the same on both
-          // themes because the target IS the water tone).
-          const life = Math.max(1, puff.endT - puff.t0);
-          const gone = Math.min(1, Math.max(0, (t - puff.t0) / life));
-          fade.copy(smoke).lerp(water, gone * 0.85);
-          discs.setColorAt(used, fade);
           mat4.makeScale(45, 1, 45);
           mat4.setPosition(puff.x, 0.8, -puff.z);
           discs.setMatrixAt(used, mat4);
@@ -679,8 +669,27 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
       }
       discs.count = used;
       discs.instanceMatrix.needsUpdate = true;
-      if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
       discs.visible = used > 0;
+    }
+    if (film) {
+      // The film covers exactly the discs' stencil union; its ink follows
+      // the scene theme (the old per-disc fade lerped toward the same water
+      // tone), so a mid-session theme flip lands on the next tick. Bounds
+      // ride per tick like the storm mask's — minimapBounds lands async
+      // after the actors build, and a stale quad would miss edge smoke.
+      film.visible = used > 0;
+      film.material.color.set(
+        scenePalette() === SCENE_THEMES.light ? 0xd7e0e8 : 0xf3f6f8,
+      );
+      const bounds = computeFullMapBounds(ctx);
+      if (bounds) {
+        film.position.set(
+          (bounds.minX + bounds.maxX) / 2,
+          0.9,
+          -(bounds.minZ + bounds.maxZ) / 2,
+        );
+        film.scale.set(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ, 1);
+      }
     }
     for (const cl of ctx.smokeClusters) {
       const hideSprite = () => {

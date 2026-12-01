@@ -63,6 +63,20 @@ export function makeOverlayRing(radius: number, pxWidth: number, opacity: number
  *  mask (6), below nothing else the scene layers. */
 export const OVERLAY_RING_ORDER = 7;
 
+/** Stencil bit the smoke puff discs mark their coverage into (see
+ *  actorBuild / markerUpdate): one film quad then fills exactly that
+ *  coverage at a fixed global alpha instead of stacking every disc's
+ *  blend (N × 0.34 blends hit ~97% white by ~8 overlapping puffs). */
+export const SMOKE_STENCIL_REF = 1;
+/** Transparent-pass slots of the two-stage smoke band: the coverage-mask
+ *  discs write first, the uniform film quad fills after — both above the
+ *  storm mask (6), below the rings/letters (7). */
+export const SMOKE_MASK_ORDER = 6.1;
+export const SMOKE_FILM_ORDER = 6.2;
+/** The ONE global opacity of the whole smoke band (the film quad and the
+ *  2D painters' union fill). */
+export const SMOKE_FILM_ALPHA = 0.34;
+
 /** Paint the cap-point sprite: big zone letter on top, optional capture
  *  countdown below. Shared by the initial draw and the per-frame redraw so
  *  both stay on the same hi-res layout. `tone` picks the ink: light (the

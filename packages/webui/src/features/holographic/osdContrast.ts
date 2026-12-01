@@ -158,7 +158,12 @@ export function createOsdContrast(
     if (!rt) {
       rt = new THREE.WebGLRenderTarget(w, h, {
         depthBuffer: true,
-        stencilBuffer: false,
+        // The scene's stencil overlays must survive the readback render:
+        // the smoke band's film quad fills only where the puff discs marked
+        // the stencil (actorBuild / markerUpdate). Without stencil bits the
+        // Equal test passes vacuously and the film paints FULLSCREEN into
+        // the sample — the exact opposite of what the user sees.
+        stencilBuffer: true,
       });
     } else if (w !== rtW || h !== rtH) {
       rt.setSize(w, h);

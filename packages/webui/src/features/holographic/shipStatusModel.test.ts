@@ -152,8 +152,8 @@ describe("gun / torpedo salvo cooldowns", () => {
     );
     // Halfway through the reload → half the bar remaining.
     expect(mid?.actions[0].frac).toBeCloseTo(0.5, 1);
-    // Beyond the flash + capped reload display of a trailing salvo: the last
-    // salvo has no successor, so only the flash window shows.
+    // Past the flash the trailing salvo keeps at most ONE chip: its own
+    // gap now projects the cooldown (≤ 1 covers the projected bar).
     expect(shipStatusAt(idx.get(1), 135)?.actions.length ?? 0).toBeLessThanOrEqual(1);
   });
 
@@ -621,5 +621,105 @@ describe("smoke + repair attribution", () => {
     expect(snap?.actions).toContainEqual(
       expect.objectContaining({ key: "repair", phase: "active" }),
     );
+  });
+});
+
+describe("per-weapon reload caps and trailing projection", () => {
+  it("shows a long DD torpedo reload the gun cap used to hide", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(1)],
+        torpedoes: [torpLaunch(100, 1), torpLaunch(190, 1)],
+      }),
+    );
+    const mid = shipStatusAt(idx.get(1), 150);
+    expect(mid?.actions).toContainEqual(
+      expect.objectContaining({ key: "torp", phase: "cooldown", secs: 40 }),
+    );
+    expect(mid?.actions[0].frac).toBeCloseTo(40 / 90, 3);
+  });
+
+  it("keeps draining the reload after the trailing salvo from the ship's own gaps", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(1)],
+        shellLaunches: [launch(40, 1), launch(70, 1)],
+      }),
+    );
+    // Last salvo fired at 70; the observed 30 s gap projects the reload —
+    // 5 s later the bar still drains with 25 s left (it used to vanish).
+    expect(shipStatusAt(idx.get(1), 75)?.actions).toContainEqual(
+      expect.objectContaining({ key: "gun", phase: "cooldown", secs: 25 }),
+    );
+    // Past the projected reload the chip is gone again.
+    expect(shipStatusAt(idx.get(1), 101)?.actions ?? []).toHaveLength(0);
+  });
+
+  it("does not project a reload for a ship's first-ever salvo", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(1)],
+        shellLaunches: [launch(100, 1)],
+      }),
+    );
+    expect(shipStatusAt(idx.get(1), 105)?.actions ?? []).toHaveLength(0);
+  });
+});
+
+describe("smoke attribution follows the laying ship", () => {
+  /** A smoker steaming down the +x line: x = 100·t. Sample gaps stay
+   *  under UNSEEN_GAP_S (4 s) so sampleAt interpolates instead of
+   *  freezing at the last known pose. */
+  const mover: EntityTrajectory = {
+    entityId: 1,
+    samples: Array.from({ length: 16 }, (_, i) => ({
+      time: i * 2,
+      entityId: 1,
+      vehicleId: 0,
+      x: i * 200,
+      y: 0,
+      z: 0,
+      yaw: 0,
+    })),
+    kind: {
+      entityType: 2,
+      vehicleId: 0,
+      initialX: 0,
+      initialY: 0,
+      initialZ: 0,
+      creationTime: 0,
+    },
+  };
+
+  it("keeps the chip on a smoker that steamed away from its first puff", () => {
+    // Two per-entity seeds on the ship's own track. The OLD cluster-anchor
+    // join measured the second seed against the FIRST puff (1000 m away —
+    // past the 400 m reach) and dropped its window; per-entity attribution
+    // joins each seed where it spawned.
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [mover],
+        smokes: [
+          { t0: 10, endT: 100, x: 1000, z: 0 },
+          { t0: 20, endT: 110, x: 2000, z: 0 },
+        ],
+      }),
+    );
+    const snap = shipStatusAt(idx.get(1), 25);
+    expect(snap?.actions).toContainEqual(
+      expect.objectContaining({ key: "smoke", phase: "active" }),
+    );
+    // The touching windows merged into one chip ending at the later entity.
+    expect(snap?.actions[0].secs).toBe(85);
+  });
+
+  it("stays unattributed when no ship is near any seed", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(1, { x: 0 })],
+        smokes: [{ t0: 10, endT: 100, x: 5000, z: 0 }],
+      }),
+    );
+    expect(shipStatusAt(idx.get(1), 25)?.actions ?? []).toHaveLength(0);
   });
 });

@@ -287,13 +287,19 @@ describe("HoloRosterOverlay live status cells", () => {
   it("re-queries the chips as the playhead advances", async () => {
     const wrapper = mountOverlay({ vehicles, rosterState: state, shipStatus: new Map([[101, statusIndex]]) });
     expect(wrapper.find(".holo-roster__st-chip.is-gun").exists()).toBe(true);
-    // At 119.5 s the 118 salvo's flash window is over and there is no
-    // following salvo to count down to; the fire dot still burns (2.5 s).
+    // At 119.5 s the 118 salvo's flash window is over, but the ship's own
+    // 28 s gap (90 → 118) now PROJECTS the trailing reload: the bar keeps
+    // draining toward the expected next salvo (~146) instead of vanishing
+    // mid-load; the fire dot still burns (2.5 s).
     await wrapper.setProps({ time: 119.5 });
-    expect(wrapper.find(".holo-roster__st-chip.is-gun").exists()).toBe(false);
+    const gun = wrapper.find(".holo-roster__st-chip.is-gun");
+    expect(gun.exists()).toBe(true);
+    expect(gun.classes()).toContain("is-cooldown");
+    expect(gun.text()).toContain("27"); // 118 + 28 − 119.5 → ceil(26.5)
     expect(wrapper.find(".holo-roster__st-chip.is-fire").text()).toContain("2.5");
-    // Past the dot's countdown the cell collapses to the idle dash.
-    await wrapper.setProps({ time: 125 });
+    // Past the projected reload AND the dot's countdown the cell collapses
+    // to the idle dash.
+    await wrapper.setProps({ time: 147 });
     expect(wrapper.find(".holo-roster__st").exists()).toBe(false);
     expect(wrapper.find(".holo-roster__idle").exists()).toBe(true);
   });

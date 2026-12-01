@@ -8,6 +8,7 @@
  * persistent state lives in the context (planeSmoothState).
  */
 import { drawShipGlyph } from "./shipGlyph";
+import { SMOKE_FILM_ALPHA } from "./screenOverlays";
 import { planeIconTinted } from "./planeIcons";
 import { planeTrailExpiry } from "./planeFormation";
 import { planeReturningAt } from "./planeWarfare";
@@ -762,13 +763,13 @@ export function drawMinimap(
     c2d.restore();
   }
 
-  // Smoke screens (entityType 4): one FILLED translucent disc per alive
-  // puff — the laid smoke band, not the old start/end rings — plus the
-  // cluster's remaining-seconds tag at the band's head puff. Each puff
-  // lives [t0, endT] (90s past the update that laid it, capped by the
-  // recorded leave) and its alpha fades with remaining life, so the band
-  // visibly dissipates instead of switching off. Mirrors the 3D instanced
-  // discs (markerUpdate's ctx.smokeDiscs) at the same 45 m world radius.
+  // Smoke screens (entityType 4): the alive puffs union-fill ONCE as one
+  // uniform translucent band (per-puff fills stacked into pure white), at
+  // the same global alpha as the 3D film, plus the cluster's remaining-
+  // seconds tag at the band's head puff. Each puff lives [t0, endT] (90s
+  // past the update that laid it, capped by the recorded leave) and pops
+  // out of the union when it expires. Mirrors the 3D film at the same
+  // 45 m world radius.
   {
     // World→canvas scale off the same rect the wx/wz helpers project
     // through (px per world meter), so the band tracks map crops/zoom.
@@ -776,16 +777,21 @@ export function drawMinimap(
     const rPx = Math.max(1, 45 * pxPerM);
     for (const cl of ctx.smokeClusters) {
       if (t < cl.t0 || t > cl.endT) continue;
+      // ONE fill for the whole band: canvas fills the union of the path's
+      // overlapping circles exactly once, so the band reads as a single
+      // uniform translucent shape — per-puff fills stack their alpha into
+      // pure white (the same saturation the 3D discs had; see markerUpdate).
+      c2d.beginPath();
+      let any = false;
       for (const puff of cl.puffs) {
         if (t < puff.t0 || t > puff.endT) continue;
-        const span = puff.endT - puff.t0;
-        const gone = span > 0 ? (t - puff.t0) / span : 0;
-        const alpha = Math.max(0.05, 0.38 * (1 - gone));
-        c2d.beginPath();
+        c2d.moveTo(wx(puff.x) + rPx, wz(-puff.z));
         c2d.arc(wx(puff.x), wz(-puff.z), rPx, 0, Math.PI * 2);
-        c2d.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
-        c2d.fill();
+        any = true;
       }
+      if (!any) continue;
+      c2d.fillStyle = `rgba(255,255,255,${SMOKE_FILM_ALPHA})`;
+      c2d.fill();
       // Countdown once per cluster, at the band's head puff (the 3D tag
       // parks on the same point — see markerUpdate).
       const head = cl.puffs.length > 0 ? cl.puffs[0] : null;
@@ -1238,25 +1244,28 @@ export function paintEnlargedMap(
       }
     }
   }
-  // Smoke screens — the same filled puff band as the thumb pass, at
+  // Smoke screens — the same union-filled band as the thumb pass, at
   // the view window's scale (45 m radius through zwx/zwz's rect), so
-  // zooming magnifies the band with the terrain. Each puff fades with
-  // its remaining life; the countdown parks once per cluster at the
-  // band's head puff and stays upright under map rotation.
+  // zooming magnifies the band with the terrain. The countdown parks
+  // once per cluster at the band's head puff and stays upright under
+  // map rotation.
   const zpxPerM = zw / (vfull.maxX - vfull.minX || 1);
   const zrPx = Math.max(2, 45 * zpxPerM);
   for (const cl of ctx.smokeClusters) {
     if (t < cl.t0 || t > cl.endT) continue;
+    // Same union fill as the thumb pass: one path, one fill, one alpha —
+    // never a stack of circles (see the 3D film note in markerUpdate).
+    g.beginPath();
+    let any = false;
     for (const puff of cl.puffs) {
       if (t < puff.t0 || t > puff.endT) continue;
-      const span = puff.endT - puff.t0;
-      const gone = span > 0 ? (t - puff.t0) / span : 0;
-      const alpha = Math.max(0.05, 0.38 * (1 - gone));
-      g.beginPath();
+      g.moveTo(zwx(puff.x) + zrPx, zwz(-puff.z));
       g.arc(zwx(puff.x), zwz(-puff.z), zrPx, 0, Math.PI * 2);
-      g.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
-      g.fill();
+      any = true;
     }
+    if (!any) continue;
+    g.fillStyle = `rgba(255,255,255,${SMOKE_FILM_ALPHA})`;
+    g.fill();
     const head = cl.puffs.length > 0 ? cl.puffs[0] : null;
     if (!head) continue;
     g.font = "bold 12px sans-serif";
