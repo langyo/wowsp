@@ -1,6 +1,8 @@
-//! wowsp-server entry point: load config (env > wowsp-server.toml >
-//! defaults), initialize state (SQLite + node id + rate windows), start
-//! the housekeeping loop, serve until SIGTERM/SIGINT. All behavior is
+//! wowsp-server entry point: load config (the WOWSP_CONFIG file >
+//! defaults; the retired WOWSP_SERVER_* env names are inert — credentials
+//! keep their env reads), initialize state (SQLite + node id + rate
+//! windows), start the housekeeping loop, serve until SIGTERM/SIGINT. All
+//! behavior is
 //! documented in the crate README; the wire contract is
 //! docs/en/designs/cache-mesh.md.
 

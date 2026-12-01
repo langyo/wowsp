@@ -11,12 +11,15 @@
 //! - `/api/health` — manifest + capabilities + node (http.rs).
 //!
 //! Storage is SQLite (store.rs) + in-memory state; configuration is
-//! `WOWSP_SERVER_*` env > `wowsp-server.toml` > defaults (config.rs).
+//! the file named by `WOWSP_CONFIG` > defaults (config.rs; the retired
+//! `WOWSP_SERVER_*` env names are inert — see `crate::deployment`).
 //! Every policy decision is relay-core's (lookup/peers/gateway/manifest
 //! modules); this crate is transport, storage and configuration only.
 
 pub mod blocks;
 pub mod config;
+/// The file-backed deployment knobs (kirino-config; see `packages/pairing-relay/crates/relay-server/src/deployment.rs`).
+pub mod deployment;
 pub mod gateway;
 pub mod http;
 pub mod lookup;
