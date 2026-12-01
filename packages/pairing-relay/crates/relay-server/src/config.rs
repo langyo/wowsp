@@ -2,17 +2,16 @@
 //! by `WOWSP_CONFIG` is authoritative over the built-in defaults, and the
 //! retired `WOWSP_SERVER_*` environment names are inert (the two credentials
 //! and the compact upstream-override map keep their environment reads — see
-//! [`crate::deployment`]). The optional `wowsp-server.toml` in the working
-//! directory, which wins over the safe defaults. Every knob is documented
-//! in the crate README; secrets (password, Turnstile secret) belong in
-//! the environment of the service, never in a tracked file.
+//! [`crate::deployment`]). Every knob is documented in the crate README;
+//! secrets (password, Turnstile secret) belong in the environment of the
+//! service, never in a tracked file.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// Environment prefix shared by every knob.
+/// Environment prefix of the RETIRED names (still live for the two
+/// credentials and the compact override map — see `apply_env`).
 const PREFIX: &str = "WOWSP_SERVER_";
-/// Optional config file consulted between defaults and the environment.
 
 /// Fully-resolved runtime configuration.
 #[derive(Debug, Clone, PartialEq)]
@@ -257,33 +256,6 @@ mod tests {
         for (k, _) in pairs {
             // SAFETY: see above.
             unsafe { std::env::remove_var(format!("{PREFIX}{k}")) };
-        }
-    }
-
-    /// Apply the store layer for `pairs` for the duration of `f` (the
-    /// override channel — no env mutation). `f` receives the DEFAULTS plus
-    /// the applied store values, exactly what `apply_store` reads.
-    fn with_store(pairs: &[(&str, &str)], f: impl FnOnce(&mut Config)) {
-        for (k, v) in pairs {
-            let file_key = crate::deployment::KEYS
-                .iter()
-                .find(|(_, name)| *name == format!("{PREFIX}{k}"))
-                .map(|(file, _)| *file);
-            if let Some(file_key) = file_key {
-                crate::deployment::set_override_for_tests(file_key, vec![v.to_string()]);
-            }
-        }
-        let mut cfg = Config::default();
-        cfg.apply_store();
-        f(&mut cfg);
-        for (k, _) in pairs {
-            let file_key = crate::deployment::KEYS
-                .iter()
-                .find(|(_, name)| *name == format!("{PREFIX}{k}"))
-                .map(|(file, _)| *file);
-            if let Some(file_key) = file_key {
-                crate::deployment::set_override_for_tests(file_key, Vec::new());
-            }
         }
     }
 
