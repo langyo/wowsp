@@ -365,6 +365,7 @@ def _run_techtree_lesta(
         stamp = _run_lesta_overlay(lesta_gp)
         _run_wg_only_roster(Path(lesta_gp))
         _run_lesta_shipdata(Path(lesta_gp), stamp)
+        _run_lesta_live_stats(Path(lesta_gp))
         _run_upgrade_chain("lesta", Path(lesta_gp), UPGRADE_CHAIN_LESTA_JSON)
         return
     lesta = find_lesta_game_path(explicit_lesta_path)
@@ -383,6 +384,7 @@ def _run_techtree_lesta(
     stamp = _run_lesta_overlay(GAMEPARAMS_LESTA_JSON, lesta)
     _run_wg_only_roster(GAMEPARAMS_LESTA_JSON)
     _run_lesta_shipdata(GAMEPARAMS_LESTA_JSON, stamp)
+    _run_lesta_live_stats(GAMEPARAMS_LESTA_JSON)
     _run_upgrade_chain("lesta", GAMEPARAMS_LESTA_JSON, UPGRADE_CHAIN_LESTA_JSON)
 
 
@@ -497,6 +499,28 @@ def _run_lesta_shipdata(gameparams: Path, version_stamp: str | None) -> None:
     # dump's own realm, so the WG-owned rows stay untouched.
     _py_model_convert("extract_plane_specs.py", "--input", str(gameparams),
                       "--source", "lesta")
+
+
+def _run_lesta_live_stats(gameparams: Path) -> None:
+    """The replay/live combat card for the Lesta realm.
+
+    `extract_ship_live_stats.py --realm lesta` bakes
+    `packages/webui/src/data/ship_live_stats_lesta.json` straight off the
+    Lesta dump (no WG encyclopedia merge — see the script's lane docs).
+    The replay viewer quotes it for a Lesta recording, so it must ride the
+    same snapshot as the tree / overlay / ship-data bundle: a refresh that
+    skipped it would leave Lesta replays on the previous bake.
+    """
+    script = REPO / "scripts" / "extract_ship_live_stats.py"
+    cmd = [
+        sys.executable, str(script),
+        "--realm", "lesta",
+        "--dump", str(gameparams),
+    ]
+    print(f"\n[extract] $ {' '.join(cmd)}")
+    rc = subprocess.call(cmd)
+    if rc != 0:
+        _die(f"extract_ship_live_stats.py (lesta) failed (rc={rc}).")
 
 
 def _run_lesta_overlay(gameparams: Path, lesta_game: str | None = None) -> str | None:
@@ -770,6 +794,7 @@ def _run_encyclopedia(game: str) -> None:
         TECHTREE_LESTA_JSON,
         UPGRADE_CHAIN_LESTA_JSON,
         SRC_DATA / "ship_names.json",
+        SRC_DATA / "ship_live_stats_lesta.json",
         REPO / "packages" / "app" / "tauri" / "data" / "lesta_ship_gameparams.json.gz",
     ]
     before = {p: p.read_bytes() if p.exists() else None for p in artifacts}
@@ -782,6 +807,7 @@ def _run_encyclopedia(game: str) -> None:
         wg_version=f"wg-{wg_build}+lesta-{build}",
     )
     _run_lesta_shipdata(GAMEPARAMS_LESTA_JSON, stamp)
+    _run_lesta_live_stats(GAMEPARAMS_LESTA_JSON)
     _run_upgrade_chain("lesta", GAMEPARAMS_LESTA_JSON, UPGRADE_CHAIN_LESTA_JSON)
     after = {p: p.read_bytes() if p.exists() else None for p in artifacts}
     for artifact in artifacts:

@@ -41,6 +41,7 @@ import NationFlag from "@/components/base/NationFlag";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
 import { isAiName, type RosterStat } from "@/composables/useRosterStats";
 import { scopedViewOf } from "@/utils/shipStatsScope";
+import type { ShipDataBranch } from "@/utils/realms";
 import type { ResolvedStatsMode, RosterModeNumbers } from "@/utils/statView";
 import { battlesColor, damageColor, prTier, winrateColor } from "@/utils/winrate";
 import {
@@ -125,6 +126,10 @@ export default defineComponent({
     statsLoading: { type: Boolean, default: false },
     statsMode: { type: String as () => ResolvedStatsMode, default: "random" },
     encyclopedia: { type: Object as PropType<Map<number, ShipInfo>>, required: true },
+    /** The client the spec card quotes ("wg" | "lesta"): the replay's own
+     *  realm, so a Lesta replay's HP/ranges are Lesta's numbers. Absent
+     *  degrades to WG (the encyclopedia's primary realm). */
+    branch: { type: String, default: "wg" },
     /** Pointer entered / left the card itself (the hover bridge). */
     onCardHover: { type: Function as PropType<(inside: boolean) => void>, required: true },
   },
@@ -132,6 +137,10 @@ export default defineComponent({
     const { dataLanguage } = useLanguage();
     const encStore = useEncyclopediaStore();
 
+    /** The client this card quotes: the recorded replay's own realm. */
+    const branch = computed<ShipDataBranch>(() =>
+      props.branch === "lesta" ? "lesta" : "wg",
+    );
     const enemy = computed(() => props.vehicle.relation >= 2);
     const self = computed(() => props.vehicle.relation === 0);
     const ai = computed(() => isAiName(props.vehicle.name));
@@ -213,7 +222,7 @@ export default defineComponent({
     // async registrations.
     const liveStats = computed(() => {
       void entityShipVariantEpoch.value;
-      const base = shipLiveStats(props.vehicle.shipId);
+      const base = shipLiveStats(props.vehicle.shipId, branch.value);
       const override = entityShipVariantFor(props.vehicle.id, props.vehicle.name);
       return override ? { ...base, ...override } : base;
     });

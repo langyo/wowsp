@@ -1651,6 +1651,7 @@ export default defineComponent({
                   ally={v.relation <= 1}
                   build={buildViewFor(v)}
                   playerName={v.name}
+                  branch={dataBranch.value}
                 />
               ) : null}
             </span>

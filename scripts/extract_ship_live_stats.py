@@ -38,9 +38,18 @@ Everything here is ship-data (GameParams / WG encyclopedia) — no per-player
 information exists in either source, which is why the panel can only ever show
 a ship's *capability*, never a player's actual loadout.
 
+REALM: one bake per client (`--realm wg|lesta`). The two clients share most
+ship ids while their numbers have diverged, so a replay of one client must
+quote THAT client's card: `ship_live_stats.json` (WG, the historical lane)
+and `ship_live_stats_lesta.json` (Lesta, read off the Lesta client's own
+GameParams dump). The Lesta lane never merges the bundled WG encyclopedia —
+its numbers belong to the other client.
+
 Usage:
     python scripts/extract_ship_live_stats.py
     python scripts/extract_ship_live_stats.py --gameparams /path/to/gameparams
+    python scripts/extract_ship_live_stats.py --realm lesta
+    python scripts/extract_ship_live_stats.py --realm lesta --dump GameParams_lesta.json
 """
 
 from __future__ import annotations
@@ -62,11 +71,45 @@ DEFAULT_BASICS = REPO_ROOT / "packages/webui/src/res/data/ships_basics.json"
 DEFAULT_NAMES = REPO_ROOT / "packages/webui/src/data/ship_names.json"
 DEFAULT_GAMEPARAMS = REPO_ROOT / "packages/webui/src/res/data/gameparams"
 DEFAULT_OUT = REPO_ROOT / "packages/webui/src/data/ship_live_stats.json"
-DEFAULT_AMMO_SOURCE = (
-    Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local")))
-    / "WoWSP-extract"
-    / "GameParams.json"
-)
+CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "WoWSP-extract"
+DEFAULT_AMMO_SOURCE = CACHE_DIR / "GameParams.json"
+
+# Per-realm bake lanes. The two clients share most ship ids while their
+# numbers have diverged (Lesta rebalanced independently: PRSB710 is 108300
+# HP on WG and 91800 on Lesta, PRSC990 55800 vs 45000), so a replay of one
+# client must quote THAT client's card. The WG lane keeps the historical
+# input/output paths (its card merges the bundled WG encyclopedia with the
+# WG client's own GameParams); the Lesta lane reads the Lesta client's dump
+# exclusively and merges NO encyclopedia numbers at all — the bundled
+# ships_basics.json is a WG bake, so pulling `hp`/`det` out of it for a
+# shared id is exactly the wrong-realm read this split removes.
+LESTA_AMMO_SOURCE = CACHE_DIR / "GameParams_lesta.json"
+LESTA_OUT = REPO_ROOT / "packages/webui/src/data/ship_live_stats_lesta.json"
+
+
+def load_dump_root(dump: Path) -> dict[str, Any]:
+    """Parse a decoded GameParams dump to its entity root (one read per
+    process — the parsed tree feeds both the ammo walk and the slicer)."""
+    sys.path.insert(0, str(REPO_ROOT / "scripts" / "extract"))
+    from build_techtree import _params_root  # noqa: E402
+
+    raw = json.loads(dump.read_text(encoding="utf-8"))
+    return _params_root(raw) or raw
+
+
+def dump_slices(root: dict[str, Any]) -> dict[int, dict]:
+    """ship id → v3 slice for a parsed GameParams root.
+
+    Reuses extract_gameparams.collect_ship_slices, so the subtree a realm's
+    card reads is byte-for-byte the payload every other pack path (the hot
+    bundle, the appdata cache, the APK pack) serves — one shape, one
+    entity-pick rule, no second implementation to drift.
+    """
+    sys.path.insert(0, str(REPO_ROOT / "scripts" / "extract"))
+    from extract_gameparams import collect_ship_slices  # noqa: E402
+
+    return collect_ship_slices(root)
+
 
 # Projectile `maxDist` is stored in thirtieths of a meter (see
 # load_ammo_ranges); the baked `torp` field the panel shows is km.
@@ -219,21 +262,35 @@ def collect_aa(gp: dict[str, Any]) -> dict[str, dict[str, float]] | None:
 
 
 def collect_asw(gp: dict[str, Any]) -> dict[str, float] | None:
-    """ASW airstrike: range (km), charges, reload (s)."""
+    """ASW airstrike: range (km), charges, reload (s).
+
+    The two clients shape the block differently: WG puts the airstrike
+    keys on the A_AirSupport dict itself, while Lesta nests them one level
+    down (A_AirSupport = {"DamageAirSupportArmament": {maxDist, …}} —
+    verified on both dumps; without the descent the Lesta lane bakes NO
+    asw row at all). Every nested dict value is a candidate read; the
+    first one carrying a positive maxDist wins.
+    """
     asw = gp.get("A_AirSupport")
     if not isinstance(asw, dict):
         return None
-    dist = num(asw.get("maxDist"))
-    if dist is None or dist <= 0:
-        return None
-    out: dict[str, float] = {"r": round(dist / 1000.0, 1)}
-    charges = num(asw.get("chargesNum"))
-    if charges is not None:
-        out["n"] = int(charges)
-    reload_s = num(asw.get("reloadTime"))
-    if reload_s is not None:
-        out["t"] = round(reload_s, 1)
-    return out
+    candidates: list[dict[str, Any]] = [asw]
+    candidates.extend(
+        v for v in asw.values() if isinstance(v, dict)
+    )
+    for block in candidates:
+        dist = num(block.get("maxDist"))
+        if dist is None or dist <= 0:
+            continue
+        out: dict[str, float] = {"r": round(dist / 1000.0, 1)}
+        charges = num(block.get("chargesNum"))
+        if charges is not None:
+            out["n"] = int(charges)
+        reload_s = num(block.get("reloadTime"))
+        if reload_s is not None:
+            out["t"] = round(reload_s, 1)
+        return out
+    return None
 
 
 def collect_loadout(gp: dict[str, Any]) -> list[str]:
@@ -271,7 +328,12 @@ def collect_upgrades(gp: dict[str, Any]) -> list[str]:
 
 
 def load_ammo_ranges(path: Path) -> dict[str, float]:
-    """Torpedo projectile name → max range (meters) off a full GameParams dump.
+    """Torpedo projectile name → max range (meters) off a full GameParams dump file."""
+    return ammo_ranges_from_root(load_dump_root(path))
+
+
+def ammo_ranges_from_root(root: dict[str, Any]) -> dict[str, float]:
+    """Torpedo projectile name → max range (meters) off a parsed GameParams root.
 
     Only entities typed `species: Torpedo` matter — the mounts' `ammoList`
     names point at those. Projectile `maxDist` is NOT meters: the game
@@ -280,13 +342,11 @@ def load_ammo_ranges(path: Path) -> dict[str, float]:
     15.0 km), so the unit conversion happens here. Heavy (the dump is the
     full ~350 MB unpack), so callers skip it entirely when no ship needs
     the fallback — and the enc cross-check (`checked_torp`) is the guard
-    that this ratio stays right across game builds.
+    that this ratio stays right across game builds. Takes the ALREADY
+    parsed root so the Lesta lane can share its single dump read between
+    this walk and the slicer.
     """
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    root = raw.get("", raw) if isinstance(raw, dict) else raw
     out: dict[str, float] = {}
-    if not isinstance(root, dict):
-        return out
     for name, ent in root.items():
         if not isinstance(ent, dict):
             continue
@@ -510,16 +570,45 @@ def from_encyclopedia(entry: dict[str, Any]) -> dict[str, Any]:
 
 def main(argv: Iterable[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--realm", choices=("wg", "lesta"), default="wg",
+                    help="which client's card to bake: wg reads the sliced "
+                         "offline pack + the WG encyclopedia (historical "
+                         "lane); lesta reads the Lesta GameParams dump and "
+                         "merges no WG-sourced number")
     ap.add_argument("--basics", type=Path, default=DEFAULT_BASICS)
     ap.add_argument("--names", type=Path, default=DEFAULT_NAMES)
-    ap.add_argument("--gameparams", type=Path, default=DEFAULT_GAMEPARAMS)
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    ap.add_argument("--ammo-source", type=Path, default=DEFAULT_AMMO_SOURCE,
+    ap.add_argument("--gameparams", type=Path, default=None,
+                    help="sliced offline pack dir (wg lane only; ignored by "
+                         "the lesta lane, which reads a full dump)")
+    ap.add_argument("--dump", type=Path, default=None,
+                    help="full GameParams.json for the lesta lane (default: "
+                         "the orchestrator cache's Lesta dump)")
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--ammo-source", type=Path, default=None,
                     help="full GameParams.json for the torpedo-ammo ranges "
                          "the per-ship slices cannot carry; skipped when absent")
     args = ap.parse_args(list(argv))
 
-    if not args.gameparams.is_dir():
+    # Per-realm defaults: one flag names the client, every path below follows.
+    lesta = args.realm == "lesta"
+    if args.out is None:
+        args.out = LESTA_OUT if lesta else DEFAULT_OUT
+    if args.ammo_source is None:
+        args.ammo_source = LESTA_AMMO_SOURCE if lesta else DEFAULT_AMMO_SOURCE
+    if lesta:
+        args.dump = args.dump or LESTA_AMMO_SOURCE
+        if not args.dump.is_file():
+            print(f"error: Lesta GameParams dump not found: {args.dump}", file=sys.stderr)
+            print(
+                "hint: it is the orchestrator cache dump written by "
+                "scripts/extract/run.py (or pass --dump)",
+                file=sys.stderr,
+            )
+            return 2
+    else:
+        args.gameparams = args.gameparams or DEFAULT_GAMEPARAMS
+
+    if args.gameparams is not None and not args.gameparams.is_dir():
         print(f"error: gameparams dir not found: {args.gameparams}", file=sys.stderr)
         print(
             "hint: it is generated by scripts/extract_gameparams.py and gitignored;"
@@ -528,8 +617,12 @@ def main(argv: Iterable[str]) -> int:
         )
         return 2
 
-    basics = json.loads(args.basics.read_text(encoding="utf-8"))
-    basics_ships = basics.get("ships") or {}
+    # The WG encyclopedia is the WG lane's PRIMARY source and the lesta
+    # lane's FORBIDDEN one — the lane never reads it, so it is not even
+    # loaded there (a Lesta-only machine needs no WG bake on disk).
+    basics_ships: dict[str, Any] = {}
+    if not lesta:
+        basics_ships = (json.loads(args.basics.read_text(encoding="utf-8")) or {}).get("ships") or {}
     names = json.loads(args.names.read_text(encoding="utf-8"))
 
     out: dict[str, dict[str, Any]] = {}
@@ -540,8 +633,19 @@ def main(argv: Iterable[str]) -> int:
     families: Counter[str] = Counter()
     upgrade_kinds: Counter[str] = Counter()
 
+    # The Lesta lane parses its dump exactly ONCE: the same root feeds both
+    # the torpedo-ammo walk below and ship_slices() — loading the file
+    # twice would hold two full parsed copies of a 225 MB JSON in one
+    # process.
+    dump_root: dict[str, Any] | None = None
+    if lesta:
+        dump_root = load_dump_root(args.dump)
     if args.ammo_source.exists():
-        ammo_ranges = load_ammo_ranges(args.ammo_source)
+        ammo_ranges = (
+            ammo_ranges_from_root(dump_root)
+            if dump_root is not None and args.ammo_source == args.dump
+            else load_ammo_ranges(args.ammo_source)
+        )
         stats["ammo_entities"] = len(ammo_ranges)
     else:
         ammo_ranges = {}
@@ -551,22 +655,47 @@ def main(argv: Iterable[str]) -> int:
             file=sys.stderr,
         )
 
-    slice_paths = sorted(args.gameparams.glob("*.json"))
-    for idx, path in enumerate(slice_paths):
-        ship_id = path.stem
-        if not ship_id.isdigit():
-            continue
-        try:
-            gp = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as err:
-            print(f"warn: skipping {path.name}: {err}", file=sys.stderr)
-            continue
+    # NOTE for future readers: the Lesta client's GameParams genuinely does
+    # NOT ship `maxEquippedFlags` on ship entities (0/1165 ships in the
+    # 15.10 dump — only alternateFlags / navalFlag / flagsScale decorations
+    # exist), so the Lesta card carries no `flags` row. That is the
+    # client's data model, not a bake miss; revisit only if a future dump
+    # grows the field.
+
+    def ship_slices() -> Iterable[tuple[str, dict[str, Any]]]:
+        """ship id → GameParams subtree, per lane.
+
+        WG walks the sliced offline pack (the files the mobile/appdata
+        paths serve). Lesta has no on-disk slice pack — its commit-bundled
+        one carries only the Lesta-EXCLUSIVE ids — so the lane slices the
+        client dump itself, through the same collect_ship_slices the hot
+        bundle uses: one shape, one entity-pick rule.
+        """
+        if lesta:
+            for sid, gp in dump_slices(dump_root or {}).items():
+                yield str(sid), gp
+            return
+        for path in sorted(args.gameparams.glob("*.json")):
+            if not path.stem.isdigit():
+                continue
+            try:
+                gp = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as err:
+                print(f"warn: skipping {path.name}: {err}", file=sys.stderr)
+                continue
+            yield path.stem, gp
+
+    for ship_id, gp in ship_slices():
         if (gp.get("typeinfo") or {}).get("type") != "Ship":
             stats["skipped_non_ship"] += 1
             continue
 
         record: dict[str, Any] = {}
-        enc = from_encyclopedia(basics_ships.get(ship_id) or {})
+        # The Lesta lane never reads the WG encyclopedia: ships_basics.json
+        # is a WG bake, so pulling hp/det out of it for a shared id is the
+        # wrong-realm read this lane exists to remove. Every number then
+        # comes from the Lesta client's own GameParams.
+        enc = {} if lesta else from_encyclopedia(basics_ships.get(ship_id) or {})
         fb = collect_gameparams_fallback(gp, ammo_ranges)
         for key, val in enc.items():
             record[key] = val

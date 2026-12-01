@@ -143,6 +143,30 @@ describe("LiveShipMeta build card", () => {
   });
 });
 
+describe("LiveShipMeta realm lane", () => {
+  // PRSC990: shared cruiser the realms rebalanced apart (WG 18.4 km main,
+  // Lesta 16.1). The strip must quote the branch it is handed.
+  const SHARED_CRUISER = 3256792528;
+
+  const inlineChips = async (props: Record<string, unknown>) => {
+    const wrapper = mount(LiveShipMeta, {
+      props: { shipId: SHARED_CRUISER, ally: true, build: null, ...props },
+      global: { plugins: [createPinia()] },
+    });
+    await nextTick();
+    const chips = wrapper.findAll(".live-ship-meta__chip-value").map((c) => c.text());
+    wrapper.unmount();
+    return chips;
+  };
+
+  it("quotes the Lesta card when the host names the Lesta client", async () => {
+    expect(await inlineChips({})).toContain("18.4km");
+    const lesta = await inlineChips({ branch: "lesta" });
+    expect(lesta).toContain("16.1km");
+    expect(lesta).not.toContain("18.4km");
+  });
+});
+
 describe("LiveShipMeta per-player hull variant", () => {
   // The Bermuda Triangle event ship: one shipId, five parallel hulls. The
   // synthetic slice carries the verified C-hull numbers (7 km concealment,

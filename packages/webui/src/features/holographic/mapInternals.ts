@@ -15,6 +15,7 @@
  */
 import * as THREE from "three";
 import type { SquadronStateEvents } from "@/api";
+import type { ShipDataBranch } from "@/utils/realms";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { ComputedRef, Ref } from "vue";
 import type {
@@ -289,6 +290,12 @@ export interface CapSimState {
  *  modules read them exactly like the old closure variables did. */
 export interface MapInternalsDeps {
   props: HoloMapDataProps;
+  /** The client that RECORDED the open replay ("wg" | "lesta") — every
+   *  baked ship number the scene builders quote (the floating labels'
+   *  total HP above all) must come from that client, never the other
+   *  realm's bake. A ref (not a snapshot): the host may switch replays
+   *  under one mounted map, and the builders re-read it on every rebuild. */
+  dataBranch: ComputedRef<ShipDataBranch>;
   api: Ref<ThreeScene | null>;
   container: Ref<HTMLElement | null>;
   /** Playback clock (seconds). */

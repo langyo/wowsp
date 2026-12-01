@@ -14,6 +14,7 @@
  */
 import { shipLiveStats } from "@/features/replay/shipLiveStats";
 import { kitEntryFor } from "@/utils/shipKit";
+import type { ShipDataBranch } from "@/utils/realms";
 import { useShipsUiStore } from "@/stores/shipsUi";
 import type { ShipInfo } from "@/api/client";
 import type { PlannerBuild } from "@/components/ships/modifierPipeline";
@@ -225,9 +226,17 @@ const FAMILY_MATCHERS: Record<(typeof UTILITY_FAMILIES)[number], (f: string) => 
   smoke: (f) => /smoke/i.test(f),
 };
 
-export function resolveUnit(entry: LineupEntry, byId: Map<number, ShipInfo>): ResolvedUnit {
+export function resolveUnit(
+  entry: LineupEntry,
+  byId: Map<number, ShipInfo>,
+  /** The branch-realm the planner renders (shipsUi.treeRealm): the card
+   *  and the kit consumables below must quote the SAME client. Optional
+   *  only so tests can stay Pinia-free; production callers pass the
+   *  store value. */
+  realm: ShipDataBranch = "wg",
+): ResolvedUnit {
   const ship = byId.get(entry.shipId) ?? null;
-  const stats = shipLiveStats(entry.shipId);
+  const stats = shipLiveStats(entry.shipId, realm);
   const families = stats?.load ? [...new Set(stats.load)] : [];
   const name = entry.label || ship?.name || `#${entry.shipId}`;
   return {

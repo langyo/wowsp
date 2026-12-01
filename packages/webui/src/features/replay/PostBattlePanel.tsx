@@ -147,6 +147,7 @@ import {
   type StampKind,
 } from "@/utils/winrate";
 import { formatEta } from "@/utils/format";
+import type { ShipDataBranch } from "@/utils/realms";
 import { aggregateTeamStats } from "@/utils/teamAggregate";
 import { shipTierOf } from "@/utils/shipClass";
 import { isScriptedUnitName } from "@/utils/aiNames";
@@ -301,11 +302,19 @@ export default defineComponent({
      *  (`decision_static_report`; null on hosts without one keeps the AI
      *  column off and the settlement-XP order stays). */
     replayPath: { type: String, default: null },
+    /** The client that RECORDED the replay ("wg" | "lesta", utils/realms'
+     *  branchOfReplay): every ship card in the sheet quotes that client's
+     *  HP/ranges instead of the WG bake. Absent degrades to WG. */
+    branch: { type: String, default: "wg" },
   },
   emits: ["close"],
   setup(props, { emit }) {
     const parsed = computed(() => parsePostBattle(props.raw));
     const { dataLanguage, uiLocale } = useLanguage();
+    /** The recorded client the sheet's ship cards quote. */
+    const branch = computed<ShipDataBranch>(() =>
+      props.branch === "lesta" ? "lesta" : "wg",
+    );
     /** The replay build of one roster row (ally rows only — the caller never
      *  asks for an enemy row: the IPC surface filters enemy loadouts out and
      *  the ship-id fallback must not leak a teammate's build sideways). */
@@ -1658,6 +1667,7 @@ export default defineComponent({
                       ally={!enemy}
                       build={enemy ? null : buildOf(p.name, p.shipId)}
                       playerName={p.name}
+                      branch={branch.value}
                     />
                   ) : null}
                 </span>

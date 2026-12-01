@@ -58,7 +58,7 @@ import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { isMobileApp } from "@/utils/platform";
 import { parsePostBattle, type PostBattleRibbon } from "@/features/replay/postBattle";
-import { applyDarkDeathInference, resolveMaxHp } from "@/features/holographic/shipHp";
+import { applyDarkDeathInference, replayHpFallbacks, resolveMaxHp } from "@/features/holographic/shipHp";
 import PostBattlePanel from "@/features/replay/PostBattlePanel";
 import {
   registerEntityShipVariants,
@@ -122,7 +122,7 @@ import { isListedPlayer, splitRosterSides } from "@/utils/rosterSides";
 import { canonicalNation, resolveNationFlag } from "@/utils/nationFlags";
 import { shipIconUrl, shipTypeClass } from "@/features/holographic/shipIcons";
 import { tierToRoman } from "@wowsp/holo";
-import { tierRoman } from "@/features/replay/shipLiveStats";
+import { shipLiveStats, tierRoman } from "@/features/replay/shipLiveStats";
 import { useClipboard } from "@/composables/useClipboard";
 import { useAccountStore } from "@/stores/account";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
@@ -1120,11 +1120,17 @@ function shipTypeOf(shipId: number): string {
  *  the popup draws the URL as an <img>, and the plain face is a white-only
  *  silhouette that disappears on the light scheme — the white face carries
  *  its own plate, and it is the exact art the class hint cards beside it
- *  already show (the tooltip's icon slot is theirs). */
+ *  already show (the tooltip's icon slot is theirs).
+ *
+ *  `hp` is the caller's realm-aware total (the RECORDED client's card
+ *  bake, `shipLiveStats(ownShipId, branch)`): the offline name DB's own
+ *  `hp` is a WG-client figure on every shared id the realms rebalanced
+ *  apart, so the card must not quote it for a Lesta recording. */
 function ownShipHintCard(
   entry: NonNullable<ReturnType<typeof shipOfflineEntry>>,
   name: string,
   lang: string,
+  hp: number | null,
 ): string {
   // The offline DB spells nations GameParams-style (united_kingdom/russia/
   // events); canonicalize first or the label/flag lookups miss entirely.
@@ -1142,8 +1148,8 @@ function ownShipHintCard(
     subtitleFlagUrl: nation ? (resolveNationFlag(nation, "flag") ?? undefined) : undefined,
     subtitle: subtitle.length > 0 ? subtitle.join(" · ") : undefined,
     rows:
-      entry.hp != null
-        ? [{ label: t("ships.spec.hp", {}), value: entry.hp.toLocaleString() }]
+      hp != null
+        ? [{ label: t("ships.spec.hp", {}), value: hp.toLocaleString() }]
         : [],
   });
 }
@@ -1474,6 +1480,9 @@ const ChatLogPanel = defineComponent({
      *  before the map's own clock reports in. */
     duration: { type: Number, default: 0 },
     realm: { type: String, default: "asia" },
+    /** The client that recorded the open replay — the sender tooltips'
+     *  total-HP fallback quotes that client, never the other realm's. */
+    branch: { type: String, default: "wg" },
     mapApi: { type: Object as () => HoloMapHandle | null, default: null },
   },
   setup(props) {
@@ -1482,6 +1491,10 @@ const ChatLogPanel = defineComponent({
     const stats = useStatsStore();
     const router = useRouter();
     const { copy } = useClipboard();
+    /** The recorded client whose card answers the total-HP fallback. */
+    const chatBranch = computed<ShipDataBranch>(() =>
+      props.branch === "lesta" ? "lesta" : "wg",
+    );
     const rows = computed<ChatRow[]>(() => {
       // Resolve once per recompute — the shipId join is ambiguous for mirror
       // picks, so the vehicle→trajectory mapping must go through the
@@ -1503,11 +1516,23 @@ const ChatLogPanel = defineComponent({
           const arenaMax = traj
             ? props.arenaPlayers.find((p) => p.entityId === traj.entityId)?.maxHealth
             : undefined;
+          // Both baked rungs follow the recorded client (shipHp.ts's
+          // replayHpFallbacks): the WG name DB's hull figure is the other
+          // realm's number for exactly the shared ids the realms split.
+          const hpFallbacks = replayHpFallbacks({
+            branch: chatBranch.value,
+            encHealth: null,
+            bakeHp:
+              v?.shipId != null
+                ? shipLiveStats(v.shipId, chatBranch.value)?.hp ?? null
+                : null,
+            offlineHp: v?.shipId != null ? shipOfflineEntry(v.shipId)?.hp ?? null : null,
+          });
           const maxHp = resolveMaxHp(
             arenaMax,
             traj?.hpSamples,
-            null,
-            v?.shipId != null ? shipOfflineEntry(v.shipId)?.hp ?? null : null,
+            hpFallbacks.encHealth,
+            hpFallbacks.offlineHp,
           );
           return {
             time: c.time,
@@ -1997,7 +2022,15 @@ export const ReplayCard = defineComponent({
               {shipName && ownEntry ? (
                 <span
                   class="replay-card__vessel"
-                  data-hint-card={ownShipHintCard(ownEntry, shipName, dataLanguage.value)}
+                  data-hint-card={ownShipHintCard(
+                    ownEntry,
+                    shipName,
+                    dataLanguage.value,
+                    // The RECORDED client's total (shipLiveStats), not the
+                    // name DB's WG figure — the same branch rule the rail's
+                    // server tag already applies per card.
+                    shipLiveStats(r.ownShipId, branchOfReplay(r.path, r.installKind, r.installRealm))?.hp ?? null,
+                  )}
                 >
                   {ownShipType ? (
                     <BattleIcon type={ownShipType} variant="plain" size={17} />
@@ -2191,6 +2224,25 @@ export default defineComponent({
         (r) => r.path === path,
       );
       return branchOfReplay(path, entry?.installKind, entry?.installRealm);
+    });
+
+    /** The install that OWNS the open replay — the GameParams slice fetches
+     *  must read the RECORDING client's own install, never whichever client
+     *  happens to be active app-wide (a Lesta replay whose ally hulls were
+     *  unpacked from a WG install would quote WG hull HP/speed — the same
+     *  wrong-realm read the baked cards no longer make). Untagged external
+     *  picks fall back to the active / launched install. */
+    const openReplayInstallPath = computed(() => {
+      const path = parser.current.value?.path ?? null;
+      const entry = [...scannedReplays.value, ...parser.external.value].find(
+        (r) => r.path === path,
+      );
+      return (
+        entry?.installPath ??
+        gd.config.activeInstall?.path ??
+        gameStatus.process.matchedInstall?.path ??
+        ""
+      );
     });
 
     /** The realm to query player stats against: the open replay's client,
@@ -2880,7 +2932,7 @@ export default defineComponent({
         // post-battle card and the self detection ring read the registry.
         registerEntityShipVariants(
           allyBuilds.value,
-          gd.config.activeInstall?.path ?? gameStatus.process.matchedInstall?.path ?? "",
+          openReplayInstallPath.value,
           openReplayBranch.value,
         );
         let maxT = 0;
@@ -3387,6 +3439,7 @@ export default defineComponent({
                       roster={cur.vehicles}
                       builds={allyBuilds.value}
                       replayPath={cur.path}
+                      branch={openReplayBranch.value}
                       onClose={() => (showResults.value = false)}
                     />
                   );
@@ -3460,6 +3513,7 @@ export default defineComponent({
                       arenaPlayers={arenaPlayers.value}
                       duration={duration.value}
                       realm={realm.value}
+                      branch={openReplayBranch.value}
                       mapApi={mapRef.value}
                     />
                   </div>
