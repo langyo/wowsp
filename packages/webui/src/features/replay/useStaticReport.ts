@@ -11,10 +11,12 @@
  * the scoring pass, so a late-but-current answer still lands and upgrades
  * the error state in place; closing the modal orphans the run.
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { api, type StaticReport } from "@/api";
 import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
+
+import { isModelPackMissing } from "./modelMissing";
 
 // Re-exported for the tests (the useReplayPositions precedent: the bound
 // rides the module under test).
@@ -28,19 +30,34 @@ export function useStaticReport() {
   const report = ref<StaticReport | null>(null);
   const loading = ref(false);
   const error = ref<string | null>(null);
+  /** The raw rejection behind `error` — Tauri's IPC shim flattens a structured
+   *  failure to its Display string, so the classification reads this value.
+   *  Cleared on every new run so a stale cause can never re-label a fresh
+   *  failure. */
+  const errorCause = ref<unknown>(undefined);
+  /** True when the failure is "no model pack installed" — a pending download,
+   *  not a broken app (see features/replay/modelMissing). The host surfaces it
+   *  as the report window's download prompt. */
+  const modelMissing = computed(() => isModelPackMissing(errorCause.value));
   /** Stale-response guard: a perspective switch can overlap the previous
    *  fetch, and closing the modal must orphan an in-flight one — only the
    *  newest request may land in the state above. */
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The key of the run in flight/landed — retry re-asks for exactly it. */
+  let lastPath: string | null = null;
+  let lastEntityId: number | null = null;
 
   const open = async (path: string | null | undefined, entityId?: number | null) => {
     if (!path) return;
+    lastPath = path;
+    lastEntityId = entityId ?? null;
     if (timer !== undefined) clearTimeout(timer);
     const run = ++seq;
     showReport.value = true;
     loading.value = true;
     error.value = null;
+    errorCause.value = undefined;
     timer = setTimeout(() => {
       if (run !== seq) return;
       loading.value = false;
@@ -53,9 +70,11 @@ export function useStaticReport() {
       report.value = next;
       // A late-but-current answer replaces the watchdog's error face.
       error.value = null;
+      errorCause.value = undefined;
     } catch (err) {
       if (run !== seq) return;
       error.value = String(err);
+      errorCause.value = err;
     } finally {
       if (run === seq) {
         if (timer !== undefined) clearTimeout(timer);
@@ -76,5 +95,21 @@ export function useStaticReport() {
     loading.value = false;
   };
 
-  return { showReport, report, loading, error, open, close };
+  /** Re-run the CURRENT perspective's fetch — the missing-model prompt's
+   *  post-install retry. The backend keeps a MISSING pack retryable (only a
+   *  broken one is sticky), so this walk picks the freshly installed models
+   *  up without an app restart. */
+  const retry = () => open(lastPath, lastEntityId);
+
+  return {
+    showReport,
+    report,
+    loading,
+    error,
+    errorCause,
+    modelMissing,
+    open,
+    retry,
+    close,
+  };
 }

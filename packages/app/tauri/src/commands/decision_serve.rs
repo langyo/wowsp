@@ -1134,6 +1134,47 @@ fn debug_model_candidates(
     out
 }
 
+/// The error-code sentinel the ladder puts FIRST on a total miss.
+///
+/// The installed app has no way to train a model, so "no usable debug model"
+/// is not a developer-mode message there — it means the player never
+/// installed the `decisions` pack. Tauri's IPC shim serializes the Display
+/// string only, so the failure is classified by a stable prefix the webui
+/// matches (features/replay/modelMissing.ts) and turns into a download
+/// prompt instead of a raw RpcError dump (2026-11 report: the AI 战报
+/// answered a fresh install with the raw ladder sentence).
+pub(crate) const MODEL_MISSING_CODE: &str = "ai-models-missing";
+
+/// Compose the failure sentence for a ladder that resolved to nothing.
+///
+/// Two shapes, two audiences: EVERY rung absent is the installed-app case
+/// (nothing was ever downloaded) and leads with the sentinel so the webui
+/// can answer with a download prompt; anything else — a present file that
+/// cannot be read or is not the contract this build speaks — is a broken
+/// pack, and says so instead of inviting a pointless re-download.
+fn debug_model_missing_message(
+    env_key: &str,
+    candidates: &[DebugModelCandidate],
+    errors: &[String],
+) -> String {
+    let tried = candidates
+        .iter()
+        .map(|c| c.path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if errors.is_empty() {
+        return format!(
+            "{MODEL_MISSING_CODE}: no AI model pack is installed for {env_key} — download the \
+             inference models from Settings → Resources, then reopen the report (tried {tried})"
+        );
+    }
+    format!(
+        "no usable debug model for {env_key} (tried {tried}; failures: {}) — reinstall the AI \
+         model pack from Settings → Resources, or set {env_key} to an existing ONNX",
+        errors.join("; ")
+    )
+}
+
 /// Try each candidate in order; the FIRST that reads, classifies to
 /// `want_fire` and declares the v2 widths the fixed featurizers build wins.
 /// Candidates that exist but cannot serve the v2 schema (e.g. a v1 fire
@@ -1182,24 +1223,13 @@ fn load_debug_model(
             Err(e) => errors.push(format!("{}: {e}", c.path.display())),
         }
     }
-    let msg = format!(
-        "no usable debug model for {env_key} (tried {}; failures: {}) — set {env_key} to an \
-         existing ONNX or train the experiment defaults",
-        candidates
-            .iter()
-            .map(|c| c.path.display().to_string())
-            .collect::<Vec<_>>()
-            .join(" | "),
-        if errors.is_empty() {
-            "all absent".to_string()
-        } else {
-            errors.join("; ")
-        }
-    );
-    // The load result is sticky for the process (OnceLock), so this is the
-    // ONE chance the failure gets a log line — the decision modules are
-    // otherwise silent and a broken pack read as "AI dead" with nothing
-    // in wowsp.log to point at (2026-11-13 report).
+    let msg = debug_model_missing_message(env_key, &candidates, &errors);
+    // A broken pack's failure is sticky for the process (see
+    // `RequiredModelSlot`), so this is the ONE chance it gets a log line —
+    // the decision modules are otherwise silent and a broken pack read as
+    // "AI dead" with nothing in wowsp.log to point at (2026-11-13 report).
+    // The absent-pack case can repeat (an install retries it), which is fine:
+    // each attempt logs once.
     tracing::warn!(
         "{msg} — every AI decision surface will error until the pack is fixed \
          and the app restarts"
@@ -1207,44 +1237,110 @@ fn load_debug_model(
     anyhow::bail!("{msg}")
 }
 
-static DEBUG_FIRE_MODEL: OnceLock<anyhow::Result<Mutex<ScoreModel>>> = OnceLock::new();
-static DEBUG_MOVE_MODEL: OnceLock<anyhow::Result<Mutex<ScoreModel>>> = OnceLock::new();
+/// One required model's process-global slot.
+///
+/// The load result is sticky — a model file replaced under the same path is
+/// NOT re-read, which is right for a dev silently re-exporting a checkpoint —
+/// with ONE deliberate exception: a pack that was merely ABSENT stays
+/// retryable. The missing-pack case is the ordinary state of a fresh install
+/// (the models are an out-of-band download), and the report window's download
+/// prompt retries in place after installing, so a permanent "no model" tomb
+/// would make the freshly installed pack unusable until the app restarted
+/// (2026-11 report). A pack that exists but is broken keeps the sticky
+/// failure: re-reading it would only cost the next call the same error.
+struct RequiredModelSlot {
+    /// Holds the winning session. Only a SUCCESS ever fills it, so a miss can
+    /// never tombstone the slot.
+    model: OnceLock<Mutex<ScoreModel>>,
+    /// Serializes the ladder walk (one decode per process, the old
+    /// `get_or_init` contract) and, when the failure is NOT the missing-pack
+    /// class, remembers it so a broken pack keeps failing identically instead
+    /// of re-reading the same bad file on every call.
+    gate: Mutex<Option<String>>,
+}
+
+impl RequiredModelSlot {
+    const fn new() -> Self {
+        Self {
+            model: OnceLock::new(),
+            gate: Mutex::new(None),
+        }
+    }
+
+    fn get(
+        &'static self,
+        load: impl Fn() -> anyhow::Result<ScoreModel>,
+    ) -> anyhow::Result<&'static Mutex<ScoreModel>> {
+        if let Some(model) = self.model.get() {
+            return Ok(model);
+        }
+        let mut gate = self
+            .gate
+            .lock()
+            .map_err(|_| anyhow!("decision model slot mutex poisoned"))?;
+        // Another caller may have won the race while this one waited.
+        if let Some(model) = self.model.get() {
+            return Ok(model);
+        }
+        if let Some(sticky) = gate.as_ref() {
+            anyhow::bail!("{sticky}")
+        }
+        match load() {
+            Ok(model) => {
+                // `set` can only lose to another successful writer, which the
+                // gate above already excludes.
+                let _ = self.model.set(Mutex::new(model));
+                Ok(self.model.get().expect("just set"))
+            },
+            Err(e) => {
+                let msg = format!("{e}");
+                if !is_model_pack_missing(&msg) {
+                    *gate = Some(msg.clone());
+                }
+                anyhow::bail!("{msg}")
+            },
+        }
+    }
+}
+
+/// Whether a ladder failure is the "nothing installed" classification rather
+/// than a broken/half-installed pack.
+pub(crate) fn is_model_pack_missing(message: &str) -> bool {
+    message.starts_with(MODEL_MISSING_CODE)
+}
+
+static DEBUG_FIRE_MODEL: RequiredModelSlot = RequiredModelSlot::new();
+static DEBUG_MOVE_MODEL: RequiredModelSlot = RequiredModelSlot::new();
 
 /// The process-global debug fire model (sticky load result, the
-/// `decision_ai::shared_model` precedent — errors included: a ladder that
-/// resolves to nothing stays failed for the whole process, and a model file
-/// replaced under the same path is NOT re-read; both need an app restart).
+/// `decision_ai::shared_model` precedent — errors included, EXCEPT the
+/// no-pack case which stays retryable so an install can take effect without
+/// an app restart).
 fn debug_fire_model() -> anyhow::Result<&'static Mutex<ScoreModel>> {
-    DEBUG_FIRE_MODEL
-        .get_or_init(|| {
-            load_debug_model(
-                "WOWSP_DEBUG_FIRE_MODEL",
-                "fire_model.onnx",
-                DEBUG_FIRE_MODEL_REL,
-                true,
-                (24, ENTITY_DIM_V2, GLOBAL_DIM_V2),
-            )
-            .map(|(m, _)| Mutex::new(m))
-        })
-        .as_ref()
-        .map_err(|e| anyhow!("{e}"))
+    DEBUG_FIRE_MODEL.get(|| {
+        load_debug_model(
+            "WOWSP_DEBUG_FIRE_MODEL",
+            "fire_model.onnx",
+            DEBUG_FIRE_MODEL_REL,
+            true,
+            (24, ENTITY_DIM_V2, GLOBAL_DIM_V2),
+        )
+        .map(|(m, _)| m)
+    })
 }
 
 /// The process-global debug movement model (same cache semantics).
 pub(crate) fn debug_move_model() -> anyhow::Result<&'static Mutex<ScoreModel>> {
-    DEBUG_MOVE_MODEL
-        .get_or_init(|| {
-            load_debug_model(
-                "WOWSP_DEBUG_MOVE_MODEL",
-                "move_model.onnx",
-                DEBUG_MOVE_MODEL_REL,
-                false,
-                (24, ENTITY_DIM_V2, GLOBAL_DIM_V2),
-            )
-            .map(|(m, _)| Mutex::new(m))
-        })
-        .as_ref()
-        .map_err(|e| anyhow!("{e}"))
+    DEBUG_MOVE_MODEL.get(|| {
+        load_debug_model(
+            "WOWSP_DEBUG_MOVE_MODEL",
+            "move_model.onnx",
+            DEBUG_MOVE_MODEL_REL,
+            false,
+            (24, ENTITY_DIM_V2, GLOBAL_DIM_V2),
+        )
+        .map(|(m, _)| m)
+    })
 }
 
 /// One successfully loaded optional torpedo model: the session, the ladder
@@ -2846,5 +2942,98 @@ mod tests {
         assert_eq!(TORP_GLOBAL_DIM, 38);
         assert_eq!(TORP_GLOBAL_DIM_T4, 49);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── the missing-pack classification + the retryable slot ────────────
+
+    fn absent_candidates() -> Vec<DebugModelCandidate> {
+        vec![
+            DebugModelCandidate {
+                path: PathBuf::from("C:/none/wowsp-pack/fire_model.onnx"),
+                origin: "pack",
+            },
+            DebugModelCandidate {
+                path: PathBuf::from("C:/none/wowsp-out/fire_model/fp32.onnx"),
+                origin: "experiments",
+            },
+        ]
+    }
+
+    /// Every rung ABSENT is the installed-app case: the sentence must lead
+    /// with the sentinel the webui matches, so the report window answers with
+    /// a download prompt instead of the raw diagnostic (2026-11 report) —
+    /// and it must NOT tell the player to train a model or set a debug env
+    /// var, which is what the old sentence did.
+    #[test]
+    fn absent_pack_yields_the_classified_sentence() {
+        let msg = debug_model_missing_message("WOWSP_DEBUG_FIRE_MODEL", &absent_candidates(), &[]);
+        assert!(
+            msg.starts_with(MODEL_MISSING_CODE),
+            "the webui classifies on this prefix: {msg}"
+        );
+        assert!(is_model_pack_missing(&msg), "{msg}");
+        assert!(msg.contains("WOWSP_DEBUG_FIRE_MODEL"), "{msg}");
+        // The recovery guidance an installed app can actually follow.
+        assert!(msg.contains("Resources"), "{msg}");
+        assert!(
+            !msg.contains("train"),
+            "an installed build cannot train a model: {msg}"
+        );
+        assert_eq!(
+            is_model_pack_missing("no usable debug model for X"),
+            false,
+            "the classifier must require the prefix"
+        );
+    }
+
+    /// A rung that EXISTS but cannot serve the contract is a broken pack, not
+    /// a missing one: it keeps the diagnostic sentence and its failures list,
+    /// and does NOT carry the sentinel (re-downloading is not the fix).
+    #[test]
+    fn broken_pack_keeps_the_diagnostic_sentence() {
+        let errors =
+            vec!["C:/cache/decisions/fire_model.onnx is not a usable fire debug model".to_string()];
+        let msg =
+            debug_model_missing_message("WOWSP_DEBUG_FIRE_MODEL", &absent_candidates(), &errors);
+        assert!(!is_model_pack_missing(&msg), "{msg}");
+        assert!(msg.starts_with("no usable debug model"), "{msg}");
+        assert!(msg.contains("is not a usable fire debug model"), "{msg}");
+        // Every candidate stays in the payload (the bug report's value).
+        assert!(msg.contains("C:/none/wowsp-pack/fire_model.onnx"), "{msg}");
+        assert!(
+            msg.contains("C:/none/wowsp-out/fire_model/fp32.onnx"),
+            "{msg}"
+        );
+    }
+
+    /// The slot contract the download prompt's in-place retry depends on: a
+    /// MERELY ABSENT ladder is retried (the install must take effect without
+    /// an app restart), while a BROKEN pack stays sticky (re-reading the same
+    /// bad file would only cost the next call the same error).
+    #[test]
+    fn required_model_slot_retries_absence_but_pins_breakage() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SLOT: RequiredModelSlot = RequiredModelSlot::new();
+        static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+
+        // First walk: nothing installed. (`expect_err` needs Debug on the Ok
+        // side, which a live ONNX session does not implement — match instead.)
+        let Err(err) = SLOT.get(|| -> anyhow::Result<ScoreModel> {
+            ATTEMPTS.fetch_add(1, Ordering::SeqCst);
+            anyhow::bail!("{MODEL_MISSING_CODE}: no AI model pack is installed")
+        }) else {
+            panic!("absent ladder must fail");
+        };
+        assert!(is_model_pack_missing(&err.to_string()));
+        // The slot was NEVER poisoned: the next call walks the ladder again.
+        let Err(err) = SLOT.get(|| -> anyhow::Result<ScoreModel> {
+            ATTEMPTS.fetch_add(1, Ordering::SeqCst);
+            anyhow::bail!("{MODEL_MISSING_CODE}: still nothing installed")
+        }) else {
+            panic!("still absent");
+        };
+        assert!(is_model_pack_missing(&err.to_string()));
+        assert_eq!(ATTEMPTS.load(Ordering::SeqCst), 2, "absence must retry");
+        assert!(SLOT.model.get().is_none(), "no session was ever cached");
     }
 }

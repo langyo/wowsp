@@ -824,7 +824,14 @@
     "torpedoDetail": "acuerdo {a}% · media {p}% · lanzables {n} · lanzados {l} (solo diagnóstico, fuera de la puntuación total)",
     "torpedoNotCovered": "Sin modelo de torpedos para este barco",
     "torpedoEffectiveness": "Eficacia esperada {e}% ({l} lanzamientos; condicional, solo diagnóstico, no una tasa de impacto)",
-    "torpedoEffectivenessThin": "Muestra escasa ({l} lanzamientos) — solo orientativo"
+    "torpedoEffectivenessThin": "Muestra escasa ({l} lanzamientos) — solo orientativo",
+    "modelMissingTitle": "Los modelos de IA no están instalados",
+    "modelMissingDesc": "El informe de batalla con IA funciona con el paquete de modelos de decisión, que se distribuye aparte de la aplicación. Descárgalo una vez y todas las funciones de IA — este informe, los consejos del mapa y las puntuaciones posteriores a la batalla — quedarán disponibles.",
+    "modelMissingDownload": "Descargar modelos de IA",
+    "modelMissingDownloading": "Descargando",
+    "modelMissingOpenResources": "Abrir ajustes de recursos",
+    "modelMissingDownloadFailed": "La descarga de modelos falló: {message}",
+    "modelMissingRestart": "La descarga continúa en segundo plano; el informe se reabrirá en cuanto termine."
   },
   "detail": {
     "title": "Detalle de la batalla"

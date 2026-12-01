@@ -138,6 +138,45 @@ describe("static report fetch host", () => {
     s.scope.stop();
   });
 
+  it("classifies the missing-pack rejection and retries the same perspective", async () => {
+    const missing = deferred<StaticReport>();
+    vi.mocked(api.decisionStaticReport).mockReturnValueOnce(missing.promise);
+    const s = setup();
+    void s.open("match.wowsreplay", 3);
+    missing.reject(
+      "ai-models-missing: no AI model pack is installed for WOWSP_DEBUG_FIRE_MODEL",
+    );
+    await flushMicrotasks();
+    // The window renders the download prompt off this flag, not the error text.
+    expect(s.modelMissing.value).toBe(true);
+    expect(s.error.value).toContain("ai-models-missing");
+
+    // After the install the prompt re-asks for the SAME key — no restart.
+    vi.mocked(api.decisionStaticReport).mockReturnValueOnce(
+      Promise.resolve(report(3)),
+    );
+    void s.retry();
+    await flushMicrotasks();
+    expect(api.decisionStaticReport).toHaveBeenLastCalledWith("match.wowsreplay", 3);
+    expect(s.report.value?.entityId).toBe(3);
+    expect(s.error.value).toBeNull();
+    expect(s.modelMissing.value).toBe(false);
+    s.scope.stop();
+  });
+
+  it("does not classify a broken pack as missing", async () => {
+    const pending = deferred<StaticReport>();
+    vi.mocked(api.decisionStaticReport).mockReturnValue(pending.promise);
+    const s = setup();
+    void s.open("match.wowsreplay", null);
+    pending.reject("no usable debug model for WOWSP_DEBUG_FIRE_MODEL (failures: bad ONNX)");
+    await flushMicrotasks();
+    // A real failure keeps the generic card — and must not offer a download.
+    expect(s.modelMissing.value).toBe(false);
+    expect(s.error.value).toContain("no usable debug model");
+    s.scope.stop();
+  });
+
   it("arms a fresh watchdog for a perspective opened after a timeout", async () => {
     vi.useFakeTimers();
     const first = deferred<StaticReport>();

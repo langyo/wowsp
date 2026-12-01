@@ -824,7 +824,14 @@
     "torpedoDetail": "一致度 {a}% · 平均 {p}% · 発射可能 {n} · 発射 {l}（診断のみ・総合スコアには含まない）",
     "torpedoNotCovered": "この艦の魚雷モデルなし／対象外",
     "torpedoEffectiveness": "期待効果 {e}%（発射 {l} 回を条件とする診断値、命中率ではありません）",
-    "torpedoEffectivenessThin": "サンプル不足（{l} 発射）— 参考程度"
+    "torpedoEffectivenessThin": "サンプル不足（{l} 発射）— 参考程度",
+    "modelMissingTitle": "AI 推論モデルがインストールされていません",
+    "modelMissingDesc": "AI 戦報は意思決定モデルパックで動作しており、このパックはアプリとは別に配布されています。一度ダウンロードすれば、この戦報・マップの進路提案・戦後のスコアを含むすべての AI 機能が利用できるようになります。",
+    "modelMissingDownload": "推論モデルをダウンロード",
+    "modelMissingDownloading": "ダウンロード中",
+    "modelMissingOpenResources": "リソース設定を開く",
+    "modelMissingDownloadFailed": "モデルのダウンロードに失敗しました：{message}",
+    "modelMissingRestart": "ダウンロードはバックグラウンドで続行されます。完了すると戦報が自動的に再読み込みされます。"
   },
   "detail": {
     "title": "戦闘詳細"

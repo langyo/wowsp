@@ -127,6 +127,7 @@ import { useClipboard } from "@/composables/useClipboard";
 import { useAccountStore } from "@/stores/account";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
 import { useLoadingTasksStore } from "@/stores/loadingTasks";
+import { useSettingsUiStore } from "@/stores/settingsUi";
 import { useStatsStore } from "@/stores/stats";
 import {
   hasSingleTeamRoster,
@@ -2415,13 +2416,25 @@ export default defineComponent({
       report: staticReport,
       loading: staticReportLoading,
       error: staticReportError,
+      modelMissing: staticReportModelMissing,
       open: openReportFor,
+      retry: retryStaticReport,
       close: closeStaticReport,
     } = useStaticReport();
     /** Path binding: the composable is store-free (unit-tested standalone);
      *  the opened replay supplies the fetch key. */
     const openStaticReport = (entityId?: number | null) =>
       openReportFor(parser.current.value?.path, entityId);
+    /** The missing-model prompt's escape hatch: the AI model pack is a
+     *  SETTINGS resource, so the report window hands the user there instead
+     *  of explaining where to click. The report closes first — the settings
+     *  modal and this window would otherwise stack two back-guarded
+     *  overlays. */
+    const settingsUi = useSettingsUiStore();
+    const openModelResources = () => {
+      closeStaticReport();
+      settingsUi.show("resources");
+    };
 
     // ── report sheet faces: identity, provenance, roster icons ──
     /** The opened battle's per-player stats (clan tags for the picker rows). */
@@ -3468,10 +3481,13 @@ export default defineComponent({
             report={staticReport.value}
             loading={staticReportLoading.value}
             error={staticReportError.value}
+            modelMissing={staticReportModelMissing.value}
             sheet={reportSheet.value}
             onClose={closeStaticReport}
             onSeek={jumpToReportMoment}
             onPick={(entityId) => void openStaticReport(entityId)}
+            onRetry={() => void retryStaticReport()}
+            onOpenResources={() => void openModelResources()}
           />
 
           <div class="replay-view__detail">
