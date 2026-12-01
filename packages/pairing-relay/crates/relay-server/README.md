@@ -61,7 +61,7 @@ reads; secrets belong in the service environment, never in a tracked file).
 | config `public_url` (`public_url`) | unset | this deployment's public base URL. When set (and https + name-shaped) the node lists itself in its own registry and best-effort re-announces to peersUpstream every sweep; an http/IP-literal value is kept as a private row (§5.3) |
 | config `role` (`role`) | `community` | informational (`official\|community`), rides `node.role` |
 | config `notice` (`notice`) | unset | operator message riding both health documents |
-| config `gateway_password` (`gateway_password`) | unset | gateway password (absent ⇒ off; 5 failures/min → 5 min IP lock) |
+| env `WOWSP_SERVER_GATEWAY_PASSWORD` | unset | the gateway password (credential — stays in the service environment, never in a tracked file) |
 | config `turnstile_sitekey` / env `WOWSP_SERVER_TURNSTILE_SECRET` | unset | Turnstile gating for /gateway/session (siteverify via reqwest) — the sitekey is a public page value (file), the secret is a credential (environment) |
 | config `peers_upstream` (`peers_upstream`) | `https://wowsp.langyo.xyz` | where the server list is subscribed (§5.1) |
 | config `sync` (`sync`) | `true` | pull blocks from peers on a local cache miss (§5.4) |
@@ -70,7 +70,7 @@ reads; secrets belong in the service environment, never in a tracked file).
 | config `lookup_rate_per_hour` (`lookup_rate_per_hour`) | `240` | per-IP hourly budget on /api/lookup/* |
 | config `node_id_file` (`node_id_file`) | `node-id.txt` | node-id file name inside the data dir |
 | config `trust_proxy` | `false` | trust `X-Real-IP` / the first `X-Forwarded-For` hop for the per-IP budgets and the gateway password lockout. OFF by default: the headers are client-spoofable whenever the server is directly exposed, and a forged one resets every budget. Enable ONLY behind a reverse proxy that OVERWRITES those headers |
-| config `upstream_override` (`[upstream_override]` map) | empty | **test/air-gap only**: `host1=base1,host2=base2` remap of OUTBOUND dials (lookup upstreams, announce liveness callbacks, peer block fetches). Lets the integration tests stand a mock in for an allowlisted host and an air-gapped LAN pin a name to a local address. |
+| env `WOWSP_SERVER_UPSTREAM_OVERRIDE="host=url,…"` | unset | the compact outbound-override map (environment-only — a file's `[upstream_override]` section now fails the unknown-key guard) |
 
 Example `wowsp-server.toml`:
 

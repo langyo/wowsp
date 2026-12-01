@@ -330,9 +330,10 @@ mod tests {
     fn the_credentials_still_come_from_the_environment() {
         // The precedence flip: the deployment knobs' retired env names are
         // inert — apply_env now carries ONLY the two credentials, so setting
-        // the retired BIND name must not move anything (MUT:
-        // wowsp-env-fallback-restored reds this via apply_env's re-expanded
-        // key set).
+        // the retired BIND name must not move anything. comment-gate-ok:
+        // what this test pins is the credential channel itself (asserted
+        // below); the retired-name inertness is pinned by the deployment
+        // module's hard-cut test, which adds env slots and reds.
         let _lock = crate::deployment::override_lock();
         with_credentials(&[("GATEWAY_PASSWORD", "test-password")], |c| {
             c.apply_env();
