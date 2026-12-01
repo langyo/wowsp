@@ -62,7 +62,7 @@ reads; secrets belong in the service environment, never in a tracked file).
 | config `role` (`role`) | `community` | informational (`official\|community`), rides `node.role` |
 | config `notice` (`notice`) | unset | operator message riding both health documents |
 | config `gateway_password` (`gateway_password`) | unset | gateway password (absent ⇒ off; 5 failures/min → 5 min IP lock) |
-| `WOWSP_SERVER_TURNSTILE_SITEKEY` / `_SECRET` | unset | Turnstile gating for /gateway/session (siteverify via reqwest) |
+| config `turnstile_sitekey` / env `WOWSP_SERVER_TURNSTILE_SECRET` | unset | Turnstile gating for /gateway/session (siteverify via reqwest) — the sitekey is a public page value (file), the secret is a credential (environment) |
 | config `peers_upstream` (`peers_upstream`) | `https://wowsp.langyo.xyz` | where the server list is subscribed (§5.1) |
 | config `sync` (`sync`) | `true` | pull blocks from peers on a local cache miss (§5.4) |
 | config `sync_peers_max` (`sync_peers_max`) | `3` | peers asked per miss (3 s budget each) |
