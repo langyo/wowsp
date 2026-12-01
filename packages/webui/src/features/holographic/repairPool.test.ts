@@ -363,3 +363,66 @@ describe("hpBarSegments", () => {
     expect(hpBarSegments(2, 0.5)).toEqual({ green: 1, gray: 0, red: 0 });
   });
 });
+
+describe("repairCoefficientFor realm lanes", () => {
+  // One table per CLIENT (extract_repair_coefficients.py --realm): the two
+  // clients tune Repair Party apart, so a recorded replay quotes the table
+  // of the client that recorded it. The fixtures are real diverging rows.
+  const SHARED_DIVERGED = 4287542992; // WG 0.14, Lesta 0.07
+  const SHARED_DIVERGED_2 = 3256825584; // WG 0.14, Lesta 0.161
+  const LESTA_ONLY = 3247388112; // a hull the WG table never carried
+  const WG_ONLY = 3248404240; // a hull the Lesta table never carried
+
+  it("quotes the WG table by default", () => {
+    expect(repairCoefficientFor(SHARED_DIVERGED, 30_000)).toBeCloseTo(0.14, 10);
+    expect(repairCoefficientFor(SHARED_DIVERGED, 30_000, "wg")).toBeCloseTo(0.14, 10);
+  });
+
+  it("quotes the Lesta table for a Lesta-branch lookup", () => {
+    // The split's point: a Lesta replay must not read 0.14 for a hull the
+    // Lesta client tunes at 0.07 (a 2x capacity difference on the grey bar).
+    expect(repairCoefficientFor(SHARED_DIVERGED, 30_000, "lesta")).toBeCloseTo(0.07, 10);
+    expect(repairCoefficientFor(SHARED_DIVERGED_2, 30_000, "lesta")).toBeCloseTo(0.161, 10);
+  });
+
+  it("answers the OTHER realm's row before the flat default", () => {
+    // Realm-exclusive hulls still deserve their real number ("data beats
+    // nothing", the rule the Rust bundle applies); only a hull NEITHER
+    // table knows falls to the documented 0.5.
+    expect(repairCoefficientFor(LESTA_ONLY, 30_000, "lesta")).toBeCloseTo(0.2, 10);
+    expect(repairCoefficientFor(WG_ONLY, 30_000, "lesta")).toBeCloseTo(0.14, 10);
+    expect(repairCoefficientFor(1, 30_000, "lesta")).toBe(REPAIR_PARTY_RECOVERABLE_FRAC);
+    expect(repairCoefficientFor(1, 30_000, "wg")).toBe(REPAIR_PARTY_RECOVERABLE_FRAC);
+  });
+
+  it("changes the state machine's capacity with the branch", () => {
+    // A 2,000-damage salvo in a window on a 30,000-HP hull: the Lesta
+    // coefficient (0.07 → 2,100 HP capacity) binds the pool earlier than
+    // the WG one (0.14 → 4,200 HP) — the queue is capped at the share
+    // (1,000) on both, so feed a bigger salvo to expose the difference.
+    const events = [use(10, 7)];
+    const salvo = [hp(0, 30_000), hp(15, 10_000)]; // 20,000 damage
+    const wg = repairRecoverableAt(
+      events,
+      salvo,
+      30_000,
+      repairCoefficientFor(SHARED_DIVERGED, 30_000, "wg"),
+      25,
+      7,
+      SHARE,
+    );
+    const lesta = repairRecoverableAt(
+      events,
+      salvo,
+      30_000,
+      repairCoefficientFor(SHARED_DIVERGED, 30_000, "lesta"),
+      25,
+      7,
+      SHARE,
+    );
+    // Both bind at the charge capacity (the share would queue 10,000):
+    // WG 0.14 × 30,000 = 4,200 vs Lesta 0.07 × 30,000 = 2,100.
+    expect(wg).toBeCloseTo(4_200, 6);
+    expect(lesta).toBeCloseTo(2_100, 6);
+  });
+});

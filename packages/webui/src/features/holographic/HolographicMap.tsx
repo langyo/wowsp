@@ -4676,8 +4676,9 @@ const RECORDED_DOLLY_MIN = -40;
                         traj.entityId,
                         // The hull's BAKED per-charge capacity fraction
                         // (repairPool.ts), keyed by the roster's shipParamsId
-                        // — else the documented flat 0.5.
-                        repairCoefficientFor(r.vehicle.shipId, hullMaxHp),
+                        // off the RECORDED client's table — else the
+                        // documented flat 0.5.
+                        repairCoefficientFor(r.vehicle.shipId, hullMaxHp, dataBranch.value),
                         // The flat per-damage share (regeneratedHPPart
                         // typical): the replay has no section attribution.
                         REPAIR_PARTY_DAMAGE_SHARE,

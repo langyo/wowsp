@@ -569,7 +569,7 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
               label.maxHp,
               tEff,
               entityId,
-              repairCoefficientFor(label.shipId, label.maxHp),
+              repairCoefficientFor(label.shipId, label.maxHp, ctx.dataBranch.value),
               REPAIR_PARTY_DAMAGE_SHARE,
             );
         // Submerged submarines badge their depth on the floating label
