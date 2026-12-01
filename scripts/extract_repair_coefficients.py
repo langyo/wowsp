@@ -47,10 +47,17 @@ create state, and the live index-33 property updates carry CURRENT HP (a
 44600 → 41179 damage trajectory), not a repair cap. That stream was
 permanently empty dead data and was removed; this table replaces it.
 
+REALM: one bake per client (`--realm wg|lesta`). The two clients share most
+hull ids while their Repair-Party tuning has diverged, so a recorded replay
+quotes the table of the client that recorded it: `repair_coefficients.json`
+(WG, the historical lane) and `repair_coefficients_lesta.json` (Lesta).
+One field-shape difference is normalized in the reader (see `regen_speed`).
+
 Usage:
     python scripts/extract_repair_coefficients.py            # the cache dump
     python scripts/extract_repair_coefficients.py path/to/GameParams.json
     python scripts/extract_repair_coefficients.py --out /tmp/table.json
+    python scripts/extract_repair_coefficients.py --realm lesta
 
 The default input is the extraction cache
 (`%LOCALAPPDATA%/WoWSP-extract/GameParams.json` on Windows, produced by
@@ -70,12 +77,19 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-DEFAULT_FULL = (
-    Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share"))
-    / "WoWSP-extract"
-    / "GameParams.json"
-)
+CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "WoWSP-extract"
+DEFAULT_FULL = CACHE_DIR / "GameParams.json"
 DEFAULT_OUT = REPO_ROOT / "packages/webui/src/data/repair_coefficients.json"
+
+# Per-realm bake lanes (see --realm). The two clients share most hull ids
+# while their Repair-Party tuning has diverged (62 of 487 shared hulls read a
+# different coefficient on the 15.10 dumps — e.g. 4287542992 is 0.14 on WG
+# and 0.07 on Lesta), so the grey HP-bar segment of a recorded replay must
+# quote the table of the client that recorded it. The WG lane keeps the
+# historical input/output paths; the Lesta lane reads the Lesta dump and
+# writes the sibling asset the webui answers Lesta lookups from.
+LESTA_FULL = CACHE_DIR / "GameParams_lesta.json"
+LESTA_OUT = REPO_ROOT / "packages/webui/src/data/repair_coefficients_lesta.json"
 
 # The GameParams consumableType of the Repair Party ability (the same family
 # the replay's raw `onConsumableUsed` id 8 maps onto).
@@ -118,6 +132,27 @@ def slot_entries(ship: dict[str, Any]) -> list[tuple[Any, Any]]:
     return out
 
 
+def regen_speed(spec: dict[str, Any]) -> float | None:
+    """The variant's heal rate as a fraction of max HP per second.
+
+    The two clients carry the field differently: WG nests it under
+    `logic.regenerationHPSpeed`, while Lesta keeps it FLAT on the variant
+    dict (`spec.regenerationHPSpeed`, with the unit-heal rate beside it as
+    `regenerationHPSpeedUnits`) — verified on both 15.10 dumps. The logic
+    entry wins when present, the flat field answers otherwise, so one
+    reader serves both realms (and a future client that returns to the
+    nested shape).
+    """
+    logic = spec.get("logic")
+    speed = logic.get("regenerationHPSpeed") if isinstance(logic, dict) else None
+    if isinstance(speed, (int, float)) and not isinstance(speed, bool):
+        return float(speed)
+    flat = spec.get("regenerationHPSpeed")
+    if isinstance(flat, (int, float)) and not isinstance(flat, bool):
+        return float(flat)
+    return None
+
+
 def ship_coefficient(full: dict[str, Any], ship: dict[str, Any]) -> float | None:
     """The hull's Repair-Party recoverable fraction, or None when it cannot
     mount one (or the only one it mounts restores nothing — see the header)."""
@@ -135,10 +170,9 @@ def ship_coefficient(full: dict[str, Any], ship: dict[str, Any]) -> float | None
             continue
         if spec.get("consumableType") != REPAIR_PARTY_CONSUMABLE_TYPE:
             continue
-        logic = spec.get("logic")
-        speed = logic.get("regenerationHPSpeed") if isinstance(logic, dict) else None
+        speed = regen_speed(spec)
         work_time = spec.get("workTime")
-        if not isinstance(speed, (int, float)) or isinstance(speed, bool):
+        if speed is None:
             continue
         if not isinstance(work_time, (int, float)) or isinstance(work_time, bool):
             continue
@@ -173,14 +207,27 @@ def main(argv: list[str]) -> int:
         description="Bake the per-hull Repair-Party recoverable coefficient.",
     )
     ap.add_argument(
+        "--realm",
+        choices=("wg", "lesta"),
+        default="wg",
+        help="which client's table to bake (switches the default dump and "
+             "output; an explicit positional gameparams / --out overrides)",
+    )
+    ap.add_argument(
         "gameparams",
         nargs="?",
         type=Path,
-        default=DEFAULT_FULL,
-        help="full GameParams.json (default: the extraction cache dump)",
+        default=None,
+        help="full GameParams.json (default: the realm's extraction cache dump)",
     )
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output path")
+    ap.add_argument("--out", type=Path, default=None, help="output path")
     args = ap.parse_args(argv)
+
+    lesta = args.realm == "lesta"
+    if args.gameparams is None:
+        args.gameparams = LESTA_FULL if lesta else DEFAULT_FULL
+    if args.out is None:
+        args.out = LESTA_OUT if lesta else DEFAULT_OUT
 
     if not args.gameparams.is_file():
         print(

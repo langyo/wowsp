@@ -366,6 +366,7 @@ def _run_techtree_lesta(
         _run_wg_only_roster(Path(lesta_gp))
         _run_lesta_shipdata(Path(lesta_gp), stamp)
         _run_lesta_live_stats(Path(lesta_gp))
+        _run_lesta_repair_coefficients(Path(lesta_gp))
         _run_upgrade_chain("lesta", Path(lesta_gp), UPGRADE_CHAIN_LESTA_JSON)
         return
     lesta = find_lesta_game_path(explicit_lesta_path)
@@ -385,6 +386,7 @@ def _run_techtree_lesta(
     _run_wg_only_roster(GAMEPARAMS_LESTA_JSON)
     _run_lesta_shipdata(GAMEPARAMS_LESTA_JSON, stamp)
     _run_lesta_live_stats(GAMEPARAMS_LESTA_JSON)
+    _run_lesta_repair_coefficients(GAMEPARAMS_LESTA_JSON)
     _run_upgrade_chain("lesta", GAMEPARAMS_LESTA_JSON, UPGRADE_CHAIN_LESTA_JSON)
 
 
@@ -521,6 +523,26 @@ def _run_lesta_live_stats(gameparams: Path) -> None:
     rc = subprocess.call(cmd)
     if rc != 0:
         _die(f"extract_ship_live_stats.py (lesta) failed (rc={rc}).")
+
+
+def _run_lesta_repair_coefficients(gameparams: Path) -> None:
+    """The Repair-Party grey-bar coefficient table for the Lesta realm.
+
+    `extract_repair_coefficients.py --realm lesta` bakes
+    `packages/webui/src/data/repair_coefficients_lesta.json` off the Lesta
+    dump. The replay viewer quotes it for a Lesta recording (the two
+    clients tune Repair Party apart), so it must ride the same snapshot as
+    the tree / overlay / card bakes: a refresh that skipped it would leave
+    Lesta replays on the previous table. The dump path is forwarded so a
+    custom --lesta-gameparams lane bakes this table from the SAME snapshot
+    as its siblings, never from a stale cache default.
+    """
+    script = REPO / "scripts" / "extract_repair_coefficients.py"
+    cmd = [sys.executable, str(script), "--realm", "lesta", str(gameparams)]
+    print(f"\n[extract] $ {' '.join(cmd)}")
+    rc = subprocess.call(cmd)
+    if rc != 0:
+        _die(f"extract_repair_coefficients.py (lesta) failed (rc={rc}).")
 
 
 def _run_lesta_overlay(gameparams: Path, lesta_game: str | None = None) -> str | None:
@@ -795,6 +817,7 @@ def _run_encyclopedia(game: str) -> None:
         UPGRADE_CHAIN_LESTA_JSON,
         SRC_DATA / "ship_names.json",
         SRC_DATA / "ship_live_stats_lesta.json",
+        SRC_DATA / "repair_coefficients_lesta.json",
         REPO / "packages" / "app" / "tauri" / "data" / "lesta_ship_gameparams.json.gz",
     ]
     before = {p: p.read_bytes() if p.exists() else None for p in artifacts}
@@ -808,6 +831,7 @@ def _run_encyclopedia(game: str) -> None:
     )
     _run_lesta_shipdata(GAMEPARAMS_LESTA_JSON, stamp)
     _run_lesta_live_stats(GAMEPARAMS_LESTA_JSON)
+    _run_lesta_repair_coefficients(GAMEPARAMS_LESTA_JSON)
     _run_upgrade_chain("lesta", GAMEPARAMS_LESTA_JSON, UPGRADE_CHAIN_LESTA_JSON)
     after = {p: p.read_bytes() if p.exists() else None for p in artifacts}
     for artifact in artifacts:
