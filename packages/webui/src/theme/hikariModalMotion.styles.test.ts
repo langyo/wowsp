@@ -10,7 +10,8 @@
  * sheet, so a version bump can silently change how every window arrives and
  * leaves without touching a single WoWSP file. The first half compiles the
  * INSTALLED package sheet and pins the mechanism: the frame keeps its
- * centring transform prefix (the shift tokens included), the desktop
+ * centring translate longhand (the drag-shift tokens included; the
+ * top-edge anchor leg left in 0.55.519/520), the desktop
  * enter/leave legs only move opacity + transform, and the layout-animating
  * ride left nothing behind. The second half keeps WoWSP's own sheets OFF
  * the frame's motion axes: token and sizing overrides are fine (the report
@@ -89,13 +90,18 @@ describe("hikari's whole-window open/close choreography", () => {
     // transitioned property froze its matrices against the mount-time box,
     // so a window whose content grew during its enter seated itself on the
     // unparsed -50% until the ride ended. The longhand re-resolves against
-    // the live box every frame; the dragged-window shift rides it too, and
-    // since hikari #1513 (picked up in 0.55.485) so does the TOP-EDGE
-    // anchor: a window whose content grows keeps its top edge parked and
-    // grows downward from there instead of re-centring mid-growth
-    // (useAnchoredTop writes --hk-modal-anchor-y; 0px when at rest).
+    // the live box every frame, and the dragged-window shift rides it too.
+    // hikari DROPPED the top-edge anchor leg in 0.55.519/520 (its
+    // 2026-11-26 user report: the --hk-modal-anchor-y pin held the
+    // pre-morph top through a height growth, jittered mid-flight and
+    // settled below the viewport centre); a growing window now moves both
+    // edges symmetrically and ends each growth centred. WoWSP binds no
+    // anchor token anywhere (grep: no --hk-modal-anchor-y outside this
+    // file), so the frame is asserted WITHOUT it — re-adding it here means
+    // the upstream grammar was re-chosen and this contract must be
+    // revisited deliberately.
     expect(frame).toContain(
-      "translate: calc(-50% + var(--hk-modal-shift-x, 0px)) calc(-50% + var(--hk-modal-shift-y, 0px) + var(--hk-modal-anchor-y, 0px))",
+      "translate: calc(-50% + var(--hk-modal-shift-x, 0px)) calc(-50% + var(--hk-modal-shift-y, 0px))",
     );
     expect(frame!.replace(/\s+/g, " "), "the base rule must not carry a centring transform").not.toMatch(
       /transform:[^;]*-50%/,

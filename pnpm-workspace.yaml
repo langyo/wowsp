@@ -155,17 +155,3 @@ overrides:
   # One vite-plugin resolution across the workspace.
   "@vitejs/plugin-vue": ^*
   "@vitejs/plugin-vue-jsx": ^*
-  # Pinned back by the 2026-11 lockfile refresh; each breaks a webui test at
-  # its newest in-range release and waits for a dedicated audited adoption:
-  # - hikari 0.55.519 changed the whole-window modal choreography CSS that
-  #   hikariModalMotion.styles.test.ts asserts (a 34-patch jump .485→.519 —
-  #   adopt it release-by-release like the same-day pickup ledger above).
-  # - @vue/test-utils 2.6.0 leaves the HoloExportModal toggle pills'
-  #   aria-pressed unset on a simulated pick (playbackExport.test.ts).
-  # - vue-router 5.5.x swallows the router navigation safety net's
-  #   [HistoryNet] off-origin warn (navigationSafetyNet.test.ts) — the
-  #   poisoned-history-entry push no longer lands where the guard expects.
-  #   vue 3.5.46 / vitest 5.1.2 are clean against the 5.4.0 router.
-  "@celestia-island/hikari": 0.55.485
-  "@vue/test-utils": 2.5.1
-  "vue-router": 5.4.0
