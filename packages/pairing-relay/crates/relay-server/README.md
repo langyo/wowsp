@@ -44,14 +44,15 @@ with HTTPS before pointing clients at it. The per-IP budgets and the
 gateway password lockout key on the caller's IP: by default that is
 the SOCKET address (proxy headers are client-spoofable and therefore
 ignored); behind a reverse proxy that OVERWRITES `X-Real-IP` /
-`X-Forwarded-For`, set `WOWSP_SERVER_TRUST_PROXY=true` so distinct
+`X-Forwarded-For`, set config `trust_proxy = true` so distinct
 clients get distinct budgets.
 
 ## Configuration
 
-Precedence: `WOWSP_SERVER_*` environment variable > optional
-`wowsp-server.toml` in the working directory > defaults. Secrets
-belong in the service environment, never in a tracked file.
+Precedence: the file named by `WOWSP_CONFIG` > built-in defaults. The
+retired `WOWSP_SERVER_*` environment names are inert (the two credentials —
+gateway password and Turnstile secret — keep their service-environment
+reads; secrets belong in the service environment, never in a tracked file).
 
 | Env var (toml key) | Default | Meaning |
 | --- | --- | --- |

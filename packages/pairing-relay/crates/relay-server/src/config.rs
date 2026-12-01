@@ -1,5 +1,8 @@
-//! Server configuration (contract §7): `WOWSP_SERVER_*` environment
-//! variables win over an optional `wowsp-server.toml` in the working
+//! Server configuration (contract §7, migration 2026-11-30): the file named
+//! by `WOWSP_CONFIG` is authoritative over the built-in defaults, and the
+//! retired `WOWSP_SERVER_*` environment names are inert (the two credentials
+//! and the compact upstream-override map keep their environment reads — see
+//! [`crate::deployment`]). The optional `wowsp-server.toml` in the working
 //! directory, which wins over the safe defaults. Every knob is documented
 //! in the crate README; secrets (password, Turnstile secret) belong in
 //! the environment of the service, never in a tracked file.
@@ -10,7 +13,6 @@ use std::path::PathBuf;
 /// Environment prefix shared by every knob.
 const PREFIX: &str = "WOWSP_SERVER_";
 /// Optional config file consulted between defaults and the environment.
-pub const CONFIG_FILE: &str = "wowsp-server.toml";
 
 /// Fully-resolved runtime configuration.
 #[derive(Debug, Clone, PartialEq)]
@@ -150,7 +152,7 @@ impl Config {
             self.sync = x;
         }
         if let Some(x) = v("wowsp.sync_peers_max").and_then(|v| v.parse::<usize>().ok()) {
-            self.sync_peers_max = x.max(0) as usize;
+            self.sync_peers_max = x;
         }
         if let Some(x) = v("wowsp.peers_accept_announces").and_then(|v| parse_bool(&v)) {
             self.peers_accept_announces = x;
@@ -159,7 +161,7 @@ impl Config {
             self.trust_proxy = x;
         }
         if let Some(x) = v("wowsp.lookup_rate_per_hour").and_then(|v| v.parse::<u32>().ok()) {
-            self.lookup_rate_per_hour = x.max(1) as u32;
+            self.lookup_rate_per_hour = x.max(1);
         }
         if let Some(x) = v("wowsp.keepalive_interval_ms").and_then(|v| v.parse::<u64>().ok()) {
             self.keepalive_interval_ms = x.max(1_000);

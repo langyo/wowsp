@@ -61,7 +61,7 @@ pub const KEYS: &[(&str, &str)] = &[
 /// wowsp's declared keys.
 ///
 /// ```
-/// # use wowsp_relay_server::deployment::schema;
+/// # use relay_server::deployment::schema;
 /// let schema = schema();
 /// assert!(schema.validate().is_ok());
 /// ```

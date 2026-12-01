@@ -11,7 +11,8 @@
 //! - `/api/health` — manifest + capabilities + node (http.rs).
 //!
 //! Storage is SQLite (store.rs) + in-memory state; configuration is
-//! `WOWSP_SERVER_*` env > `wowsp-server.toml` > defaults (config.rs).
+//! the file named by `WOWSP_CONFIG` > defaults (config.rs; the retired
+//! `WOWSP_SERVER_*` env names are inert — see `crate::deployment`).
 //! Every policy decision is relay-core's (lookup/peers/gateway/manifest
 //! modules); this crate is transport, storage and configuration only.
 
