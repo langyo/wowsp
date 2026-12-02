@@ -423,7 +423,15 @@
       "usage": "合計 {size} · {files} ファイル",
       "usageFailed": "使用量を取得できません",
       "notInstalled": "未インストール",
-      "openHint": "クリックでクライアントごとの導入状況を表示"
+      "openHint": "クリックでクライアントごとの導入状況を表示",
+      "current": "現在のクライアント",
+      "stale": "更新あり · {version}",
+      "unsupported": "対象外"
+  },
+  "entryState": {
+    "stale": "更新あり · {client}",
+    "missingThis": "このクライアントには未インストール",
+    "installedElsewhere": "{clients} にインストール済み"
   },
     "skippedRunning": "「{names}」が実行中のためスキップしました——ゲームを終了してから再試行してください。",
   "sync": {

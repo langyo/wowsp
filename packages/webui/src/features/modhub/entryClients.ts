@@ -1,5 +1,6 @@
 /** Per-client install STATE of one catalog entry — the vocabulary the
- *  merged install tag and the entry-clients surfaces share. The flat
+ *  detail head's state tag and the entry-clients window share (one
+ *  derivation, so the pane and its drill-down can never disagree). The flat
  *  tag used to list every root whose ledger record matched, which lied
  *  twice at once (2026-11-03): a record on a client the entry no
  *  longer applies to read as "installed", and a stale record whose
@@ -15,6 +16,8 @@
  *  - "installed"    — a record whose version is current.
  *  - "notInstalled" — no record at all. */
 import type { CatalogEntry, GameInstall, ModInstallRecord } from "@/api";
+
+import { sameGamePath } from "@/utils/gamePath";
 
 import { appliesToRealm, realmOfInstall } from "./servers";
 
@@ -58,4 +61,32 @@ export function entryClientStatusesOf(
       state: entryClientStateOf(entry, install, record),
     };
   });
+}
+
+/** The status row of the client the left sidebar currently selects — the
+ *  one root every per-client surface speaks for (the detail head's state
+ *  tag, the footer's this-client action). Null when the active root is
+ *  not a configured install (the running client's fallback folder) or
+ *  nothing is selected; callers then fall back to the ledger record they
+ *  already resolved on that root. */
+export function activeClientStatusOf(
+  statuses: readonly EntryClientStatus[],
+  activeRoot: string,
+): EntryClientStatus | null {
+  if (!activeRoot) return null;
+  return statuses.find((s) => sameGamePath(s.install.path, activeRoot)) ?? null;
+}
+
+/** Current-version installs on the OTHER clients: everything the selected
+ *  client is NOT. The detail head appends these as a labelled aside under
+ *  the selected client's own state — they never stand in for that state
+ *  (an install that exists only on another client must not read as
+ *  "installed here", user report 2026-12-02). */
+export function otherClientInstallsOf(
+  statuses: readonly EntryClientStatus[],
+  activeRoot: string,
+): EntryClientStatus[] {
+  return statuses.filter(
+    (s) => s.state === "installed" && !sameGamePath(s.install.path, activeRoot),
+  );
 }

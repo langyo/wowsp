@@ -517,6 +517,23 @@ client already has the entry, the footer keeps one Reinstall button whose
 fan-out still follows the toggle, so the explicit choices never change
 the meaning of the plain action.
 
+**The detail head speaks for the selected client.** The state tag above an
+entry's badges is scoped to the ACTIVE client (the left sidebar's selection),
+so the right pane can never claim an install on its behalf: an entry current
+there reads "Installed · <this client>" with the other current clients listed
+after it, a stale record there reads the update state, and an entry missing
+there while another client carries it reads "Not installed here · Installed
+on …" instead of a bare "Installed". The per-client window behind the tag
+still answers "installed where?" for every configured client: its rows carry
+the same four states (installed / update available / not applicable / not
+installed) and mark the selected client. Two deliberate fallbacks keep the
+tag honest: with no active client it lists the clients that carry the entry
+(there is no "here" to speak for), and when the entry does not apply to the
+selected client's realm it keeps the server-scope text (the window still
+shows installs elsewhere). Records written before per-client stamping
+(`gameRoot`) still match every root — such pre-field legacy rows can read as
+installed on more than one client until reinstalled.
+
 All mutations (catalog install/uninstall, unit toggle/uninstall, and the
 overlay stub's install/uninstall) serialize through an async gate so
 parallel catalog installs can download simultaneously without interleaving

@@ -423,7 +423,15 @@
       "usage": "{size} · {files} files",
       "usageFailed": "usage unavailable",
       "notInstalled": "Not installed",
-      "openHint": "Click for per-client install details"
+      "openHint": "Click for per-client install details",
+      "current": "Current client",
+      "stale": "Update available · {version}",
+      "unsupported": "Not applicable"
+  },
+  "entryState": {
+    "stale": "Update available · {client}",
+    "missingThis": "Not installed here",
+    "installedElsewhere": "Installed on {clients}"
   },
     "skippedRunning": "{names} is running — skipped. Close the game and retry.",
   "sync": {

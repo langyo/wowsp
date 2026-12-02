@@ -423,7 +423,15 @@
       "usage": "{size} en total · {files} archivos",
       "usageFailed": "uso no disponible",
       "notInstalled": "No instalado",
-      "openHint": "Pulsa para ver la instalación por cliente"
+      "openHint": "Pulsa para ver la instalación por cliente",
+      "current": "Cliente actual",
+      "stale": "Actualización disponible · {version}",
+      "unsupported": "No aplicable"
+  },
+  "entryState": {
+    "stale": "Actualización disponible · {client}",
+    "missingThis": "No instalado aquí",
+    "installedElsewhere": "Instalado en {clients}"
   },
     "skippedRunning": "«{names}» está en ejecución; se omitió. Cierra el juego y vuelve a intentarlo.",
   "sync": {

@@ -1447,6 +1447,95 @@ describe("entry clients window", () => {
       .find((m) => m.props("title") === "resources.entryClients.title");
     expect(modal?.props("modelValue")).toBe(true);
   });
+
+  it("reads the state off the SELECTED client, not another client's record", async () => {
+    // User report 2026-12-02: the selected (left-sidebar) EU client lacks
+    // the entry, but the RU client carries it — the tag must not claim
+    // "已安装" on the selected client's behalf.
+    mocks.config.activeInstall = { kind: "steam", realm: "eu", path: "C:/EU" };
+    mocks.config.installs = [
+      { kind: "steam", realm: "eu", path: "C:/EU" },
+      { kind: "lesta", realm: "ru", path: "C:/RU" },
+    ];
+    mocks.records.mockResolvedValue([{ ...recordFixture, gameRoot: "C:/RU" }]);
+    const view = await mountPane();
+    const tag = view.find(".mod-detail__badges [data-scope]");
+    expect(tag.text()).toContain("resources.entryState.missingThis");
+    expect(tag.text()).not.toContain("resources.installedBadge");
+    // The aside still answers "where is it installed?".
+    expect(vi.mocked(t)).toHaveBeenCalledWith("resources.entryState.installedElsewhere", {
+      clients: expect.stringContaining("RU"),
+    });
+    // The same tag still opens the per-client window.
+    await tag.trigger("click");
+    await flushPromises();
+    const modal = view
+      .findAllComponents({ name: "HkModal" })
+      .find((m) => m.props("title") === "resources.entryClients.title");
+    expect(modal?.props("modelValue")).toBe(true);
+  });
+
+  it("marks the selected client's stale record as an update instead of hiding it", async () => {
+    // A stale record on the SELECTED client used to fall through to the
+    // plain scope tag (the merged list only counted CURRENT versions).
+    mocks.config.activeInstall = { kind: "steam", realm: "eu", path: "C:/EU" };
+    mocks.config.installs = [{ kind: "steam", realm: "eu", path: "C:/EU" }];
+    mocks.records.mockResolvedValue([{ ...recordFixture, version: "0" }]);
+    const view = await mountPane();
+    const tag = view.find(".mod-detail__badges [data-scope]");
+    expect(tag.text()).toContain("resources.entryState.stale");
+    expect(tag.text()).not.toContain("resources.installedBadge");
+    expect(vi.mocked(t)).toHaveBeenCalledWith("resources.entryState.stale", {
+      client: expect.stringContaining("EU"),
+    });
+  });
+
+  it("leads with the selected client when several clients carry the entry", async () => {
+    // Detection order puts RU first; the tag must still name the SELECTED
+    // client first (its own state is the headline), then the others.
+    mocks.config.activeInstall = { kind: "steam", realm: "eu", path: "C:/EU" };
+    mocks.config.installs = [
+      { kind: "lesta", realm: "ru", path: "C:/RU" },
+      { kind: "steam", realm: "eu", path: "C:/EU" },
+    ];
+    mocks.records.mockResolvedValue([
+      { ...recordFixture, gameRoot: "C:/RU" },
+      { ...recordFixture, gameRoot: "C:/EU" },
+    ]);
+    const view = await mountPane();
+    const tag = view.find(".mod-detail__badges [data-scope]");
+    const text = tag.text();
+    expect(text).toContain("resources.installedBadge");
+    expect(text).toContain("EU");
+    expect(text).toContain("RU");
+    expect(text.indexOf("EU")).toBeLessThan(text.indexOf("RU"));
+  });
+
+  it("speaks for the active root even when it is not a configured client", async () => {
+    // The running client's fallback root (or a just-added install) may not
+    // be in the configured list yet: the ledger record on THAT root still
+    // decides the tag, named by the root folder (no install row to label).
+    mocks.config.activeInstall = { kind: "steam", realm: "eu", path: "C:/RUN" };
+    mocks.config.installs = [];
+    mocks.records.mockResolvedValue([{ ...recordFixture, gameRoot: "C:/RUN" }]);
+    const view = await mountPane();
+    const tag = view.find(".mod-detail__badges [data-scope]");
+    expect(tag.text()).toContain("resources.installedBadge");
+    expect(tag.text()).toContain("RUN");
+    expect(tag.text()).not.toContain("resources.servers.universal");
+  });
+
+  it("keeps the any-client list when no client is selected at all", async () => {
+    // No active install (first launch / every install removed): there is no
+    // "here" to speak for, so the tag falls back to the any-client list.
+    mocks.config.activeInstall = null;
+    mocks.config.installs = [{ kind: "steam", realm: "eu", path: "C:/EU" }];
+    mocks.records.mockResolvedValue([{ ...recordFixture, gameRoot: "C:/EU" }]);
+    const view = await mountPane();
+    const tag = view.find(".mod-detail__badges [data-scope]");
+    expect(tag.text()).toContain("resources.installedBadge");
+    expect(tag.text()).toContain("EU");
+  });
 });
 
 describe("installed-unit known-mod relations", () => {
