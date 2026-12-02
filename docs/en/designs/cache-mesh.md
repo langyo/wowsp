@@ -380,6 +380,12 @@ non-2xx/timeout → next server → … → existing chain
   — no per-call-site changes.
 - Upstream health accounting records ONLY direct-path outcomes (a
   cache hit must not flatter the upstream's health row).
+- Every missed root lands in a 30-minute negative cache (a
+  `Retry-After` seconds header rides as the window, floored at 10
+  min and capped at 1 h): the next ladder skips it — both the
+  configured list and the autodiscovered tail — so a mesh-disabled
+  node costs ONE probe per TTL window instead of one 404 per query.
+  A 2xx answer clears the mark early.
 - Session/single-flight/disk caches are untouched — they sit ABOVE
   this hook and keep working.
 

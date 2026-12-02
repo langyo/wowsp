@@ -2979,9 +2979,8 @@ mod tests {
             !msg.contains("train"),
             "an installed build cannot train a model: {msg}"
         );
-        assert_eq!(
-            is_model_pack_missing("no usable debug model for X"),
-            false,
+        assert!(
+            !is_model_pack_missing("no usable debug model for X"),
             "the classifier must require the prefix"
         );
     }

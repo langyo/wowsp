@@ -23,6 +23,12 @@
 //!     rows, verify the top entries by probing, answer the verified roots.
 //!     Result cached in memory 6 h; the transport hook appends the cached
 //!     list AFTER the user's own servers (never before, §6.1).
+//!   - the per-root negative cache (§6.2 backoff): every missed walk
+//!     attempt records the server root for a 30-minute window (a
+//!     `Retry-After` seconds header rides as the window, floored at
+//!     10 min and capped at 1 h). The ladder builder skips recorded
+//!     roots, so a mesh-disabled node costs one probe per TTL window
+//!     instead of one 404 per query.
 //!
 //! Server roots come from `NetworkConfig` (network.rs) — https-only with
 //! the loopback plain-http exception, sanitized like the mirror ladders.
@@ -65,6 +71,18 @@ pub(crate) const LOOKUP_BUDGET: Duration = Duration::from_secs(6);
 /// larger (or streaming, unreadable for re-encoding) skips the mesh and
 /// rides the direct chain.
 pub(crate) const LOOKUP_BODY_MAX_BYTES: usize = 8 * 1024;
+
+/// How long a root whose mesh lookup failed (non-2xx, transport error,
+/// timeout) stays out of the ladder — one probe per TTL window instead
+/// of one 404 per query (§6.2 backoff).
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+/// A `Retry-After` shorter than this still buys the floor: a
+/// seconds-scale window would re-probe on every query and defeat the
+/// backoff.
+const NEGATIVE_CACHE_FLOOR: Duration = Duration::from_secs(10 * 60);
+/// …and a `Retry-After` longer than this is capped — one misbehaving
+/// header must not silence a root for a day.
+const NEGATIVE_CACHE_CAP: Duration = Duration::from_secs(60 * 60);
 
 // ── probe (§6.3) ─────────────────────────────────────────────────────────────
 
@@ -363,6 +381,104 @@ pub async fn stats_cache_autodiscover() -> CommandResult<Vec<String>> {
     Ok(urls)
 }
 
+// ── negative cache (§6.2 server backoff) ─────────────────────────────────────
+
+/// Server root → the instant until which a ladder must skip it. The
+/// same in-memory shape as the autodiscovery state above: unlocked
+/// reads through the request path, a poisoned mutex degrades to an
+/// empty cache (every root probed again), and the entries are
+/// [`Instant`]s so the whole state is unit-testable with an injected
+/// clock.
+type NegativeCacheMap = std::collections::BTreeMap<String, Instant>;
+
+static MESH_NEGATIVE_CACHE: LazyLock<std::sync::Mutex<NegativeCacheMap>> =
+    LazyLock::new(|| std::sync::Mutex::new(NegativeCacheMap::new()));
+
+/// The backoff window one failed attempt buys: a `Retry-After`
+/// (seconds form; the HTTP-date spelling parses as nothing and lands
+/// on the default) clamps into
+/// `NEGATIVE_CACHE_FLOOR`..=`NEGATIVE_CACHE_CAP`, while everything
+/// else — no header, an unparseable one, or a failure with no response
+/// at all (transport error, timeout) — buys the default
+/// [`NEGATIVE_CACHE_TTL`].
+fn negative_cache_backoff_for(retry_after_secs: Option<u64>) -> Duration {
+    match retry_after_secs {
+        Some(secs) => Duration::from_secs(secs).clamp(NEGATIVE_CACHE_FLOOR, NEGATIVE_CACHE_CAP),
+        None => NEGATIVE_CACHE_TTL,
+    }
+}
+
+/// Record `root` until `now + ttl` (the freshest failure wins).
+/// Injectable-clock core behind [`record_mesh_failure`].
+fn negative_cache_record(core: &mut NegativeCacheMap, root: &str, ttl: Duration, now: Instant) {
+    core.insert(root.to_string(), now + ttl);
+}
+
+/// Drop every entry for `root` — a 2xx answer is live proof the root
+/// serves lookups again, however it got marked (self-heals a root
+/// another in-flight walk recorded mid-window).
+fn negative_cache_clear(core: &mut NegativeCacheMap, root: &str) {
+    core.retain(|key, _| !key.eq_ignore_ascii_case(root));
+}
+
+/// The fresh (unexpired) entries at `now`, purging the expired ones
+/// along the way so the map stays at the handful of live roots —
+/// injectable-clock core behind [`mesh_negative_cached_roots`]. Roots
+/// compare case-insensitively, matching the ladder dedupe.
+fn negative_cache_fresh(core: &mut NegativeCacheMap, now: Instant) -> Vec<String> {
+    core.retain(|_, until| *until > now);
+    core.keys().cloned().collect()
+}
+
+/// Live: record one missed walk attempt ([`lookup_via_servers`] calls
+/// this per failed server). Never blocks on the network — the state is
+/// a plain map insert, done before the next attempt starts.
+fn record_mesh_failure(root: &str, retry_after_secs: Option<u64>) {
+    let ttl = negative_cache_backoff_for(retry_after_secs);
+    negative_cache_record(
+        &mut MESH_NEGATIVE_CACHE
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()),
+        root,
+        ttl,
+        Instant::now(),
+    );
+}
+
+/// Live: clear a root the walk just saw answer 2xx.
+fn clear_mesh_failure(root: &str) {
+    negative_cache_clear(
+        &mut MESH_NEGATIVE_CACHE
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()),
+        root,
+    );
+}
+
+/// The roots currently negative-cached — the view
+/// [`upstream_health::stats_cache_lookup_target`] folds into the
+/// ladder builder. Expired entries drop here too, so the live snapshot
+/// is fresh-only and sorted (BTreeMap order).
+pub(crate) fn mesh_negative_cached_roots() -> Vec<String> {
+    negative_cache_fresh(
+        &mut MESH_NEGATIVE_CACHE
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()),
+        Instant::now(),
+    )
+}
+
+/// Remaining backoff of one root — test visibility into the live state.
+#[cfg(test)]
+fn mesh_negative_remaining(root: &str) -> Option<Duration> {
+    let core = MESH_NEGATIVE_CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    core.iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(root))
+        .map(|(_, until)| until.saturating_duration_since(Instant::now()))
+}
+
 // ── transport hook (§6.2) ────────────────────────────────────────────────────
 
 /// The §6.2 hook `upstream_health::send_with_fallback` calls BEFORE its
@@ -446,6 +562,11 @@ pub(crate) struct LookupPlan<'a> {
 /// attempt; the first 2xx returns carrying the §3.4 provenance header
 /// (force-set when a non-conformant node omitted it, so upstream-health
 /// accounting can always tell a mesh-served row from an upstream one).
+///
+/// Every MISSED attempt (non-2xx, transport error, timeout) records the
+/// root into the negative cache (§6.2 backoff) so the next ladder skips
+/// it, and a 2xx clears the root's entry — see
+/// [`record_mesh_failure`] / [`clear_mesh_failure`].
 pub(crate) async fn lookup_via_servers(
     pair: &HttpPair,
     host: &str,
@@ -478,6 +599,9 @@ pub(crate) async fn lookup_via_servers(
         match attempt {
             Ok(Ok(resp)) if resp.status().is_success() => {
                 tracing::debug!(server, host, label, "cache mesh served the lookup");
+                // Live proof the root serves lookups again — drop any
+                // negative-cache entry another walk recorded mid-window.
+                clear_mesh_failure(server);
                 let mut resp = resp;
                 if !resp
                     .headers()
@@ -490,17 +614,37 @@ pub(crate) async fn lookup_via_servers(
                 }
                 return Some(resp);
             },
-            Ok(Ok(resp)) => tracing::debug!(
-                server,
-                host,
-                label,
-                status = resp.status().as_u16(),
-                "cache server answered non-2xx — next server"
-            ),
-            Ok(Err(e)) => {
-                tracing::debug!(server, host, label, error = %e, "cache server transport failed — next server")
+            Ok(Ok(resp)) => {
+                // A `Retry-After` (seconds) rides as the backoff window
+                // (clamped); every other miss lands on the default TTL.
+                let retry_after = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.trim().parse::<u64>().ok());
+                tracing::debug!(
+                    server,
+                    host,
+                    label,
+                    status = resp.status().as_u16(),
+                    retry_after = ?retry_after,
+                    "cache server answered non-2xx — recording the miss, next server"
+                );
+                record_mesh_failure(server, retry_after);
             },
-            Err(_) => tracing::debug!(server, host, label, "cache server timed out — next server"),
+            Ok(Err(e)) => {
+                tracing::debug!(server, host, label, error = %e, "cache server transport failed — recording the miss, next server");
+                record_mesh_failure(server, None);
+            },
+            Err(_) => {
+                tracing::debug!(
+                    server,
+                    host,
+                    label,
+                    "cache server timed out — recording the miss, next server"
+                );
+                record_mesh_failure(server, None);
+            },
         }
     }
     None
@@ -524,6 +668,22 @@ mod tests {
         std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         std::thread::JoinHandle<()>,
     ) {
+        capturing_stub_with_headers(len, status, content_type, "", body)
+    }
+
+    /// The same stub with extra raw response headers (the `Retry-After`
+    /// backoff tests) — already CRLF-terminated by the caller.
+    fn capturing_stub_with_headers(
+        len: usize,
+        status: &'static str,
+        content_type: &'static str,
+        extra_headers: &'static str,
+        body: &'static str,
+    ) -> (
+        std::net::SocketAddr,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        std::thread::JoinHandle<()>,
+    ) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("stub bind");
         let addr = listener.local_addr().expect("stub addr");
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -539,7 +699,7 @@ mod tests {
                     .unwrap_or_else(|p| p.into_inner())
                     .push(text);
                 let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\n{extra_headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
@@ -674,7 +834,8 @@ mod tests {
             resp.is_none(),
             "both live attempts answered 502 → fall through"
         );
-        drop(plan);
+        // `plan` holds references only (no Drop) — dropping it would
+        // be a no-op lifetime extension, so the borrow just ends here.
         drop(servers);
         server.join().expect("stub served");
         assert_eq!(
@@ -779,6 +940,206 @@ mod tests {
                 peers: false,
                 blocks: false
             })
+        );
+        server.join().expect("stub served");
+    }
+
+    /// The `Retry-After` window policy (§6.2): a seconds value clamps
+    /// into the 10-min..1 h window; no header (or an unparseable /
+    /// HTTP-date spelling, which parses as nothing here) lands on the
+    /// default 30-min TTL.
+    #[test]
+    fn negative_cache_backoff_clamps_retry_after() {
+        assert_eq!(negative_cache_backoff_for(None), NEGATIVE_CACHE_TTL);
+        assert_eq!(
+            negative_cache_backoff_for(Some(5)),
+            NEGATIVE_CACHE_FLOOR,
+            "a seconds-scale window still buys the floor"
+        );
+        assert_eq!(
+            negative_cache_backoff_for(Some(900)),
+            Duration::from_secs(900),
+            "an in-window value rides verbatim"
+        );
+        assert_eq!(negative_cache_backoff_for(Some(3600)), NEGATIVE_CACHE_CAP);
+        assert_eq!(
+            negative_cache_backoff_for(Some(86_400)),
+            NEGATIVE_CACHE_CAP,
+            "a day-scale header caps at one hour"
+        );
+    }
+
+    /// The negative-cache core with an injected clock: a recorded root
+    /// stays fresh across the TTL window (the ladder builder would skip
+    /// it), drops out the moment the window passes — the next ladder
+    /// probes it again, which is the recovery — and the purge keeps the
+    /// map at the live roots only.
+    #[test]
+    fn negative_cache_core_marks_skips_and_recovers() {
+        let mut core = NegativeCacheMap::new();
+        let now = Instant::now();
+        negative_cache_record(
+            &mut core,
+            "https://mesh.example.org",
+            NEGATIVE_CACHE_TTL,
+            now,
+        );
+        negative_cache_record(
+            &mut core,
+            "https://legion.example.org",
+            NEGATIVE_CACHE_TTL,
+            now,
+        );
+
+        let fresh = negative_cache_fresh(&mut core, now + Duration::from_secs(60));
+        assert_eq!(
+            fresh,
+            vec![
+                "https://legion.example.org".to_string(),
+                "https://mesh.example.org".to_string(),
+            ],
+            "both roots fresh mid-window, BTreeMap-sorted"
+        );
+
+        // The window passing recovers every root and purges the map.
+        let fresh =
+            negative_cache_fresh(&mut core, now + NEGATIVE_CACHE_TTL + Duration::from_secs(1));
+        assert!(fresh.is_empty());
+        assert!(core.is_empty(), "expired entries were purged");
+
+        // Re-recording after expiry marks the root fresh again.
+        negative_cache_record(
+            &mut core,
+            "https://mesh.example.org",
+            NEGATIVE_CACHE_TTL,
+            now,
+        );
+        assert_eq!(
+            negative_cache_fresh(&mut core, now),
+            vec!["https://mesh.example.org".to_string()]
+        );
+    }
+
+    /// A 404 miss records the root into the negative cache at the
+    /// default TTL: the walk still falls through (None), and the next
+    /// ladder builds without the root — the mesh-disabled official node
+    /// drops from one 404 per query to one probe per TTL window.
+    #[tokio::test]
+    async fn walk_records_a_404_miss_into_the_negative_cache() {
+        let (addr, _seen, server) = capturing_stub(1, "404 Not Found", "application/json", "{}");
+        let pair = stub_pair();
+        let servers = vec![format!("http://{addr}")];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        assert!(
+            lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+                .await
+                .is_none()
+        );
+        let remaining =
+            mesh_negative_remaining(&format!("http://{addr}")).expect("the miss was recorded");
+        assert!(
+            remaining <= NEGATIVE_CACHE_TTL
+                && remaining > NEGATIVE_CACHE_TTL - Duration::from_secs(10),
+            "default window is the 30-min TTL, got {remaining:?}"
+        );
+        server.join().expect("stub served");
+    }
+
+    /// A 429 with a `Retry-After` (seconds) backs the root off by the
+    /// header's window — here 900 s, inside the clamp, so verbatim. The
+    /// client's cooperation with the mesh's rate-limit posture once the
+    /// mesh re-opens.
+    #[tokio::test]
+    async fn walk_honors_the_retry_after_header_on_429() {
+        let (addr, _seen, server) = capturing_stub_with_headers(
+            1,
+            "429 Too Many Requests",
+            "application/json",
+            "retry-after: 900\r\n",
+            "{}",
+        );
+        let pair = stub_pair();
+        let servers = vec![format!("http://{addr}")];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        assert!(
+            lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+                .await
+                .is_none()
+        );
+        let remaining =
+            mesh_negative_remaining(&format!("http://{addr}")).expect("the miss was recorded");
+        let window = Duration::from_secs(900);
+        assert!(
+            remaining <= window && remaining > window - Duration::from_secs(10),
+            "the Retry-After window rides verbatim, got {remaining:?}"
+        );
+        server.join().expect("stub served");
+    }
+
+    /// A transport-level failure (connection refused, no response at
+    /// all) records the root too — the walk never sees a status, and a
+    /// dead root must not tax the next ladder with another dial.
+    #[tokio::test]
+    async fn walk_records_transport_failures_too() {
+        let dead_root = "http://127.0.0.1:9";
+        let pair = stub_pair();
+        let servers = vec![dead_root.to_string()];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        assert!(
+            lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+                .await
+                .is_none()
+        );
+        let remaining = mesh_negative_remaining(dead_root).expect("the miss was recorded");
+        assert!(
+            remaining <= NEGATIVE_CACHE_TTL
+                && remaining > NEGATIVE_CACHE_TTL - Duration::from_secs(10),
+            "default window is the 30-min TTL, got {remaining:?}"
+        );
+    }
+
+    /// A 2xx answer clears a stale negative-cache entry: a root another
+    /// in-flight walk marked mid-window comes back the moment it serves.
+    #[tokio::test]
+    async fn walk_success_clears_a_stale_negative_entry() {
+        let (addr, _seen, server) = capturing_stub(1, "200 OK", "application/json", "{}");
+        let pair = stub_pair();
+        let root = format!("http://{addr}");
+        record_mesh_failure(&root, None);
+        assert!(mesh_negative_remaining(&root).is_some());
+        let servers = vec![root.clone()];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        let resp = lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+            .await
+            .expect("the stub serves the lookup");
+        assert_eq!(resp.status(), 200);
+        assert!(
+            mesh_negative_remaining(&root).is_none(),
+            "the 2xx cleared the stale mark"
         );
         server.join().expect("stub served");
     }

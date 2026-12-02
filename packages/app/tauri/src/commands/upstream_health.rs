@@ -568,15 +568,21 @@ pub(crate) fn stats_cache_lookup_target(url: &str) -> Option<(Vec<String>, Strin
     } else {
         Vec::new()
     };
-    stats_cache_lookup_target_with(url, &config, &autodiscovered)
+    let negative = super::stats_cache::mesh_negative_cached_roots();
+    stats_cache_lookup_target_with(url, &config, &autodiscovered, &negative)
 }
 
-/// Testable core of [`stats_cache_lookup_target`] — config and discovered
-/// list injected, no filesystem or mesh state.
+/// Testable core of [`stats_cache_lookup_target`] — config, discovered
+/// list and negative-cache view injected, no filesystem or mesh state.
+/// `negative` carries the roots currently backed off (the §6.2
+/// negative cache): both the configured ladder and the autodiscovered
+/// tail skip them, so a mesh-disabled node costs one probe per TTL
+/// window instead of one 404 per query.
 pub(crate) fn stats_cache_lookup_target_with(
     url: &str,
     config: &super::network::NetworkConfig,
     autodiscovered: &[String],
+    negative: &[String],
 ) -> Option<(Vec<String>, String)> {
     if !config.stats_cache_enabled || !is_stats_lookup_url(url) {
         return None;
@@ -588,6 +594,9 @@ pub(crate) fn stats_cache_lookup_target_with(
         .iter()
         .chain(autodiscovered.iter())
     {
+        if negative.iter().any(|off| off.eq_ignore_ascii_case(root)) {
+            continue;
+        }
         if !servers.iter().any(|kept| kept.eq_ignore_ascii_case(root)) {
             servers.push(root.clone());
         }
@@ -806,6 +815,7 @@ mod tests {
             stats_cache_lookup_target_with(
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &enabled,
+                &[],
                 &[]
             )
             .is_some()
@@ -819,6 +829,7 @@ mod tests {
             stats_cache_lookup_target_with(
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &disabled,
+                &[],
                 &[]
             )
             .is_none(),
@@ -826,7 +837,7 @@ mod tests {
         );
 
         assert!(
-            stats_cache_lookup_target_with("https://github.com/langyo/wowsp", &enabled, &[])
+            stats_cache_lookup_target_with("https://github.com/langyo/wowsp", &enabled, &[], &[])
                 .is_none(),
             "non-stats URLs never hook"
         );
@@ -839,6 +850,7 @@ mod tests {
             stats_cache_lookup_target_with(
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &empty_list,
+                &[],
                 &[]
             )
             .is_none(),
@@ -868,6 +880,7 @@ mod tests {
             "https://vortex.wowsgame.cn/api/accounts/search/x/?limit=10",
             &config,
             &autodiscovered,
+            &[],
         )
         .expect("the plan applies");
         assert_eq!(
@@ -881,6 +894,64 @@ mod tests {
         assert_eq!(
             encoded,
             "https%3A%2F%2Fvortex.wowsgame.cn%2Fapi%2Faccounts%2Fsearch%2Fx%2F%3Flimit%3D10"
+        );
+    }
+
+    /// §6.2 negative-cache filter: backed-off roots sit out of the
+    /// ladder — the configured list AND the autodiscovered tail both
+    /// skip them (case-insensitively, matching the dedupe), and a
+    /// ladder that is entirely backed off declines the hook (None) so
+    /// the request rides the direct chain with zero wasted probes.
+    #[test]
+    fn stats_cache_lookup_target_skips_negative_cached_roots() {
+        let config = super::super::network::NetworkConfig {
+            stats_cache_servers: vec![
+                "https://wowsp.langyo.xyz".into(),
+                "https://legion.example.org".into(),
+            ],
+            ..Default::default()
+        };
+        let autodiscovered = ["https://mesh.example.org".to_string()];
+
+        let (servers, _) = stats_cache_lookup_target_with(
+            "https://vortex.wowsgame.cn/api/accounts/1",
+            &config,
+            &autodiscovered,
+            &["https://wowsp.langyo.xyz".to_string()],
+        )
+        .expect("the official root sits out, the rest ride");
+        assert_eq!(
+            servers,
+            vec![
+                "https://legion.example.org".to_string(),
+                "https://mesh.example.org".to_string(),
+            ]
+        );
+
+        // The mark matches case-insensitively (the cache stores what
+        // the walk saw; the ladder holds what the config saved).
+        let (servers, _) = stats_cache_lookup_target_with(
+            "https://vortex.wowsgame.cn/api/accounts/1",
+            &config,
+            &[],
+            &["https://LEGION.example.org".to_string()],
+        )
+        .expect("only the marked root sits out");
+        assert_eq!(servers, vec!["https://wowsp.langyo.xyz".to_string()]);
+
+        assert!(
+            stats_cache_lookup_target_with(
+                "https://vortex.wowsgame.cn/api/accounts/1",
+                &config,
+                &autodiscovered,
+                &[
+                    "https://wowsp.langyo.xyz".to_string(),
+                    "https://legion.example.org".to_string(),
+                    "https://MESH.example.org".to_string(),
+                ],
+            )
+            .is_none(),
+            "every root backed off declines the hook"
         );
     }
 
