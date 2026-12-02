@@ -103,13 +103,16 @@ binding = "ASSETS"
 [build]
 command = "worker-build --release crates/relay-worker"
 
-# Feedback pipeline KV (rate-limit counters + Feishu token/base caches).
+# Feedback pipeline KV (Feishu token/base caches, lookup rows, the
+# erp member tier, the sponsors document and the replay wanted doc).
 # Namespace: `npx wrangler kv namespace create FEEDBACK_KV`.
 # The replay-share collection ALSO lives here: the wanted ruleset in key
 # `replays:wanted` (maintainer sets/updates via wrangler — absent or
-# empty rules = collection CLOSED) and the replay rate-limit counters
-# under prefix `replays:rl:` (uploads/archive-fetch/check quotas; see
-# crates/relay-core/src/replay.rs).
+# empty rules = collection CLOSED). Its rate-limit counters moved OFF
+# KV (KV-to-DO counter migration, 2026-12: every request used to cost
+# one KV write against this namespace's shared 1000-writes/day budget —
+# the 2026-10-22 incident shape); all worker-side throttles now ride
+# the LookupRate Durable Object (LOOKUP_RATE below).
 [[kv_namespaces]]
 binding = "FEEDBACK_KV"
 id = "a523e16e116b4f9fa5878c721c133028"
@@ -133,15 +136,18 @@ id = "a523e16e116b4f9fa5878c721c133028"
 # FEEDBACK_KV namespace (the two-bindings-one-namespace pattern
 # above). What lives here after the review quota fixes
 # (2026-11-21): the ONE-document own peer registry (peers:own),
-# the cached upstream peer list (peers:upstream), node:id and the
-# peer-announce rate counters — all tiny and announce-bounded. The
-# heavy paths deliberately do NOT touch KV anymore: block envelopes
-# ride R2 (LOOKUP_R2 below) and the per-IP lookup budget rides the
-# LookupRate Durable Object (LOOKUP_RATE below) — a KV counter there
-# would have PUT once per request against this namespace's shared
-# 1000-writes/day free budget (the 2026-10-22 incident shape). The hot
-# lookup path is edge-cached in front of everything anyway. Split the
-# same way if the mesh ever needs its own traffic profile:
+# the cached upstream peer list (peers:upstream) and node:id — all
+# tiny and announce-bounded. The heavy paths deliberately do NOT
+# touch KV: block envelopes ride R2 (LOOKUP_R2 below) and EVERY
+# per-IP/per-identity rate counter (lookup, blocks, announces, the
+# replay quotas, the feedback submit/history buckets and the erp
+# login budget) rides the LookupRate Durable Object (LOOKUP_RATE
+# below) since the KV-to-DO counter migration (2026-12) — a KV
+# counter would PUT once per request against this namespace's
+# shared 1000-writes/day free budget (the 2026-10-22 incident
+# shape). The hot lookup path is edge-cached in front of everything
+# anyway. Split the same way if the mesh ever needs its own traffic
+# profile:
 #   npx wrangler kv namespace create LOOKUP_KV
 [[kv_namespaces]]
 binding = "LOOKUP_KV"
@@ -197,12 +203,18 @@ bucket_name = "wowsp-lookup-blocks"
 #                 v4): publisher presence, subscriber fan-out (cap 32),
 #                 last-battle snapshot retention alarm, battle:<route>
 #                 KV mirror writes.
-#   LookupRate   — the cache-mesh lookup budget (v6): one SQLite shard
-#                 per (hour bucket, IP) via idFromName — the §3.5
-#                 per-IP hourly counter, GET /spend?limit=<n> → 200 |
-#                 429, self-deleting alarm sweep at hour + 2 h. NOT a
-#                 KV counter on purpose (see the LOOKUP_KV comment
-#                 above); see crates/relay-worker/src/lookup_rate.rs.
+#   LookupRate   — the shared throttle buckets (v6): one SQLite shard
+#                 per (bucket, window, identity) via idFromName — the
+#                 §3.5 per-IP lookup counter since the KV-to-DO
+#                 migration, now fronting EVERY worker-side throttle
+#                 (lookup, blocks, peers/announce, the replay quotas,
+#                 feedback submit/history, erp login). Internal route
+#                 GET /spend?limit=<n>[&ttl=<s>] → 200 | 429, with a
+#                 self-deleting alarm sweep past the window (ttl
+#                 defaults to 7200 s, the v6 behavior; day buckets
+#                 send 90000 s). NOT a KV counter on purpose (see the
+#                 LOOKUP_KV comment above);
+#                 see crates/relay-worker/src/lookup_rate.rs.
 #
 # Migrations v1/v2 declared the TypeScript era's Room + Directory classes
 # (v3 adds ReplayIndex, v4 the gateway-push pair). v5 DELETES Room +
@@ -287,6 +299,18 @@ new_sqlite_classes = ["LookupRate"]
 #   npx wrangler secret put GATEWAY_PASSWORD
 # Absent ⇒ password off. The official node stays Turnstile-only;
 # private/self-hosted nodes may prefer password-only (no widget).
+# Gateway throttle knobs (OPTIONAL vars — the discipline below: a var
+# written here IS a deployed value, so none of them is set; absent =
+# the code default):
+#   GATEWAY_MINTS_PER_HOUR = "30"        — per-IP hourly handshake
+#                 budget (ticket mints + WS pub/sub upgrades share the
+#                 bucket; refusals answer 429 + Retry-After).
+#   GATEWAY_MAX_ROUTES = "512"           — deployment-wide cap on
+#                 distinct routes holding a live ticket (429
+#                 route_limited; clears within the 120 s ticket TTL).
+#   GATEWAY_MAX_ROUTES_PER_ACCOUNT = "4" — per-account cap on the
+#                 same set (routes sharing an accountId count
+#                 together across realms).
 # Console access gate (two tiers, no open mode):
 #   ADMINS  — ERP_ALLOWED_OPEN_IDS (comma-separated, secret or var;
 #            `wrangler secret put` recommended) ∪ FEEDBACK_ADMIN_OPEN_ID.
@@ -349,6 +373,10 @@ AFDIAN_USER_ID = "174593ccd13211e8831352540025c377"
 #                                  （§5.2.5，注册表变只读）。
 #   SYNC_PEERS_MAX = "3"        — 透传时最多询问的 peer 数（默认 3）。
 #   LOOKUP_RATE_PER_HOUR = "240" — /api/lookup 的每 IP 小时预算（§3.5）。
+#   BLOCKS_RATE_PER_HOUR = "480" — /api/blocks/* + /ipfs/* 家族的每 IP
+#                                  小时预算（§4.2；边缘缓存命中不计数）。
+#   ERP_LOGIN_RATE_PER_HOUR = "20" — /api/erp/login + /callback 共用的
+#                                  每 IP 小时预算（控制台 OAuth 握手）。
 #   PEERS_UPSTREAM — 官方节点保持未设（它自己就是种子节点）；自建节点
 #                                  设为 https://wowsp.langyo.xyz 订阅广播
 #                                  名单（见 wrangler.selfhost.toml.example）。

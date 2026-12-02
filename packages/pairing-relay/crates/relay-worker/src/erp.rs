@@ -34,16 +34,59 @@ use serde_json::{Value, json};
 use worker::{Env, Headers, Method, Request, Response, ResponseBody, Result};
 
 use crate::feedback::{FEISHU, err, feishu_json, feishu_token, http_call, json_headers, ok};
+use crate::lookup_rate::{spend_bucket, Spend, RATE_DO, TTL_HOUR_SECS, WINDOW_HOUR_MS};
 
 /// 302 responses here are built from parts (`from_body(Empty)` +
 /// `Location`): `Response::redirect` wraps the JS static constructor,
 /// whose headers carry an immutable guard — ANY later header mutation
 /// (in these handlers, and in the security-headers exit wrapper)
 /// throws and turns the response into a 500.
+/// The console's OAuth handshakes share one per-IP hourly bucket in
+/// the shared LookupRate DO (relay-core's LOGIN_RATE_PER_HOUR; the
+/// ERP_LOGIN_RATE_PER_HOUR var overrides). /login + /callback both
+/// spend it — one round trip costs two slots, still far above any
+/// human's login cadence. FAIL-CLOSED like the lookup/blocks family; a
+/// refusal is a plain 429 + Retry-After (the honest shape for a
+/// throttled endpoint — the console reads the status, not the
+/// redirect).
+async fn login_throttle(req: &Request, env: &Env) -> Result<Option<Response>> {
+    let now_ms = worker::Date::now().as_millis() as i64;
+    let limit = env
+        .var("ERP_LOGIN_RATE_PER_HOUR")
+        .ok()
+        .and_then(|v| v.to_string().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(relay_core::erp::LOGIN_RATE_PER_HOUR);
+    let ip = crate::feedback::client_ip(req);
+    if spend_bucket(
+        env,
+        RATE_DO,
+        "erp:login",
+        &ip,
+        now_ms,
+        WINDOW_HOUR_MS,
+        limit,
+        TTL_HOUR_SECS,
+    )
+    .await
+        == Spend::Allowed
+    {
+        return Ok(None);
+    }
+    Ok(Some(crate::replay::err_retry(
+        429,
+        "rate_limited",
+        relay_core::lookup::hour_retry_after_secs(now_ms),
+    )?))
+}
+
 /// `GET /api/erp/login` — kick off the OAuth round trip.
 pub async fn handle_login(req: Request, env: Env) -> Result<Response> {
     if req.method() != Method::Get {
         return err(405, "method_not_allowed");
+    }
+    if let Some(resp) = login_throttle(&req, &env).await? {
+        return Ok(resp);
     }
     let Some(app_id) = env.secret("FEISHU_APP_ID").ok().map(|s| s.to_string()) else {
         return err(503, "feishu app missing");
@@ -73,6 +116,11 @@ pub async fn handle_login(req: Request, env: Env) -> Result<Response> {
 pub async fn handle_callback(req: Request, env: Env) -> Result<Response> {
     if req.method() != Method::Get {
         return err(405, "method_not_allowed");
+    }
+    // Same budget as /login — the callback leg of one round trip is
+    // the flood vector (token-exchange spam against the Feishu API).
+    if let Some(resp) = login_throttle(&req, &env).await? {
+        return Ok(resp);
     }
     let url = req.url()?;
     let origin = url.origin().ascii_serialization();

@@ -178,6 +178,11 @@ CID 的对象），携带它的行通过在其上重算 CID 来验证。不含�
 `LookupRate` SQLite Durable Object——**不是** KV 计数器，每请求一次
 PUT 会烧穿免费 KV 写预算；原生用内存+SQLite，Vercel 用 Upstash）。
 429 带 `retry-after`。运营者可用 `LOOKUP_RATE_PER_HOUR` 覆盖。
+KV→DO 计数迁移（2026-12）之后，同一个 DO 以独立分桶承担 Worker 侧
+全部限流：下方的 blocks 家族（§4.2，`BLOCKS_RATE_PER_HOUR`，默认
+480 次/小时/IP）、peer announce（§5.2，维持 10 次/小时/IP）以及
+公共读加速闸（digests/sponsors/wanted，120 次/小时/IP，缺 DO
+绑定时尽力放行）——写预算里不再有任何 KV 计数器。
 
 ## 4. 内容寻址块 —— `/api/blocks/*`
 
@@ -207,6 +212,12 @@ GET /ipfs/<cid>              → /raw 的别名（IPFS 网关路径约定）
 peer 来源的行必须携带请求方算出的那条请求行，且在该行上重算 CID
 必须复现所请求的 CID。缺少该字段的 peer 行失败关闭；内容不符过
 不了哈希检查，直接丢弃、永不下发——恶意 peer 无法污染网格。
+
+Worker 传输层在本家族前面加每 CID 边缘 Cache 条目（TTL = 信封的
+剩余新鲜度，§3.4 的纪律），并在任何存储读之前消耗每 IP 小时预算
+——`BLOCKS_RATE_PER_HOUR`，默认 480——落进共享的 `LookupRate`
+DO；边缘命中两者都不烧。429 带 `retry-after` 与 CORS 放行头。
+缺 DO 绑定时失败关闭（绑定是 §7 网格开启清单的一部分）。
 
 ### 4.3 淘汰
 

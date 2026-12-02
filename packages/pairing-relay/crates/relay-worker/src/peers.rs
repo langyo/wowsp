@@ -352,22 +352,31 @@ pub async fn handle_announce(mut req: Request, env: Env) -> Result<Response> {
     if len > peers::ANNOUNCE_BODY_MAX {
         return err(413, "payload_too_large");
     }
-    // §5.2.4 rate limit: 10 announces/hour/IP in KV (announce volume
-    // is tiny by construction; a KV counter is the right shape here,
-    // fail-closed like every other counter).
+    // §5.2.4 rate limit: 10 announces/hour/IP, now a LookupRate DO
+    // bucket (KV-to-DO counter migration: atomic, zero KV-write cost
+    // against the shared daily budget). A missing DO binding keeps
+    // announces serving (the old KV counter was also best-effort
+    // there); a failing or over-limit spend refuses fail-closed.
     let now_ms = Date::now().as_millis() as i64;
     let ip = client_ip(&req);
-    if let Ok(kv) = registry_kv(&env) {
-        let key = peers::announce_rate_key(&ip, now_ms);
-        if !crate::replay::spend(&kv, &key, peers::ANNOUNCE_RATE_PER_HOUR).await? {
-            let mut resp = crate::replay::err_retry(
-                429,
-                "rate_limited",
-                relay_core::lookup::hour_retry_after_secs(now_ms),
-            )?;
-            resp.headers_mut().set("Access-Control-Allow-Origin", "*")?;
-            return Ok(resp);
-        }
+    if crate::lookup_rate::spend_bucket(
+        &env,
+        crate::lookup_rate::RATE_DO,
+        "peers:announce",
+        &ip,
+        now_ms,
+        crate::lookup_rate::WINDOW_HOUR_MS,
+        peers::ANNOUNCE_RATE_PER_HOUR,
+        crate::lookup_rate::TTL_HOUR_SECS,
+    )
+    .await
+        == crate::lookup_rate::Spend::Refused
+    {
+        return crate::replay::err_retry(
+            429,
+            "rate_limited",
+            relay_core::lookup::hour_retry_after_secs(now_ms),
+        );
     }
     let body = req.bytes().await?;
     let text = String::from_utf8_lossy(&body);

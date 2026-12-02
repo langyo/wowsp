@@ -2,9 +2,10 @@
 //! Policy (wanted-ruleset parsing, facts plausibility, verdict
 //! precedence, manifest validation, quota/key layout, the ledger state
 //! machine) lives in [`relay_core::replay`]; this module owns the
-//! request plumbing: FEEDBACK_KV (wanted doc + rate-limit counters),
-//! the REPLAY_R2 bucket (per-contributor tar.zst shards, streamed both
-//! ways — the upload body is NEVER buffered), and the JSON exchange
+//! request plumbing: FEEDBACK_KV (the wanted doc), the REPLAY_R2
+//! bucket (per-contributor tar.zst shards, streamed both ways — the
+//! upload body is NEVER buffered), the shared LookupRate DO (the rate
+//! buckets — KV-to-DO counter migration), and the JSON exchange
 //! with the singleton `ReplayIndex` Durable Object
 //! (see src/replay_index.rs).
 //!
@@ -17,18 +18,22 @@
 //! feedback console (allowlist union incl. FEEDBACK_ADMIN_OPEN_ID).
 
 use relay_core::replay::{
-    self, ManifestError, WantedDoc, WantedRule, b64url_decode, day_bucket, day_retry_after_secs,
-    parse_manifest, parse_wanted_doc, rl_archive_key, rl_check_key, rl_upload_keys, shard_key,
-    token_hash, valid_anon_id, valid_hex64, valid_upload_token,
+    self, ManifestError, WantedDoc, WantedRule, QUOTA_ARCHIVE_FETCHES_DAY, QUOTA_CHECKS_PER_IP_DAY,
+    QUOTA_UPLOADS_PER_ANON_DAY, QUOTA_UPLOADS_PER_IP_DAY, b64url_decode, day_retry_after_secs,
+    parse_manifest, parse_wanted_doc, shard_key, token_hash, valid_anon_id, valid_hex64,
+    valid_upload_token,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use worker::{
-    Date, Env, FixedLengthStream, Headers, KvStore, Method, Request, RequestInit, Response, Result,
-    Stub, js_sys,
+    Date, Env, FixedLengthStream, Headers, Method, Request, RequestInit, Response, Result, Stub,
+    js_sys,
 };
 
 use crate::feedback::{client_ip, err, ok};
+use crate::lookup_rate::{
+    spend_bucket, Spend, RATE_DO, TTL_DAY_SECS, TTL_HOUR_SECS, WINDOW_DAY_MS, WINDOW_HOUR_MS,
+};
 
 /// KV binding (shared with the feedback pipeline).
 const KV: &str = "FEEDBACK_KV";
@@ -37,10 +42,6 @@ const R2: &str = "REPLAY_R2";
 /// DO binding + singleton name (wrangler.toml durable_objects).
 const DO: &str = "REPLAY_INDEX";
 const DO_NAME: &str = "index";
-
-/// KV TTL floor is 60s; day counters get window + slack (same as the
-/// feedback rate limits).
-const TTL_DAY: u64 = 86_460;
 /// Hard cap on a /check request body (400 facts × ~600 B + slack).
 const CHECK_BODY_MAX: usize = 4 * 1024 * 1024;
 /// Hard cap on a drain batch (one console selection).
@@ -131,60 +132,70 @@ async fn wanted_doc(env: &Env) -> Result<Option<WantedDoc>> {
     Ok(raw.as_deref().and_then(parse_wanted_doc))
 }
 
-/// Spend one KV rate-limit counter (same pattern as the feedback
-/// pipeline): read + 1, refuse past the limit, write with a day TTL
-/// otherwise. Shared with the other public GET routes (audit M-10).
+/// Spend one of the replay namespace's rate buckets in the shared
+/// LookupRate DO (KV-to-DO counter migration, 2026-12: the KV counter
+/// shape cost one WRITE per request against the shared 1000-writes/day
+/// free budget — the 2026-10-22 incident shape). Same thresholds, same
+/// refusal posture.
 ///
-/// The write is FAIL-CLOSED (audit M-10 revision, after the 2026-10-22
-/// quota incident): a flood that exhausts the daily KV write budget
-/// flips a fail-open limiter off at the exact moment it is under attack,
-/// and the then-unthrottled reads burn the read budget too (the
-/// incident's fleet-polling shape). A failing counter write now answers
-/// `false` — the route serves its 429 + Retry-After instead of flowing
-/// unthrottled. Public GETs do lose availability under a KV write
-/// outage; that is the cheaper failure, because edge-cached responses
-/// (digests) keep serving and the polite clients the Retry-After
-/// reaches are exactly the ones worth serving.
-pub(crate) async fn spend(kv: &KvStore, key: &str, limit: u64) -> Result<bool> {
-    let count: u64 = kv.get(key).json::<u64>().await.ok().flatten().unwrap_or(0) + 1;
-    if count > limit {
-        return Ok(false);
-    }
-    if kv
-        .put(key, count)?
-        .expiration_ttl(TTL_DAY)
-        .execute()
-        .await
-        .is_err()
-    {
-        return Ok(false);
-    }
-    Ok(true)
-}
-
-/// The shared public-read budget (audit M-10): one scope/IP/hour counter
-/// in FEEDBACK_KV. Best-effort — a missing KV binding answers allowed
-/// rather than breaking the route.
-pub(crate) async fn spend_public_read(env: &Env, scope: &str, ip: &str) -> Result<bool> {
-    let Ok(kv) = env.kv(KV) else {
-        return Ok(true);
-    };
-    spend(
-        &kv,
-        &replay::public_read_rate_key(scope, ip, now_ms()),
-        replay::RATE_PUBLIC_READ_PER_HOUR,
+/// FAIL-CLOSED on a DO error (`Refused`): a flood that exhausts a
+/// limiter must flip it OFF, not open the gates (audit M-10 revision).
+pub(crate) async fn spend_bucket_refused(
+    env: &Env,
+    bucket: &str,
+    key: &str,
+    now: i64,
+    limit: u64,
+) -> bool {
+    spend_bucket(
+        env,
+        RATE_DO,
+        bucket,
+        key,
+        now,
+        WINDOW_DAY_MS,
+        limit,
+        TTL_DAY_SECS,
     )
     .await
+        != Spend::Allowed
+}
+
+/// The shared public-read budget (audit M-10): one scope/IP/hour
+/// bucket in the LookupRate DO. BEST-EFFORT on a missing DO binding —
+/// a binding-less deploy keeps these routes serving rather than 429ing
+/// everything (exactly the posture the KV counter had); a failing or
+/// over-limit spend still refuses (fail-closed, audit M-10 revision:
+/// edge-cached responses like digests keep serving, and the polite
+/// clients the Retry-After reaches are the ones worth serving).
+pub(crate) async fn spend_public_read(env: &Env, scope: &str, ip: &str) -> Result<bool> {
+    let now = now_ms();
+    let outcome = spend_bucket(
+        env,
+        RATE_DO,
+        &format!("pub:{scope}"),
+        ip,
+        now,
+        WINDOW_HOUR_MS,
+        replay::RATE_PUBLIC_READ_PER_HOUR,
+        TTL_HOUR_SECS,
+    )
+    .await;
+    Ok(outcome != Spend::Refused)
 }
 
 /// 429/503 with a Retry-After header (the plain `err` helper has no
 /// header support). Shared with the other public GET routes (audit
-/// M-10) so every refusal carries the same JSON + Retry-After shape.
+/// M-10) so every refusal carries the same JSON + Retry-After shape —
+/// and the CORS-open door, because several of these routes (digests,
+/// sponsors, lookup) are read cross-origin by browsers that could not
+/// otherwise see the 429 at all.
 pub(crate) fn err_retry(status: u16, code: &str, retry_after: u64) -> Result<Response> {
     let mut resp = Response::from_json(&json!({ "ok": false, "error": code }))?;
     resp.headers_mut().set("Cache-Control", "no-store")?;
     resp.headers_mut()
         .set("Retry-After", &retry_after.to_string())?;
+    resp.headers_mut().set("Access-Control-Allow-Origin", "*")?;
     Ok(resp.with_status(status))
 }
 
@@ -230,8 +241,8 @@ pub async fn handle_wanted(req: Request, env: Env) -> Result<Response> {
     if req.method() != Method::Get {
         return err(405, "method_not_allowed");
     }
-    // Audit M-10: every hit costs a KV read + a DO round trip — a scripted
-    // flood with random query strings must not drain the quota.
+    // Audit M-10: every hit costs a DO round trip — a scripted flood
+    // with random query strings must not drain the quota.
     if !spend_public_read(&env, "wanted", &client_ip(&req)).await? {
         return err_retry(429, "rate_limited", 600);
     }
@@ -277,11 +288,9 @@ pub async fn handle_check(mut req: Request, env: Env) -> Result<Response> {
         return err(413, "payload_too_large");
     }
     let ip = client_ip(&req);
-    let day = day_bucket(now_ms());
-    let kv = env.kv(KV)?;
-    let (key, limit) = rl_check_key(&ip, day);
-    if !spend(&kv, &key, limit).await? {
-        return err_retry(429, "rate_limited", day_retry_after_secs(now_ms()));
+    let now = now_ms();
+    if spend_bucket_refused(&env, "replays:chk", &ip, now, QUOTA_CHECKS_PER_IP_DAY).await {
+        return err_retry(429, "rate_limited", day_retry_after_secs(now));
     }
 
     let body: Value = req.json().await.unwrap_or(Value::Null);
@@ -352,10 +361,10 @@ pub async fn handle_archive(req: Request, env: Env) -> Result<Response> {
     let Some(auth) = auth_headers(&req) else {
         return err(403, "token");
     };
-    let kv = env.kv(KV)?;
-    let (key, limit) = rl_archive_key(&auth.anon, day_bucket(now_ms()));
-    if !spend(&kv, &key, limit).await? {
-        return err_retry(429, "rate_limited", day_retry_after_secs(now_ms()));
+    let now = now_ms();
+    if spend_bucket_refused(&env, "replays:arch", &auth.anon, now, QUOTA_ARCHIVE_FETCHES_DAY).await
+    {
+        return err_retry(429, "rate_limited", day_retry_after_secs(now));
     }
     let mut resp = do_get(
         &env,
@@ -434,13 +443,6 @@ pub async fn handle_upload(mut req: Request, env: Env) -> Result<Response> {
     }
 
     let ip = client_ip(&req);
-    let day = day_bucket(now_ms());
-    let kv = env.kv(KV)?;
-    for (key, limit) in rl_upload_keys(&auth.anon, &ip, day) {
-        if !spend(&kv, &key, limit).await? {
-            return err_retry(429, "rate_limited", day_retry_after_secs(now_ms()));
-        }
-    }
 
     // Manifest shape.
     let Some(manifest_raw) = req.headers().get("x-manifest")?.filter(|m| !m.is_empty()) else {
@@ -482,6 +484,23 @@ pub async fn handle_upload(mut req: Request, env: Env) -> Result<Response> {
     let resp = do_post(&env, "/claim", &claim).await?;
     if resp.status_code() != 200 {
         return passthrough(resp, Some(WATERMARK_RETRY_AFTER)).await;
+    }
+
+    // Quotas (§7), spent AFTER the ledger prepare and BEFORE the R2
+    // stream (moved here from the pre-manifest spot in the KV-to-DO
+    // migration): an upload the ruleset floor or the watermark rejects
+    // (422/503) no longer burns the anon/IP day budget — the R2 write
+    // below is the first expensive effect. Same thresholds, same
+    // anon-then-IP order (a refused IP bucket leaves the anon spend
+    // behind, exactly as the sequential KV counters did).
+    let now = now_ms();
+    for (bucket, key, limit) in [
+        ("replays:up:a", auth.anon.as_str(), QUOTA_UPLOADS_PER_ANON_DAY),
+        ("replays:up:i", ip.as_str(), QUOTA_UPLOADS_PER_IP_DAY),
+    ] {
+        if spend_bucket_refused(&env, bucket, key, now, limit).await {
+            return err_retry(429, "rate_limited", day_retry_after_secs(now));
+        }
     }
 
     // Stream the body into R2 — never buffered. FixedLengthStream makes

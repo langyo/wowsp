@@ -6,14 +6,21 @@
 //! trip (via the feedback pipeline's helpers), and two Durable Objects:
 //!
 //! - `GatewayAuth` (singleton, "auth") — ticket mint/consume plus the
-//!   per-IP password failure counters (KV is not atomic enough; the
-//!   contract §3.2 puts them in a DO). Internal routes:
+//!   per-IP password failure counters and the per-IP hourly handshake
+//!   budget (KV is not atomic enough; the contract §3.2 puts them in a
+//!   DO). Internal routes:
 //!   GET /mint?route=<id>&kind=turnstile|password|both|none
-//!   → {"ticket":"<32hex>","ttl":120}
+//!                                 [&routeMax=<n>&acctMax=<n>]
+//!   → {"ticket":"<32hex>","ttl":120} | 429 {error,retryAfterMs}
+//!     (429 = an active-route cap is full; every live ticket expires
+//!     within the ticket TTL, so the refusal clears by itself)
 //!   GET /consume?ticket=<32hex>&route=<id>
 //!   → 200 | 404 | 409 (route mismatch)
 //!   GET /gate?ip=<ip>               → {"locked":bool,"retryAfterMs":n}
 //!   GET /pwfail?ip=<ip>             → records one failure, same shape
+//!   GET /handshake?ip=<ip>&limit=<n> → 200 | 429 {retryAfterMs}
+//!     (the per-IP hourly budget /gateway/session mints and the pub/sub
+//!     WS upgrades share — GATEWAY_MINTS_PER_HOUR, default 30)
 //! - `GatewayChannel` (one per route id) — host presence, subscriber
 //!   fan-out, last-battle snapshot retention + alarm, and the
 //!   fire-and-forget `battle:<route>` KV mirror. Sockets upgrade INSIDE
@@ -39,11 +46,12 @@ use std::rc::Rc;
 
 use futures_util::StreamExt;
 use relay_core::gateway::{
+    HANDSHAKES_PER_HOUR, MAX_ACTIVE_ROUTES, MAX_ACTIVE_ROUTES_PER_ACCOUNT, MintRate, MintRefusal,
     AuthState, ChannelState, ConsumeError, CredentialMissing, GatewayVars, KEEPALIVE_INTERVAL_MS,
     SNAPSHOT_KV_TTL_SECS, TICKET_TTL_MS, TicketEntry, TicketKind, TicketRng, battle_frame_verdict,
-    battle_route, check_credentials, frame_kind, health_doc, hello_frame, host_frame,
-    keepalive_frame, password_key, password_matches, subs_frame, ticket_key, valid_route_id,
-    valid_ticket,
+    battle_route, check_credentials, frame_kind, handshake_retry_after_ms, health_doc,
+    hello_frame, host_frame, keepalive_frame, mint_rate_key, password_key, password_matches,
+    route_cap_retry_after_ms, subs_frame, ticket_key, valid_route_id, valid_ticket,
 };
 use relay_core::gateway::FrameVerdict;
 use relay_core::route::{Route, classify, query_get};
@@ -64,6 +72,8 @@ const SESSION_BODY_MAX: usize = 8 * 1024;
 const CLOSE_MESSAGE_TOO_BIG: u16 = 1009;
 /// WS close code for a normal teardown (publisher replaced).
 const CLOSE_NORMAL: u16 = 1000;
+/// WS close code for a rate-limited publisher (1008 = policy violation).
+const CLOSE_RATE_LIMITED: u16 = 1008;
 
 // ── health ─────────────────────────────────────────────────────────────
 
@@ -116,9 +126,10 @@ fn turnstile_secret(env: &Env) -> Option<String> {
 
 /// POST /gateway/session — verify EXACTLY what the health document
 /// demands and mint a single-use ticket:
-/// route id → IP lock gate (429) → credential presence (400) →
-/// Turnstile siteverify (403) → password constant-time compare (403,
-/// failure counted) → ticket (200).
+/// route id → IP lock gate (429) → per-IP handshake budget (429) →
+/// credential presence (400) → Turnstile siteverify (403) → password
+/// constant-time compare (403, failure counted) → route caps + ticket
+/// (200 | 429 route_limited).
 pub async fn handle_session(mut req: Request, env: Env) -> Result<Response> {
     match req.method() {
         Method::Options => return cors_preflight(),
@@ -165,10 +176,38 @@ pub async fn handle_session(mut req: Request, env: Env) -> Result<Response> {
     let ip = crate::feedback::client_ip(&req);
 
     let vars = gateway_vars(&env);
+    // The throttle knobs (optional vars, code defaults): the per-IP
+    // hourly handshake budget and the active-route caps.
+    let mint_limit = env
+        .var("GATEWAY_MINTS_PER_HOUR")
+        .ok()
+        .and_then(|v| v.to_string().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(HANDSHAKES_PER_HOUR);
+    let route_max = env
+        .var("GATEWAY_MAX_ROUTES")
+        .ok()
+        .and_then(|v| v.to_string().parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(MAX_ACTIVE_ROUTES);
+    let acct_max = env
+        .var("GATEWAY_MAX_ROUTES_PER_ACCOUNT")
+        .ok()
+        .and_then(|v| v.to_string().parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(MAX_ACTIVE_ROUTES_PER_ACCOUNT);
 
     // 1. Password lockout gate — refuses before the siteverify call so
     //    a locked IP cannot burn third-party quota.
     if let Some(retry_secs) = auth_gate(&env, &ip).await? {
+        return rate_limited(retry_secs);
+    }
+
+    // 1b. Per-IP hourly handshake budget (mints + WS upgrades share the
+    //     bucket — every handshake path burns an auth-DO round trip).
+    //     Refused before the credential checks, so a flood cannot burn
+    //     siteverify quota either (GATEWAY_MINTS_PER_HOUR, default 30).
+    if let Some(retry_secs) = handshake_budget(&env, &ip, mint_limit).await? {
         return rate_limited(retry_secs);
     }
 
@@ -232,14 +271,32 @@ pub async fn handle_session(mut req: Request, env: Env) -> Result<Response> {
         password_ok = true;
     }
 
-    // 5. Mint the single-use ticket (route-bound, 120 s TTL).
+    // 5. Mint the single-use ticket (route-bound, 120 s TTL). The auth
+    //    DO also enforces the active-route caps here (GATEWAY_MAX_ROUTES
+    //    / GATEWAY_MAX_ROUTES_PER_ACCOUNT, defaults 512 / 4); every live
+    //    ticket expires within the TTL, so a cap refusal clears by
+    //    itself — that window is what its Retry-After reports.
     let kind = TicketKind::from_flags(turnstile_ok, password_ok);
-    let mut minted =
-        auth_fetch(&env, &format!("/mint?route={route}&kind={}", kind.as_str())).await?;
-    if minted.status_code() != 200 {
+    let mut minted = auth_fetch(
+        &env,
+        &format!(
+            "/mint?route={route}&kind={}&routeMax={route_max}&acctMax={acct_max}",
+            kind.as_str()
+        ),
+    )
+    .await?;
+    let mint_status = minted.status_code();
+    let v: Value = minted.json().await.unwrap_or(Value::Null);
+    if mint_status == 429 {
+        let code = v
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("rate_limited");
+        return rate_limited_code(code, retry_secs_of(&v));
+    }
+    if mint_status != 200 {
         return err(503, "ticket_unavailable");
     }
-    let v: Value = minted.json().await.unwrap_or(Value::Null);
     let ticket = v.get("ticket").and_then(Value::as_str).map(str::to_string);
     match ticket {
         Some(ticket) if valid_ticket(&ticket) => {
@@ -302,6 +359,20 @@ async fn upgrade(
             return Response::error("bad host id", 400);
         }
     }
+    // The per-IP hourly handshake budget covers upgrades too: an
+    // invalid-ticket flood costs one auth-DO round trip per request,
+    // and this spend is the brake in front of it (429 + Retry-After
+    // before the burn — the shared GATEWAY_MINTS_PER_HOUR bucket).
+    let ip = crate::feedback::client_ip(&req);
+    let mint_limit = env
+        .var("GATEWAY_MINTS_PER_HOUR")
+        .ok()
+        .and_then(|v| v.to_string().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(HANDSHAKES_PER_HOUR);
+    if let Some(retry_secs) = handshake_budget(&env, &ip, mint_limit).await? {
+        return rate_limited(retry_secs);
+    }
     let consumed = auth_fetch(&env, &format!("/consume?ticket={ticket}&route={route}")).await?;
     if consumed.status_code() != 200 {
         return Response::error("invalid ticket", 401);
@@ -328,6 +399,27 @@ async fn auth_fetch(env: &Env, path_query: &str) -> Result<Response> {
 /// Remaining lock (SECONDS, rounded up) for `ip`, `None` when open.
 async fn auth_gate(env: &Env, ip: &str) -> Result<Option<u64>> {
     auth_retry_after(env, "/gate", ip).await
+}
+
+/// Spend the per-IP hourly handshake budget in the auth DO. `Some(secs)`
+/// when the IP is over budget (the request is refused); the budget
+/// bucket is shared by /gateway/session mints and the pub/sub WS
+/// upgrades.
+async fn handshake_budget(env: &Env, ip: &str, limit: u64) -> Result<Option<u64>> {
+    let mut resp = auth_fetch(env, &format!("/handshake?ip={ip}&limit={limit}")).await?;
+    if resp.status_code() != 429 {
+        return Ok(None);
+    }
+    let v: Value = resp.json().await.unwrap_or(Value::Null);
+    Ok(Some(retry_secs_of(&v)))
+}
+
+/// The Retry-After (SECONDS, rounded up) an auth-DO 429 body carries.
+fn retry_secs_of(v: &Value) -> u64 {
+    v.get("retryAfterMs")
+        .and_then(Value::as_u64)
+        .map(|ms| ms.div_ceil(1000).max(1))
+        .unwrap_or(3_600)
 }
 
 /// Record one password failure; `Some(seconds)` when this call leaves
@@ -357,11 +449,12 @@ fn err(status: u16, code: &str) -> Result<Response> {
 }
 
 /// 429 with the contract's retryAfter — in the body AND the standard
-/// Retry-After header.
-fn rate_limited(retry_after_secs: u64) -> Result<Response> {
+/// Retry-After header. `code` names which gate refused (the handshake
+/// budget and the route caps share the error-document shape).
+fn rate_limited_code(code: &str, retry_after_secs: u64) -> Result<Response> {
     let mut resp = Response::from_json(&json!({
         "ok": false,
-        "error": "rate_limited",
+        "error": code,
         "retryAfter": retry_after_secs,
     }))?
     .with_status(429);
@@ -370,6 +463,12 @@ fn rate_limited(retry_after_secs: u64) -> Result<Response> {
     resp.headers_mut()
         .set("Retry-After", &retry_after_secs.to_string())?;
     Ok(resp)
+}
+
+/// 429 with the contract's retryAfter — in the body AND the standard
+/// Retry-After header.
+fn rate_limited(retry_after_secs: u64) -> Result<Response> {
+    rate_limited_code("rate_limited", retry_after_secs)
 }
 
 /// CORS preflight (OPTIONS on /gateway/health and /gateway/session).
@@ -424,6 +523,7 @@ impl DurableObject for GatewayAuth {
             "/consume" => self.consume(&query).await,
             "/gate" => self.gate(&query).await,
             "/pwfail" => self.pwfail(&query).await,
+            "/handshake" => self.handshake(&query).await,
             _ => Response::error("not found", 404),
         }
     }
@@ -463,6 +563,7 @@ impl GatewayAuth {
         let map = self.state.storage().list().await?;
         let mut tickets: Vec<(String, TicketEntry)> = Vec::new();
         let mut passwords: Vec<(String, relay_core::gateway::PasswordRate)> = Vec::new();
+        let mut mints: Vec<(String, MintRate)> = Vec::new();
         for pair in map.entries() {
             let Ok(pair) = pair else { continue };
             let pair = js_sys::Array::from(&pair);
@@ -480,6 +581,10 @@ impl GatewayAuth {
                 {
                     passwords.push((ip.to_string(), row));
                 }
+            } else if let Some(ip) = key.strip_prefix("m:") {
+                if let Ok(row) = serde_wasm_bindgen::from_value::<MintRate>(value) {
+                    mints.push((ip.to_string(), row));
+                }
             }
         }
         // Double-check after the await (the twin GatewayChannel loader's
@@ -491,7 +596,7 @@ impl GatewayAuth {
         if slot.is_some() {
             return Ok(());
         }
-        *slot = Some(AuthState::restore(tickets, passwords));
+        *slot = Some(AuthState::restore(tickets, passwords, mints));
         Ok(())
     }
 
@@ -502,7 +607,38 @@ impl GatewayAuth {
         let kind = query_get(query, "kind")
             .and_then(|k| k.parse().ok())
             .unwrap_or(TicketKind::None);
+        let route_max = query_get(query, "routeMax")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(MAX_ACTIVE_ROUTES);
+        let acct_max = query_get(query, "acctMax")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(MAX_ACTIVE_ROUTES_PER_ACCOUNT);
         let now = Date::now().as_millis();
+        // Route caps gate the mint (a refusal mints nothing and burns
+        // nothing): an already-active route always passes, otherwise
+        // the deployment-wide and per-account distinct-route caps apply
+        // over the live tickets (the sweep keeps the derived set
+        // expired along with the tickets themselves).
+        let caps = {
+            let slot = self.auth.borrow();
+            let Some(auth) = slot.as_ref() else {
+                return not_hydrated();
+            };
+            auth.mint_allowed(now, route, route_max, acct_max)
+        };
+        if let Err(refusal) = caps {
+            let (code, retry_ms) = match refusal {
+                MintRefusal::RouteCap => ("route_limited", route_cap_retry_after_ms()),
+                MintRefusal::AccountCap => ("account_route_limited", route_cap_retry_after_ms()),
+            };
+            return Ok(Response::from_json(&json!({
+                "error": code,
+                "retryAfterMs": retry_ms,
+            }))?
+            .with_status(429));
+        }
         let mut rng = SystemTicketRng;
         let (ticket, entry) = {
             let mut slot = self.auth.borrow_mut();
@@ -563,6 +699,47 @@ impl GatewayAuth {
             "locked": retry.is_some(),
             "retryAfterMs": retry.unwrap_or(0),
         }))
+    }
+
+    /// The per-IP hourly handshake budget (mints + pub/sub upgrades;
+    /// both spend this one bucket). 200 allowed | 429 {retryAfterMs}.
+    async fn handshake(&self, query: &str) -> Result<Response> {
+        let ip = query_get(query, "ip").unwrap_or("unknown");
+        let limit = query_get(query, "limit")
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(HANDSHAKES_PER_HOUR);
+        let now = Date::now().as_millis();
+        let allowed = {
+            let mut slot = self.auth.borrow_mut();
+            let Some(auth) = slot.as_mut() else {
+                return not_hydrated();
+            };
+            auth.handshake_spend(now, ip, limit)
+        };
+        if !allowed {
+            return Ok(Response::from_json(&json!({
+                "error": "rate_limited",
+                "retryAfterMs": handshake_retry_after_ms(now),
+            }))?
+            .with_status(429));
+        }
+        // Write the row through and keep the sweep alarm aware of the
+        // bucket's rollover.
+        let row = {
+            let slot = self.auth.borrow();
+            let Some(auth) = slot.as_ref() else {
+                return not_hydrated();
+            };
+            auth.mint_row(ip).cloned()
+        };
+        if let Some(row) = &row {
+            let _ = self.state.storage().put(&mint_rate_key(ip), row).await;
+            if let Some(deadline) = row.dead_at() {
+                self.arm_if_idle(deadline).await;
+            }
+        }
+        Response::ok("allowed")
     }
 
     async fn pwfail(&self, query: &str) -> Result<Response> {
@@ -741,8 +918,10 @@ impl GatewayChannel {
         {
             // Decide the host slot under the same borrow that registers
             // it (check-then-act atomic on the single-threaded runtime).
+            // The newcomer's publisher frame bucket starts full.
+            let now = Date::now().as_millis();
             let mut inner = self.inner.borrow_mut();
-            inner.chan.host_connect(host_id);
+            inner.chan.host_connect(now, host_id);
         }
         // One publisher per channel: the newcomer replaces whoever held
         // the slot (a different persistent hostId wins, mirroring the
@@ -785,6 +964,21 @@ impl GatewayChannel {
                 };
                 let Some(text) = msg.text() else { continue };
                 let now = Date::now().as_millis();
+                // Publisher frame budget (token bucket, relay-core:
+                // PUB_FRAMES_PER_MINUTE refill, PUB_FRAME_BURST burst).
+                // A dry bucket closes the socket (1008) — a runaway
+                // publisher must not flood every subscriber.
+                let admitted = {
+                    let mut inner = inner.borrow_mut();
+                    inner.chan.host_frame_admit(now)
+                };
+                if !admitted {
+                    let _ = server.close(
+                        Some(CLOSE_RATE_LIMITED),
+                        Some("publisher frame rate exceeded"),
+                    );
+                    break;
+                }
                 match frame_kind(&text) {
                     Some("battle") => {
                         if matches!(

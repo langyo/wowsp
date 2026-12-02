@@ -297,7 +297,7 @@ async fn pub_socket(
     // first (relay-core's ChannelState owns both decisions).
     let snapshot = {
         let mut chan = hub.chan.lock().unwrap();
-        let _replaced = chan.host_connect(host_id.as_deref());
+        let _replaced = chan.host_connect(now, host_id.as_deref());
         chan.sweep(now);
         chan.snapshot().cloned()
     };

@@ -52,6 +52,18 @@ id = "GATEWAY_KV_ID_EXAMPLE_INVALID"
 # from the OLD template carries the retired classes in its applied
 # history — delete that worker once and re-run the wizard to move onto
 # this chain.
+# The GatewayAuth DO also carries the per-IP hourly handshake budget
+# and the active-route caps (KV-to-DO throttle migration, 2026-12).
+# Optional vars below in [vars]; absent = the code defaults:
+#   GATEWAY_MINTS_PER_HOUR = "30"        — per-IP hourly handshake
+#                 budget (ticket mints + WS pub/sub upgrades share the
+#                 bucket; refusals answer 429 + Retry-After). The one
+#                 throttle an OPEN self-host (Turnstile off) should
+#                 actually think about — set it lower if you like.
+#   GATEWAY_MAX_ROUTES = "512"           — deployment-wide cap on
+#                 distinct routes holding a live ticket.
+#   GATEWAY_MAX_ROUTES_PER_ACCOUNT = "4" — per-account cap on the
+#                 same set (accountId across realms).
 [[durable_objects.bindings]]
 name = "GATEWAY_AUTH"
 class_name = "GatewayAuth"
@@ -121,5 +133,10 @@ LOOKUP_ENABLED = "0"
 #        [[migrations]]
 #        tag = "v2"
 #        new_sqlite_classes = ["LookupRate"]
+#      The DO binding is REQUIRED for the mesh: since the KV-to-DO
+#      counter migration (2026-12) every mesh-side throttle (lookup,
+#      blocks, announce) spends it FAIL-CLOSED — without the binding
+#      those routes answer 429, and the best-effort public reads
+#      (digests/sponsors/wanted) degrade to unthrottled.
 #   4. optionally PEERS_UPSTREAM = "https://wowsp.langyo.xyz" (subscribe
 #      the broadcast list) and NODE_ROLE = "community".
