@@ -149,7 +149,12 @@ impl DurableObject for LookupRate {
         // counted again once the window rolls — the alarm only
         // cleans up.
         let now = Date::now().as_millis() as i64;
-        let deadline = now + (ttl.min(86_400) as i64) * 1_000;
+        // The safety cap only guards against a nonsensical caller value
+        // overflowing i64 millis (u64::MAX as i64 is negative, which would
+        // arm an alarm in the past); day buckets (TTL_DAY_SECS = 90_000)
+        // must keep their promised 1 h of cleanup slack past the 24 h
+        // window, so the cap sits far above every real caller.
+        let deadline = now + ttl.min(604_800) as i64 * 1_000;
         if self
             .state
             .storage()
