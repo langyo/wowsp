@@ -124,6 +124,15 @@ jobs:
           set -euo pipefail
           changed="$(python3 -c 'import json; print("yes" if json.load(open("sync-report.json"))["actions"]["index_changed"] else "no")')"
           sha="$(python3 -c 'import json; print(json.load(open("sync-report.json"))["actions"]["index_sha256"])')"
+          # A read-only sync (detect -- the workflow_dispatch default) never
+          # runs the index stage and reports an EMPTY index sha. It must not
+          # reach the re-point path: publish_digests would refuse the empty
+          # "--assets mod-index.json=" pair (2026-12-02: two manual dispatches
+          # died exactly there). Only apply / index-only carry a sha.
+          if [ -z "$sha" ]; then
+            echo "index sha unknown (read-only sync mode) -- digest re-point skipped"
+            exit 0
+          fi
           # Re-point not only when THIS run changed the index: a run that died
           # between the index upload and this step (2026-11-06: a quoting bug
           # below) would otherwise leave the relay's cross-check pinning stale
