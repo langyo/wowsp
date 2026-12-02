@@ -73,6 +73,29 @@ pub const MAX_SUBSCRIBERS: usize = 32;
 /// sockets at ~100 s, same math as the code-relay sockets).
 pub const KEEPALIVE_INTERVAL_MS: u64 = 30_000;
 
+/// Per-IP hourly HANDSHAKE budget: ticket mints AND WS pub/sub
+/// upgrades together — every path that burns an auth-DO round trip.
+/// The `GATEWAY_MINTS_PER_HOUR` var overrides. Refusals carry 429 +
+/// Retry-After (contract §3.2's lockout shape).
+pub const HANDSHAKES_PER_HOUR: u64 = 30;
+/// Deployment-wide cap on DISTINCT routes holding at least one live
+/// ticket (the `GATEWAY_MAX_ROUTES` var overrides). Live tickets
+/// expire within TICKET_TTL_MS, so the set — and therefore any
+/// refusal — always clears within that window.
+pub const MAX_ACTIVE_ROUTES: usize = 512;
+/// Per-account cap on distinct active routes: routes
+/// `r:<realm>:<accountId>` sharing an account id count together
+/// across realms (the `GATEWAY_MAX_ROUTES_PER_ACCOUNT` var
+/// overrides).
+pub const MAX_ACTIVE_ROUTES_PER_ACCOUNT: usize = 4;
+/// Publisher frame budget, token bucket per pub connection: the
+/// sustained refill rate in frames/minute.
+pub const PUB_FRAMES_PER_MINUTE: u32 = 120;
+/// Publisher token-bucket capacity — the burst a publisher may spend
+/// at once (absorbs battle-start batches without letting a runaway
+/// client flood every subscriber).
+pub const PUB_FRAME_BURST: u32 = 30;
+
 // ── channel ids ────────────────────────────────────────────────────────
 
 /// A channel id: `r:<realm>:<accountId>` with a 2–5 lowercase-ASCII
@@ -381,6 +404,53 @@ pub fn password_key(ip: &str) -> String {
     format!("p:{ip}")
 }
 
+/// Per-IP hourly handshake budget row (persisted as `m:<ip>`): how
+/// many mints + upgrades `ip` spent in hour bucket `hour`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MintRate {
+    /// The hour bucket this row counts (`now_ms / 3_600_000`).
+    pub hour: i64,
+    /// Handshakes spent in the bucket. Refused attempts count too —
+    /// a flood must not reset its own Retry-After.
+    pub count: u64,
+}
+
+impl MintRate {
+    /// When the row stops mattering: its hour bucket rolled.
+    pub fn dead_at(&self) -> Option<u64> {
+        Some(((self.hour + 1) * 3_600_000) as u64)
+    }
+}
+
+/// Storage key for an IP's handshake-budget row.
+pub fn mint_rate_key(ip: &str) -> String {
+    format!("m:{ip}")
+}
+
+/// Milliseconds to the next hour bucket (the handshake budget's
+/// Retry-After; at least 1).
+pub fn handshake_retry_after_ms(now_ms: u64) -> u64 {
+    let ms_left = 3_600_000_u64 - now_ms % 3_600_000;
+    ms_left.max(1)
+}
+
+/// Why a ticket mint was refused by the route caps (the per-IP
+/// handshake budget is checked separately and reports its own retry).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MintRefusal {
+    /// The deployment-wide distinct-route cap is full.
+    RouteCap,
+    /// This account id's distinct-route cap is full.
+    AccountCap,
+}
+
+/// Retry hint for a cap refusal: every live ticket dies within
+/// TICKET_TTL_MS (plus sweep slack), and the caps derive from live
+/// tickets only — so a full cap always clears within that window.
+pub fn route_cap_retry_after_ms() -> u64 {
+    TICKET_TTL_MS + 1_000
+}
+
 /// The auth DO's whole state: live tickets + per-IP password rates.
 /// Hydrated from storage on first use, write-through on every mutation
 /// (the worker module), exactly like the code directory.
@@ -388,6 +458,7 @@ pub fn password_key(ip: &str) -> String {
 pub struct AuthState {
     tickets: HashMap<String, TicketEntry>,
     passwords: HashMap<String, PasswordRate>,
+    mints: HashMap<String, MintRate>,
 }
 
 impl AuthState {
@@ -399,10 +470,12 @@ impl AuthState {
     pub fn restore(
         tickets: impl IntoIterator<Item = (String, TicketEntry)>,
         passwords: impl IntoIterator<Item = (String, PasswordRate)>,
+        mints: impl IntoIterator<Item = (String, MintRate)>,
     ) -> Self {
         Self {
             tickets: tickets.into_iter().collect(),
             passwords: passwords.into_iter().collect(),
+            mints: mints.into_iter().collect(),
         }
     }
 
@@ -486,6 +559,84 @@ impl AuthState {
         self.passwords.get(ip)
     }
 
+    /// Spend one slot of `ip`'s hourly handshake budget (ticket mints
+    /// and WS pub/sub upgrades together). `true` = allowed. Refused
+    /// attempts count too, so a flood cannot push its own Retry-After
+    /// out — the window stays anchored at the hour bucket.
+    pub fn handshake_spend(&mut self, now_ms: u64, ip: &str, limit: u64) -> bool {
+        let hour = (now_ms as i64).div_euclid(3_600_000);
+        let row = self.mints.entry(ip.to_string()).or_default();
+        if row.hour != hour {
+            row.hour = hour;
+            row.count = 0;
+        }
+        row.count += 1;
+        row.count <= limit
+    }
+
+    /// Persisted view of an IP's handshake row (worker write-through).
+    pub fn mint_row(&self, ip: &str) -> Option<&MintRate> {
+        self.mints.get(ip)
+    }
+
+    /// Gate a ticket mint against the route caps. A route already
+    /// holding a live ticket always passes (re-minting for an existing
+    /// channel is the normal reconnect flow); otherwise the
+    /// deployment-wide and per-account DISTINCT-route caps apply over
+    /// the live (unexpired) tickets.
+    pub fn mint_allowed(
+        &self,
+        now_ms: u64,
+        route: &str,
+        route_max: usize,
+        account_max: usize,
+    ) -> Result<(), MintRefusal> {
+        if self.route_is_active(now_ms, route) {
+            return Ok(());
+        }
+        if self.active_route_count(now_ms) >= route_max {
+            return Err(MintRefusal::RouteCap);
+        }
+        let account = route_account(route).unwrap_or(route);
+        if self.active_route_count_for_account(now_ms, account) >= account_max {
+            return Err(MintRefusal::AccountCap);
+        }
+        Ok(())
+    }
+
+    /// Whether `route` holds at least one live ticket.
+    fn route_is_active(&self, now_ms: u64, route: &str) -> bool {
+        self.tickets
+            .values()
+            .any(|e| e.route == route && e.expires_at > now_ms)
+    }
+
+    /// Distinct routes holding at least one live ticket.
+    fn active_route_count(&self, now_ms: u64) -> usize {
+        let mut routes: Vec<&str> = self
+            .tickets
+            .values()
+            .filter(|e| e.expires_at > now_ms)
+            .map(|e| e.route.as_str())
+            .collect();
+        routes.sort_unstable();
+        routes.dedup();
+        routes.len()
+    }
+
+    /// Distinct live routes sharing one account id (across realms).
+    fn active_route_count_for_account(&self, now_ms: u64, account: &str) -> usize {
+        let mut routes: Vec<&str> = self
+            .tickets
+            .values()
+            .filter(|e| e.expires_at > now_ms && route_account(&e.route) == Some(account))
+            .map(|e| e.route.as_str())
+            .collect();
+        routes.sort_unstable();
+        routes.dedup();
+        routes.len()
+    }
+
     /// Drop dead rows (expired tickets, stale password rates). Returns
     /// the storage keys removed plus the next sweep deadline.
     pub fn sweep(&mut self, now_ms: u64) -> (Vec<String>, Option<u64>) {
@@ -510,6 +661,17 @@ impl AuthState {
             self.passwords.remove(ip);
             removed.push(password_key(ip));
         }
+        let current_hour = (now_ms as i64).div_euclid(3_600_000);
+        let dead_mints: Vec<String> = self
+            .mints
+            .iter()
+            .filter(|(_, row)| row.hour < current_hour)
+            .map(|(ip, _)| ip.clone())
+            .collect();
+        for ip in &dead_mints {
+            self.mints.remove(ip);
+            removed.push(mint_rate_key(ip));
+        }
         (removed, self.next_deadline())
     }
 
@@ -519,6 +681,7 @@ impl AuthState {
             .values()
             .map(|e| e.expires_at)
             .chain(self.passwords.values().filter_map(PasswordRate::dead_at))
+            .chain(self.mints.values().filter_map(MintRate::dead_at))
             .min()
     }
 
@@ -576,6 +739,13 @@ pub struct ChannelState {
     host_id: Option<String>,
     snapshot: Option<SnapshotRow>,
     subs: usize,
+    /// Publisher token bucket: frames still admitted before a refill
+    /// is due (rate PUB_FRAMES_PER_MINUTE, capacity PUB_FRAME_BURST).
+    /// Per-connection state — reset on every host connect, never
+    /// persisted.
+    pub_tokens: u32,
+    /// The token bucket's last refill anchor.
+    pub_last_ms: u64,
 }
 
 impl ChannelState {
@@ -583,6 +753,10 @@ impl ChannelState {
     pub fn restore(snapshot: Option<SnapshotRow>, now_ms: u64) -> Self {
         Self {
             snapshot: snapshot.filter(|s| s.expires_at > now_ms),
+            // A fresh (or restarted) channel hands the next publisher a
+            // full burst.
+            pub_tokens: PUB_FRAME_BURST,
+            pub_last_ms: now_ms,
             ..Self::default()
         }
     }
@@ -591,10 +765,35 @@ impl ChannelState {
     /// was replaced — the one-publisher-per-channel rule mirrors the
     /// directory's one-code rule: the newcomer always wins, and an id
     /// change is what makes it a replacement rather than a reconnect.
-    pub fn host_connect(&mut self, host_id: Option<&str>) -> bool {
+    /// The newcomer's frame bucket starts full either way.
+    pub fn host_connect(&mut self, now_ms: u64, host_id: Option<&str>) -> bool {
         let replaced = self.host_id.is_some() && self.host_id.as_deref() != host_id;
         self.host_id = host_id.map(str::to_string);
+        self.pub_tokens = PUB_FRAME_BURST;
+        self.pub_last_ms = now_ms;
         replaced
+    }
+
+    /// Admit one inbound publisher frame through the token bucket
+    /// (refills at PUB_FRAMES_PER_MINUTE, capacity PUB_FRAME_BURST).
+    /// `false` = bucket dry — the connection is closed (1008). A
+    /// never-connected channel self-heals to a full burst on the first
+    /// call (the elapsed-since-epoch refill saturates the bucket).
+    pub fn host_frame_admit(&mut self, now_ms: u64) -> bool {
+        let elapsed = now_ms.saturating_sub(self.pub_last_ms);
+        let refill = (elapsed * PUB_FRAMES_PER_MINUTE as u64 / 60_000) as u32;
+        if refill > 0 {
+            self.pub_tokens = self
+                .pub_tokens
+                .saturating_add(refill)
+                .min(PUB_FRAME_BURST);
+            self.pub_last_ms = now_ms;
+        }
+        if self.pub_tokens == 0 {
+            return false;
+        }
+        self.pub_tokens -= 1;
+        true
     }
 
     /// The current publisher's persistent id, if any.
@@ -711,6 +910,13 @@ pub fn frame_kind(text: &str) -> Option<&str> {
     serde_json::from_str::<FrameTag<'_>>(text)
         .ok()
         .map(|tag| tag.kind)
+}
+
+/// The account id part of a route id (`r:<realm>:<accountId>`). The
+/// per-account route cap keys on it — one account playing on two
+/// realms holds two distinct routes.
+pub fn route_account(route: &str) -> Option<&str> {
+    route.split(':').nth(2).filter(|a| !a.is_empty())
 }
 
 /// The `route` field of a `battle` frame (`None` when absent, when
@@ -1096,30 +1302,166 @@ mod tests {
         );
     }
 
+    // ── handshake budget (mints + upgrades, per IP per hour) ──────────
+
+    #[test]
+    fn handshake_budget_allows_the_limit_then_blocks_until_the_hour() {
+        let mut auth = AuthState::new();
+        assert_eq!(HANDSHAKES_PER_HOUR, 30, "the documented default");
+        for _ in 0..HANDSHAKES_PER_HOUR {
+            assert!(auth.handshake_spend(T0, IP, HANDSHAKES_PER_HOUR));
+        }
+        assert!(
+            !auth.handshake_spend(T0, IP, HANDSHAKES_PER_HOUR),
+            "the 31st handshake in the hour is refused"
+        );
+        // Refused attempts count too — the Retry-After stays honest.
+        assert!(!auth.handshake_spend(T0 + 1_000, IP, HANDSHAKES_PER_HOUR));
+        // The refusal clears exactly at the hour rollover.
+        let next_hour = T0 + handshake_retry_after_ms(T0);
+        assert!(auth.handshake_spend(next_hour, IP, HANDSHAKES_PER_HOUR));
+        // Budgets are per IP.
+        assert!(auth.handshake_spend(T0, "198.51.100.7", HANDSHAKES_PER_HOUR));
+        // Retry-after math: measured from the bucket edge, not T0.
+        let hour_edge = T0 - (T0 % 3_600_000);
+        assert_eq!(handshake_retry_after_ms(hour_edge), 3_600_000);
+        assert_eq!(handshake_retry_after_ms(hour_edge + 1), 3_600_000 - 1);
+        assert_eq!(handshake_retry_after_ms(hour_edge + 3_599_999), 1);
+        assert_eq!(
+            handshake_retry_after_ms(T0),
+            3_600_000 - (T0 % 3_600_000)
+        );
+    }
+
+    #[test]
+    fn route_caps_gate_new_routes_only() {
+        let mut auth = AuthState::new();
+        let mut rng = ScriptedTicketRng::new(vec![bytes(1), bytes(2), bytes(3)]);
+        auth.mint(T0, &mut rng, "r:asia:11", TicketKind::None);
+        assert_eq!(
+            auth.mint_allowed(T0, "r:asia:11", 2, 1),
+            Ok(()),
+            "an already-active route re-mints freely"
+        );
+        assert_eq!(
+            auth.mint_allowed(T0, "r:eu:11", 2, 1),
+            Err(MintRefusal::AccountCap),
+            "same account id on another realm counts toward the account cap"
+        );
+        auth.mint(T0, &mut rng, "r:eu:22", TicketKind::None);
+        assert_eq!(
+            auth.mint_allowed(T0, "r:na:33", 2, 1),
+            Err(MintRefusal::RouteCap),
+            "the deployment-wide cap counts distinct live routes"
+        );
+        // Expired tickets stop counting — caps clear within the TTL.
+        assert_eq!(
+            auth.mint_allowed(T0 + TICKET_TTL_MS, "r:na:33", 2, 1),
+            Ok(())
+        );
+        assert_eq!(
+            route_cap_retry_after_ms(),
+            TICKET_TTL_MS + 1_000,
+            "the cap refusal's retry hint covers the worst live ticket"
+        );
+        // Account extraction across the route-id shape.
+        assert_eq!(route_account("r:asia:123"), Some("123"));
+        assert_eq!(route_account("r:eu:1"), Some("1"));
+        assert_eq!(route_account("r:asia:"), None);
+    }
+
+    #[test]
+    fn mint_sweep_drops_spent_handshake_rows() {
+        let mut auth = AuthState::new();
+        auth.handshake_spend(T0, IP, HANDSHAKES_PER_HOUR);
+        assert_eq!(
+            auth.mint_row(IP).unwrap(),
+            &MintRate {
+                hour: (T0 as i64).div_euclid(3_600_000),
+                count: 1,
+            }
+        );
+        // Not dead inside its bucket.
+        assert_eq!(auth.sweep(T0 + 1_000).0, Vec::<String>::new());
+        // Dead once the bucket rolls.
+        let (removed, _) = auth.sweep(T0 + 3_600_000);
+        assert_eq!(removed, vec![mint_rate_key(IP)]);
+        assert!(auth.mint_row(IP).is_none());
+    }
+
+    // ── publisher frame budget (token bucket) ─────────────────────────
+
+    #[test]
+    fn publisher_frame_bucket_bursts_then_refills() {
+        let mut chan = ChannelState::default();
+        chan.host_connect(T0, Some("deadbeef00112233"));
+        assert_eq!(PUB_FRAMES_PER_MINUTE, 120);
+        assert_eq!(PUB_FRAME_BURST, 30);
+        // The burst admits 30 frames; the 31st is refused.
+        for _ in 0..PUB_FRAME_BURST {
+            assert!(chan.host_frame_admit(T0));
+        }
+        assert!(!chan.host_frame_admit(T0 + 1), "a dry bucket refuses");
+        // Refill runs at 120/min = one frame per 500 ms.
+        assert!(chan.host_frame_admit(T0 + 500));
+        assert!(!chan.host_frame_admit(T0 + 999), "still dry 499 ms later");
+        assert!(chan.host_frame_admit(T0 + 1000));
+    }
+
+    #[test]
+    fn publisher_frame_bucket_sustains_120_per_minute() {
+        let mut chan = ChannelState::default();
+        chan.host_connect(T0, None);
+        // One frame every 500 ms is exactly the refill rate: the bucket
+        // never drops below its floor, so nothing is ever refused.
+        for n in 0..600 {
+            assert!(
+                chan.host_frame_admit(T0 + n * 500),
+                "frame {n} of the sustained cadence must pass"
+            );
+        }
+    }
+
+    #[test]
+    fn host_connect_hands_a_fresh_burst() {
+        let mut chan = ChannelState::default();
+        chan.host_connect(T0, Some("deadbeef00112233"));
+        for _ in 0..PUB_FRAME_BURST {
+            assert!(chan.host_frame_admit(T0));
+        }
+        // A newcomer (replacing or not) starts from a full bucket — a
+        // stale publisher's burn must not throttle its successor.
+        chan.host_connect(T0 + 1, Some("deadbeef00112244"));
+        assert!(chan.host_frame_admit(T0 + 1));
+        // A never-connected channel self-heals to a full burst.
+        let mut fresh = ChannelState::default();
+        assert!(fresh.host_frame_admit(T0));
+    }
+
     // ── channel policy ─────────────────────────────────────────────────
 
     #[test]
     fn channel_host_replacement_follows_the_one_code_rule() {
         let mut chan = ChannelState::default();
-        assert!(!chan.host_connect(Some("deadbeef00112233")));
+        assert!(!chan.host_connect(T0, Some("deadbeef00112233")));
         assert_eq!(chan.host_id(), Some("deadbeef00112233"));
         // Same id reconnecting (socket restart) is not a replacement.
-        assert!(!chan.host_connect(Some("deadbeef00112233")));
+        assert!(!chan.host_connect(T0, Some("deadbeef00112233")));
         // A DIFFERENT persistent id replaces the first.
-        assert!(chan.host_connect(Some("deadbeef00112244")));
+        assert!(chan.host_connect(T0, Some("deadbeef00112244")));
         assert_eq!(chan.host_id(), Some("deadbeef00112244"));
         // An anonymous host replaces anyone holding an id.
-        assert!(chan.host_connect(None));
+        assert!(chan.host_connect(T0, None));
         assert_eq!(chan.host_id(), None);
         // A second anonymous host is indistinguishable from the first
         // (no id to differ from), so the flag stays quiet — the socket
         // layer still supersedes the previous connection regardless.
-        assert!(!chan.host_connect(None));
+        assert!(!chan.host_connect(T0, None));
 
         chan.host_gone();
         assert_eq!(chan.host_id(), None);
         // Gone → the next host is a fresh start, not a replacement.
-        assert!(!chan.host_connect(Some("deadbeef00112233")));
+        assert!(!chan.host_connect(T0, Some("deadbeef00112233")));
     }
 
     #[test]

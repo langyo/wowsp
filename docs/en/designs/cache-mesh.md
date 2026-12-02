@@ -199,6 +199,12 @@ Per-IP rate limit on `/api/lookup/*`: 240 requests/hour (a
 counter, which would cost one PUT per request against the free KV
 write budget — in-memory+SQLite natively, Upstash on Vercel). 429
 carries `retry-after`. Operator override: `LOOKUP_RATE_PER_HOUR`.
+Since the KV-to-DO counter migration the same DO fronts every
+Worker-side throttle as a separate bucket: the blocks family below
+(§4.2, `BLOCKS_RATE_PER_HOUR`, default 480/h/IP), peer announces
+(§5.2, unchanged 10/h/IP), and the public-read speed bumps
+(digests/sponsors/wanted, 120/h/IP, best-effort on a missing DO
+binding) — every KV counter is gone from the write budget.
 
 ## 4. Content-addressed blocks — `/api/blocks/*`
 
@@ -232,6 +238,14 @@ exact line the requester computed, and recomputing the CID over that
 line must reproduce the CID asked for. A peer row without the field
 fails closed; wrong content fails the hash check and is dropped,
 never served — a malicious peer cannot poison the mesh.
+
+The Worker transport fronts the family with an edge-Cache entry per
+CID (TTL = the envelope's remaining freshness, the §3.4 discipline)
+and spends a per-IP hourly budget — `BLOCKS_RATE_PER_HOUR`, default
+480 — in the shared `LookupRate` DO before any storage read; an
+edge hit burns neither. 429 carries `retry-after` and the
+CORS-open door. A missing DO binding refuses (fail-closed — the
+binding is part of the mesh enable recipe, §7).
 
 ### 4.3 Eviction
 

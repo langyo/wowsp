@@ -42,11 +42,10 @@ use relay_core::peers;
 use worker::*;
 
 use crate::feedback::{client_ip, err, http_call};
+use crate::lookup_rate::{spend_bucket, Spend, RATE_DO, TTL_HOUR_SECS, WINDOW_HOUR_MS};
 
 /// Default response content-type (§3.4).
 const DEFAULT_CONTENT_TYPE: &str = "application/json";
-/// The LookupRate DO binding (wrangler.toml).
-const RATE_DO: &str = "LOOKUP_RATE";
 
 /// GET|POST /api/lookup/fetch?url=… — see the module doc.
 pub async fn handle_fetch(mut req: Request, env: Env, raw_url: Option<&str>) -> Result<Response> {
@@ -105,6 +104,11 @@ pub async fn handle_fetch(mut req: Request, env: Env, raw_url: Option<&str>) -> 
     }
 
     // ── §3.5 rate limit: only misses spend the counter ─────────────
+    // FAIL-CLOSED, both ways: a DO fetch error refuses, and so does a
+    // MISSING LOOKUP_RATE binding — the DO binding is part of the mesh
+    // config (wrangler.toml + the cache-mesh enable recipe), and a
+    // limiter that silently flows unthrottled is the other half of the
+    // 2026-10-22 incident shape.
     let now_ms = Date::now().as_millis() as i64;
     let now_secs = (now_ms / 1000) as u64;
     let ip = client_ip(&req);
@@ -114,11 +118,20 @@ pub async fn handle_fetch(mut req: Request, env: Env, raw_url: Option<&str>) -> 
         .and_then(|v| v.to_string().parse::<u64>().ok())
         .filter(|n| *n > 0)
         .unwrap_or(lookup::LOOKUP_RATE_PER_HOUR);
-    if !spend_rate(&env, &ip, now_ms, limit).await {
-        let mut resp =
-            crate::replay::err_retry(429, "rate_limited", lookup::hour_retry_after_secs(now_ms))?;
-        resp.headers_mut().set("Access-Control-Allow-Origin", "*")?;
-        return Ok(resp);
+    if spend_bucket(
+        &env,
+        RATE_DO,
+        "lookup",
+        &ip,
+        now_ms,
+        WINDOW_HOUR_MS,
+        limit,
+        TTL_HOUR_SECS,
+    )
+    .await
+        != Spend::Allowed
+    {
+        return crate::replay::err_retry(429, "rate_limited", lookup::hour_retry_after_secs(now_ms));
     }
 
     // ── 2. stored envelope (§3.3) ───────────────────────────────────
@@ -202,32 +215,6 @@ pub async fn handle_fetch(mut req: Request, env: Env, raw_url: Option<&str>) -> 
     // builds the stored response; a put without max-age is a no-op).
     fill_edge_cache(&cache, &cache_key, &envelope, now_secs).await;
     Ok(resp)
-}
-
-/// Spend one (hour, IP) shard of the §3.5 budget in the LookupRate
-/// DO. FAIL-CLOSED on a DO fetch error (the KV counter's posture: a
-/// failing limiter refuses rather than flows unthrottled). A MISSING
-/// BINDING skips the limit — stated plainly, that is a deviation only
-/// a deliberate binding-less deploy reaches (the official and example
-/// configs both bind the class).
-async fn spend_rate(env: &Env, ip: &str, now_ms: i64, limit: u64) -> bool {
-    let Ok(namespace) = env.durable_object(RATE_DO) else {
-        return true;
-    };
-    let shard = now_ms.div_euclid(3_600_000);
-    let Ok(stub) = namespace
-        .id_from_name(&format!("{shard}:{ip}"))
-        .and_then(|id| id.get_stub())
-    else {
-        return false;
-    };
-    match stub
-        .fetch_with_str(&format!("https://lookup-rate/spend?limit={limit}"))
-        .await
-    {
-        Ok(resp) => resp.status_code() == 200,
-        Err(_) => false,
-    }
 }
 
 /// The path portion of an absolute URL (query excluded — the TTL table
@@ -426,7 +413,7 @@ async fn fill_edge_cache(cache: &Cache, cache_key: &str, envelope: &LookupEnvelo
 
 /// Parse an RFC 7231 IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`)
 /// to unix seconds — workerd normalizes Date headers to this shape.
-fn parse_http_date_secs(value: &str) -> Option<u64> {
+pub(crate) fn parse_http_date_secs(value: &str) -> Option<u64> {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

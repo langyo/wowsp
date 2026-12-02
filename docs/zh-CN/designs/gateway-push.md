@@ -77,6 +77,19 @@ WS   {entry}/sub?route=…&ticket=…   — 手机端订阅方（role=client）
 - 密码失败：任意 60 秒窗口内 5 次（按来源 IP 计）→ 该 IP 锁定 300 秒，
   返回 HTTP 429 + `retryAfter`。计数器放在鉴权 Durable Object 里（KV 的
   最终一致性不够）。
+- 握手预算：同一个鉴权 DO 还按 IP 计每小时握手数——`/session` 签发
+  与 WS `/pub`/`/sub` 升级共用一个桶（每条路径都要烧一次 DO 往返）。
+  默认 30 次/小时/IP（`GATEWAY_MINTS_PER_HOUR`）；在凭据校验之前
+  以 429 + `retryAfter` 拒绝，洪水连 siteverify 配额都烧不到。
+- 频道闸门：DO 对持有存活 ticket 的去重频道数设全部署上限
+  （`GATEWAY_MAX_ROUTES`，默认 512）与单账号上限
+  （`GATEWAY_MAX_ROUTES_PER_ACCOUNT`，默认 4；共享 accountId 的
+  `r:<realm>:<accountId>` 频道跨服合并计数）。已活跃的频道随时可
+  重签。拒绝 → 429 `route_limited` / `account_route_limited`，
+  `retryAfter` = ticket TTL——存活 ticket 120 秒内必然过期，
+  顶满的闸门总会自行清空。
+- 发布者帧预算：每个频道 DO 对入站发布者帧过令牌桶（补充速率
+  120 帧/分钟，突发 30）；桶干涸即以 close code 1008 关闭发布者套接字。
 - 成功 → `{ "ticket": "<32 hex>", "route": "…", "ttl": 120 }`。ticket
   一次性，绑定（route, 凭据种类），在首次 WS 升级时消耗。
 
@@ -125,6 +138,10 @@ WS   {entry}/sub?route=…&ticket=…   — 手机端订阅方（role=client）
   不会服务它，因此无需资源豁免。
 - 密钥：`GATEWAY_TURNSTILE_SECRET`（siteverify）、`GATEWAY_PASSWORD`
   （可选；缺省 ⇒ 无密码）。
+- 限流变量（可选；缺省 = 代码默认值）：`GATEWAY_MINTS_PER_HOUR`
+  （30 次/小时/IP 握手预算）、`GATEWAY_MAX_ROUTES`（512 个去重活跃
+  频道）、`GATEWAY_MAX_ROUTES_PER_ACCOUNT`（4）。拒绝统一返回
+  429 + `retryAfter` + `retryAfterMs`。
 
 自建（模板 `wrangler.selfhost.toml`，由向导生成）：
 

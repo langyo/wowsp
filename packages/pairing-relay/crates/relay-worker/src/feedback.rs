@@ -1,8 +1,10 @@
 //! Feedback endpoints — the I/O half of the feedback pipeline. Policy
 //! (validation, limits, payloads) lives in `relay_core::feedback`; this
-//! module owns request/response plumbing: Turnstile siteverify, KV (rate
-//! limits + token/base caches), and the Feishu OpenAPI calls (tenant
-//! token, Bitable records, drive media upload). The console PAGES are
+//! module owns request/response plumbing: Turnstile siteverify, KV
+//! (token/base caches + lookup rows), the shared LookupRate DO (rate
+//! buckets — the KV-to-DO counter migration), and the Feishu OpenAPI
+//! calls (tenant token, Bitable records, drive media upload). The
+//! console PAGES are
 //! the hikari build (packages/console) served by the [assets] layer —
 //! this module serves their JSON APIs only.
 //!
@@ -28,7 +30,7 @@
 
 use relay_core::feedback::{
     self, BASE_NAME, LOOKUP_ROW_TTL_SECS, LookupRow, STATUSES, attachment_update_body,
-    lookup_kv_key, lookup_token_hash, normalize, rate_keys, rate_limits, record_fields,
+    lookup_kv_key, lookup_token_hash, normalize, normalize_contact, record_fields,
     resolve_lookup_record, table_schema, turnstile_passed, turnstile_verify_body,
     valid_lookup_token,
 };
@@ -40,6 +42,12 @@ use worker::{
     js_sys,
 };
 
+use crate::lookup_rate::{
+    spend_bucket, Spend, RATE_DO, TTL_DAY_SECS, TTL_HOUR_SECS, WINDOW_DAY_MS, WINDOW_HOUR_MS,
+};
+use relay_core::replay::day_retry_after_secs;
+use crate::replay::err_retry;
+
 /// KV binding name (wrangler.toml `kv_namespaces`).
 pub(crate) const KV: &str = "FEEDBACK_KV";
 pub(crate) const FEISHU: &str = "https://open.feishu.cn/open-apis";
@@ -47,9 +55,6 @@ pub(crate) const FEISHU: &str = "https://open.feishu.cn/open-apis";
 /// KV keys: tenant-token cache + bootstrap base ids.
 const K_TOKEN: &str = "fb:token";
 const K_BASE: &str = "fb:base";
-/// KV TTL floor is 60s; counters get window + slack.
-const TTL_HOUR: u64 = 3_660;
-const TTL_DAY: u64 = 86_460;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 struct BitableIds {
@@ -173,28 +178,65 @@ pub async fn handle_submit(mut req: Request, env: Env) -> Result<Response> {
         }
     }
 
-    // Rate limits (best-effort KV counters; eventual consistency is fine —
-    // Turnstile already carries the abuse load, this is the speed bump).
-    // Keys: IP/hour, anon/day, contact/day (when given), global/day.
-    let kv = env.kv(KV)?;
+    // Rate limits: four LookupRate DO buckets (the KV-to-DO counter
+    // migration — atomic, zero KV-write cost against the shared daily
+    // budget). Same thresholds and dimensions as the KV counters:
+    // IP/hour, anon/day, contact/day (when given), global/day, spent
+    // in the same order (an IP refusal leaves nothing behind; a
+    // contact refusal after a spent anon bucket matches the old
+    // sequential counters). DO errors refuse fail-closed like every
+    // migrated counter; refusals carry Retry-After + the CORS door now.
     let now = now_ms();
-    for (key, limit) in rate_keys(&ip, &sub.anon_id, &sub.contact, now)
-        .iter()
-        .zip(rate_limits(&sub.contact))
-    {
-        let count: u64 = kv.get(key).json::<u64>().await.ok().flatten().unwrap_or(0) + 1;
-        if count > limit {
-            return err(429, "rate_limited");
+    let hour_retry = relay_core::lookup::hour_retry_after_secs(now);
+    let day_retry = day_retry_after_secs(now);
+    let mut limits: Vec<(&str, &str, i64, u64, u64, u64)> = vec![
+        (
+            "fb:ip",
+            ip.as_str(),
+            WINDOW_HOUR_MS,
+            feedback::RATE_IP_PER_HOUR,
+            TTL_HOUR_SECS,
+            hour_retry,
+        ),
+        (
+            "fb:anon",
+            sub.anon_id.as_str(),
+            WINDOW_DAY_MS,
+            feedback::RATE_ANON_PER_DAY,
+            TTL_DAY_SECS,
+            day_retry,
+        ),
+    ];
+    let contact_bucket = normalize_contact(&sub.contact);
+    if !sub.contact.is_empty() {
+        limits.push((
+            "fb:contact",
+            contact_bucket.as_str(),
+            WINDOW_DAY_MS,
+            feedback::RATE_CONTACT_PER_DAY,
+            TTL_DAY_SECS,
+            day_retry,
+        ));
+    }
+    limits.push((
+        "fb:global",
+        "global",
+        WINDOW_DAY_MS,
+        feedback::RATE_GLOBAL_PER_DAY,
+        TTL_DAY_SECS,
+        day_retry,
+    ));
+    for (bucket, key, window, limit, ttl, retry) in limits {
+        if spend_bucket(&env, RATE_DO, bucket, key, now, window, limit, ttl)
+            .await
+            != Spend::Allowed
+        {
+            return err_retry(429, "rate_limited", retry);
         }
-        let ttl = if key.starts_with("rl:ip:") {
-            TTL_HOUR
-        } else {
-            TTL_DAY
-        };
-        kv.put(key, count)?.expiration_ttl(ttl).execute().await?;
     }
 
     // Feishu: record (+ attachment upload, then attach to the record).
+    let kv = env.kv(KV)?;
     let token = feishu_token(&env).await.map_err(|e| e.to_string())?;
     let ids = ensure_base(&env, &token).await.map_err(|e| e.to_string())?;
 
@@ -434,19 +476,29 @@ pub async fn handle_history(req: Request, env: Env) -> Result<Response> {
     else {
         return err(400, "bad_request");
     };
-    // 限流在凭证解析之前：错误凭证与命中共用同一个 IP 小时桶。
-    let kv = env.kv(KV)?;
-    let key = relay_core::feedback::history_rate_key(&client_ip(&req), now_ms());
-    let count: u64 = kv.get(&key).json::<u64>().await.ok().flatten().unwrap_or(0) + 1;
-    if count > relay_core::feedback::RATE_HISTORY_PER_HOUR {
-        return err(429, "rate_limited");
+    // 限流在凭证解析之前：错误凭证与命中共用同一个 IP 小时桶
+    // （LookupRate DO 桶——KV→DO 计数迁移，原子且零 KV 写配额；DO 故障
+    // 时 fail-closed，429 现在带 Retry-After + CORS 头）。
+    let now = now_ms();
+    let ip = client_ip(&req);
+    if spend_bucket(
+        &env,
+        RATE_DO,
+        "fb:hist",
+        &ip,
+        now,
+        WINDOW_HOUR_MS,
+        feedback::RATE_HISTORY_PER_HOUR,
+        TTL_HOUR_SECS,
+    )
+    .await
+        != Spend::Allowed
+    {
+        return err_retry(429, "rate_limited", relay_core::lookup::hour_retry_after_secs(now));
     }
-    kv.put(&key, count)?
-        .expiration_ttl(TTL_HOUR)
-        .execute()
-        .await?;
 
     // 凭证 → 哈希 → KV 行 → 常时比对（同会话 MAC 的卫生规则）→ 本条记录。
+    let kv = env.kv(KV)?;
     let hash = lookup_token_hash(&token);
     let row: Option<Value> = kv
         .get(&lookup_kv_key(&hash))

@@ -103,6 +103,11 @@ pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb
 /// Per-IP hourly budget on /api/lookup/* (§3.5). Operator override:
 /// the LOOKUP_RATE_PER_HOUR var.
 pub const LOOKUP_RATE_PER_HOUR: u64 = 240;
+/// Per-IP hourly budget on the blocks family (/api/blocks/* +
+/// /ipfs/*, §4.2). Far above any peer-sync or human cadence (480
+/// reads/hour), tight enough that a scripted flood pays 429 instead of
+/// R2 class-B reads. Operator override: the BLOCKS_RATE_PER_HOUR var.
+pub const BLOCKS_RATE_PER_HOUR: u64 = 480;
 /// KV counter-key prefix for the hourly lookup budget.
 pub const RATE_KEY_PREFIX: &str = "lookup:rl:";
 /// Response-body cap: bodies at or under this size are stored; larger

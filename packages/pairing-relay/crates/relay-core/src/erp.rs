@@ -30,6 +30,12 @@ pub const OAUTH_STATE_COOKIE: &str = "erp_oauth";
 pub const SESSION_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 /// The OAuth round trip must finish within ten minutes.
 pub const OAUTH_STATE_TTL_SECS: i64 = 600;
+/// Per-IP hourly budget on the console's OAuth handshakes: /api/erp/
+/// login and /callback spend the SAME bucket (one round trip costs two
+/// slots). Far above any human's login cadence, tight enough that a
+/// flood pays 429 + Retry-After instead of hammering the Feishu token
+/// endpoints. Operator override: the ERP_LOGIN_RATE_PER_HOUR var.
+pub const LOGIN_RATE_PER_HOUR: u64 = 20;
 
 // ── HMAC-SHA256 (RFC 2104, over sha2 — no extra crate) ────────────────
 
@@ -339,6 +345,14 @@ mod tests {
         let long_key = "k".repeat(100);
         let mac = hmac_sha256(long_key.as_bytes(), b"Hi There");
         assert_eq!(hex(&mac).len(), 64);
+    }
+
+    #[test]
+    fn login_rate_default_matches_the_var_contract() {
+        // The wrangler.toml comment block documents 20/h/IP as the
+        // ERP_LOGIN_RATE_PER_HOUR default; the code constant is the
+        // authority the comment mirrors.
+        assert_eq!(LOGIN_RATE_PER_HOUR, 20);
     }
 
     #[test]
