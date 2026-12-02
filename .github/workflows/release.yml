@@ -308,8 +308,29 @@ jobs:
                 echo "::error::draft for $ref never settled on tag $ref — refusing to upload"
                 exit 1
               fi
+              # The tag push itself may have auto-created a competing
+              # draft; when both it and the create-draft above claim $ref,
+              # the tag resolution races and the upload can land on one
+              # while the publish guard inspects the other (2026-12-02
+              # v0.6.12: the assets landed on the auto-draft, the guard saw
+              # the empty create-draft and refused to publish). Exactly one
+              # same-tag draft must remain before the upload.
+              rids="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$ref\" and .id != $rel_id and (.assets | length) == 0) | .id")"
+              for rid in $rids; do
+                echo "note: deleting empty competing draft $rid"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$rid" >/dev/null
+              done
               printf '%s' "${ref#v}" > target/release/bundle/installer/latest
-              if ! gh release upload "$ref" target/release/bundle/installer/* --clobber; then
+              # Upload through the REST API against rel_id: tag-based
+              # `gh release upload` resolves whichever draft currently
+              # claims $ref, and the auto-draft/create-draft race above can
+              # point that resolution somewhere else than rel_id.
+              upload_ok=1
+              for f in target/release/bundle/installer/*; do
+                fname="$(basename "$f")"
+                gh api --method POST "repos/$GITHUB_REPOSITORY/releases/$rel_id/assets?name=$fname" --input "$f" -H "Content-Type: application/octet-stream" >/dev/null || upload_ok=0
+              done
+              if [ "$upload_ok" -ne 1 ]; then
                 echo "::error::asset upload for $ref failed — see gh output above"
                 exit 1
               fi
