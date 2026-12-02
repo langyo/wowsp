@@ -423,7 +423,15 @@
       "usage": "共占用 {size} · {files} 个文件",
       "usageFailed": "占用不可用",
       "notInstalled": "未安装",
-      "openHint": "点击查看各客户端的安装情况"
+      "openHint": "点击查看各客户端的安装情况",
+      "current": "当前客户端",
+      "stale": "待更新 · {version}",
+      "unsupported": "不适用"
+  },
+  "entryState": {
+    "stale": "待更新 · {client}",
+    "missingThis": "本客户端未安装",
+    "installedElsewhere": "已装于 {clients}"
   },
     "skippedRunning": "「{names}」正在运行，已跳过——关闭游戏后重试即可。",
   "sync": {

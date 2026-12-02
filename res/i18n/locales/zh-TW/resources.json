@@ -423,7 +423,15 @@
       "usage": "共占用 {size} · {files} 個檔案",
       "usageFailed": "占用不可用",
       "notInstalled": "未安裝",
-      "openHint": "點擊查看各用戶端的安裝情況"
+      "openHint": "點擊查看各用戶端的安裝情況",
+      "current": "目前用戶端",
+      "stale": "待更新 · {version}",
+      "unsupported": "不適用"
+  },
+  "entryState": {
+    "stale": "待更新 · {client}",
+    "missingThis": "本用戶端未安裝",
+    "installedElsewhere": "已裝於 {clients}"
   },
     "skippedRunning": "「{names}」執行中，已略過——關閉遊戲後再試一次。",
   "sync": {

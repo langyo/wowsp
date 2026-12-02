@@ -1,7 +1,14 @@
 /** The entry-clients window — the merged install tag's click-through:
  *  EVERY configured client in one list, each with its basic info (kind ·
  *  realm, path, the mod tree's total disk usage) and THIS entry's install
- *  state. Answers "installed where?" without leaving the detail pane. */
+ *  state. Answers "installed where?" without leaving the detail pane.
+ *
+ *  The state column reads the SAME per-client derivation as the detail
+ *  head's tag (`entryClientStatuses`): installed / needs-update /
+ *  not-applicable / not-installed, so a stale or realm-excluded record
+ *  can no longer read as a healthy "已安装" here while the tag above says
+ *  待更新 (2026-12-02 isolation audit). The LEFT-SIDEBAR client — the one
+ *  the whole pane speaks for — is marked 当前客户端. */
 import { computed, defineComponent, ref, watch, type PropType } from "vue";
 import { HardDrive, FolderOpen } from "@lucide/vue";
 import { HkModal, HkScrollContainer } from "@celestia-island/hikari";
@@ -16,13 +23,19 @@ import {
   type ModInstallRecord,
 } from "@/api";
 import { formatBytes } from "@/components/settings/useSettingsUpdatesState";
+import { sameGamePath } from "@/utils/gamePath";
 import { t } from "@/i18n";
+import type { EntryClientState } from "@/features/modhub/entryClients";
 import { localized } from "./display";
 import type { ModHubCtx } from "./useModHub";
 
 interface ClientRow {
   install: GameInstall;
   record: ModInstallRecord | undefined;
+  /** The shared per-client state derivation (the detail tag's own). */
+  state: EntryClientState;
+  /** This row IS the client the left sidebar currently selects. */
+  active: boolean;
   usage: ClientUsage | null;
   usageFailed: boolean;
 }
@@ -44,11 +57,16 @@ export const EntryClientsWindow = defineComponent({
     const rows = computed<ClientRow[]>(() => {
       const e = entry.value;
       if (!e) return [];
-      return config.installs.map((install) => ({
-        install,
-        record: props.ctx.recordOfEntryOn(e, install.path),
-        usage: usageByPath.value[install.path] ?? null,
-        usageFailed: failedPaths.value[install.path] === true,
+      // The detail tag's own derivation (one source of truth): a record
+      // that is stale or on a realm-excluded client must not render as a
+      // healthy install in this window.
+      return props.ctx.entryClientStatuses(e).map((s) => ({
+        install: s.install,
+        record: s.record,
+        state: s.state,
+        active: sameGamePath(s.install.path, props.ctx.gameRoot.value),
+        usage: usageByPath.value[s.install.path] ?? null,
+        usageFailed: failedPaths.value[s.install.path] === true,
       }));
     });
 
@@ -86,17 +104,39 @@ export const EntryClientsWindow = defineComponent({
           <HkScrollContainer class="entry-clients__scroll">
             <div class="entry-clients">
               {rows.value.map((row) => (
-                <div key={row.install.path} class="entry-clients__client">
+                <div
+                  key={row.install.path}
+                  class={[
+                    "entry-clients__client",
+                    row.active && "entry-clients__client--active",
+                  ]}
+                >
                   <div class="entry-clients__head">
                     <span class="entry-clients__label">
                       {props.ctx.clientLabelOf(row.install)}
+                      {row.active && (
+                        <AppTag class="entry-clients__current" tone="primary">
+                          {t("resources.entryClients.current")}
+                        </AppTag>
+                      )}
                     </span>
-                    {row.record ? (
-                      <AppTag tone="success" mono>
-                        {t("resources.installedBadge")} · {row.record.version}
+                    {row.state === "installed" ? (
+                      <AppTag class="entry-clients__state" tone="success" mono>
+                        {t("resources.installedBadge")} ·{" "}
+                        {row.record?.version ?? ""}
+                      </AppTag>
+                    ) : row.state === "needsUpdate" ? (
+                      <AppTag class="entry-clients__state" tone="warning" mono>
+                        {t("resources.entryClients.stale", {
+                          version: row.record?.version ?? "",
+                        })}
+                      </AppTag>
+                    ) : row.state === "unsupported" ? (
+                      <AppTag class="entry-clients__state" face="outline">
+                        {t("resources.entryClients.unsupported")}
                       </AppTag>
                     ) : (
-                      <AppTag face="outline">
+                      <AppTag class="entry-clients__state" face="outline">
                         {t("resources.entryClients.notInstalled")}
                       </AppTag>
                     )}

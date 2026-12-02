@@ -36,12 +36,16 @@ import AppTag from "@/components/base/AppTag";
 import ErrorCard from "@/components/base/ErrorCard";
 import { KIND_META, catIcon, isCatalogCat } from "@/features/modhub/taxonomy";
 import { listedEntries } from "@/features/modhub/catalogListed";
+import {
+  activeClientStatusOf,
+  otherClientInstallsOf,
+} from "@/features/modhub/entryClients";
 import { installScopePlan } from "@/features/modhub/installScope";
 import { applicableRealms, serverScopeOf } from "@/features/modhub/servers";
 import type { UnitRelation } from "@/features/modhub/unitRelations";
 import AssetPreview from "@/features/modhub/AssetPreview";
 import CatalogPreviewMedia from "@/features/modhub/CatalogPreview";
-import { sameGamePath } from "@/utils/gamePath";
+import { installFolderName } from "@/utils/installLabel";
 import { openExternal } from "@/utils/openExternal";
 import { mediaImageUrl } from "@/utils/media";
 import { t } from "@/i18n";
@@ -289,12 +293,28 @@ function renderCatalogDetail(ctx: ResourcesCtx, entry: CatalogEntry) {
   // (user report 2026-11-25), so both scopes are spelled out.
   const clientStatuses = ctx.entryClientStatuses(entry);
   const plan = installScopePlan(clientStatuses, ctx.gameRoot.value);
-  // The active client's status drives the per-client hint; absent when the
-  // active root is the running client's fallback folder (not a configured
-  // install), where the hint is simply omitted.
-  const thisClientInstall =
-    clientStatuses.find((s) => sameGamePath(s.install.path, ctx.gameRoot.value))
-      ?.install ?? null;
+  // The SELECTED client (the left sidebar's active install) — every
+  // per-client fact the pane shows speaks for THIS client first. The
+  // status row is null when the active root is the running client's
+  // fallback folder (not a configured install); the ledger record above
+  // still answers for that root.
+  const thisClientStatus = activeClientStatusOf(clientStatuses, ctx.gameRoot.value);
+  // The selected client's own state: its status row when the root is a
+  // configured install, else the ledger record's verdict on that root.
+  const thisClientState =
+    thisClientStatus?.state ??
+    (record ? (upToDate ? "installed" : "needsUpdate") : "notInstalled");
+  // Current-version installs on the OTHER clients — an aside under the
+  // selected client's state, never a stand-in for it.
+  const installedElsewhere = otherClientInstallsOf(clientStatuses, ctx.gameRoot.value);
+  // The selected client's install row (the footer's per-client hint).
+  const thisClientInstall = thisClientStatus?.install ?? null;
+  // The selected client's label: the configured install's kind · realm,
+  // or the folder name when the active root is the running client's
+  // fallback (it has no install row to name).
+  const thisClientLabel = thisClientInstall
+    ? ctx.clientLabelOf(thisClientInstall)
+    : installFolderName(ctx.gameRoot.value);
   // The scheme the install actions apply (the first scheme is the default).
   const installPreset = entry.presets?.length
     ? ctx.selectedPreset.value || entry.presets[0].id
@@ -369,23 +389,49 @@ function renderCatalogDetail(ctx: ResourcesCtx, entry: CatalogEntry) {
           {isCatalogCat(entry.category) && (
             <AppTag face="outline">{t(`resources.cat.${entry.category}`)}</AppTag>
           )}
-          {/* ONE state tag: the installed/scope MERGE — when the entry is
-              installed anywhere this reads 已安装 · <clients> (click opens
-              the per-client window); otherwise it stays the plain
-              server-applicability tag. BOTH states open the window, so
-              "installed where?" is always one click away. */}
+          {/* ONE state tag that speaks for the SELECTED client: the left
+              sidebar's install decides what it reads. Installed here →
+              已安装 · <selected client> (+ the other current clients);
+              a stale record here → 待更新 · <selected client>; missing
+              here while another client carries it → 本客户端未安装 ·
+              已装于 … . The old merged tag read "已安装" off ANY client's
+              record, so a mod absent on the selected client still claimed
+              to be installed (user report 2026-12-02: the right pane must
+              show the left selection's state). Falls back to the plain
+              server-applicability tag when nothing is installed anywhere
+              or the entry does not apply here. EVERY state opens the
+              per-client window, so "installed where?" stays one click
+              away. */}
           {(() => {
-            // Only clients whose state is CURRENTLY INSTALLED make the
-            // merged list — a ledger record on a client the entry no
-            // longer applies to (or one whose version drifted) is the
-            // per-client window's story, not this tag's (2026-11-03: the
-            // RU/Lesta tag on a Lesta-unsupported entry).
-            const installedOn = ctx
-              .entryClientStatuses(entry)
+            const openClients = () => ctx.openEntryClients(entry);
+            const installedOn = clientStatuses
               .filter((s) => s.state === "installed")
               .map((s) => s.install);
-            const openClients = () => ctx.openEntryClients(entry);
-            if (installedOn.length > 0) {
+            if (!ctx.gameRoot.value) {
+              // No selected client (no install configured): there is no
+              // "here" to speak for — keep the any-client list.
+              if (installedOn.length > 0) {
+                return (
+                  <AppTag
+                    interactive
+                    tone="success"
+                    data-scope={scope}
+                    data-hint={t("resources.entryClients.openHint")}
+                    onClick={openClients}
+                  >
+                    {t("resources.installedBadge")} ·{" "}
+                    {installedOn.map(ctx.clientLabelOf).join("·")}
+                  </AppTag>
+                );
+              }
+            } else if (thisClientState === "installed") {
+              // The selected client is current: it leads the list, and the
+              // other current clients follow (the tag answers both "is it
+              // installed here?" and "where else?").
+              const labels = [
+                thisClientLabel,
+                ...installedElsewhere.map((s) => ctx.clientLabelOf(s.install)),
+              ];
               return (
                 <AppTag
                   interactive
@@ -394,8 +440,39 @@ function renderCatalogDetail(ctx: ResourcesCtx, entry: CatalogEntry) {
                   data-hint={t("resources.entryClients.openHint")}
                   onClick={openClients}
                 >
-                  {t("resources.installedBadge")} ·{" "}
-                  {installedOn.map(ctx.clientLabelOf).join("·")}
+                  {t("resources.installedBadge")} · {labels.join("·")}
+                </AppTag>
+              );
+            } else if (thisClientState === "needsUpdate") {
+              return (
+                <AppTag
+                  interactive
+                  tone="warning"
+                  data-scope={scope}
+                  data-hint={t("resources.entryClients.openHint")}
+                  onClick={openClients}
+                >
+                  {t("resources.entryState.stale", { client: thisClientLabel })}
+                </AppTag>
+              );
+            } else if (
+              thisClientState === "notInstalled" &&
+              installedElsewhere.length > 0
+            ) {
+              return (
+                <AppTag
+                  interactive
+                  tone="info"
+                  data-scope={scope}
+                  data-hint={t("resources.entryClients.openHint")}
+                  onClick={openClients}
+                >
+                  {t("resources.entryState.missingThis")} ·{" "}
+                  {t("resources.entryState.installedElsewhere", {
+                    clients: installedElsewhere
+                      .map((s) => ctx.clientLabelOf(s.install))
+                      .join("·"),
+                  })}
                 </AppTag>
               );
             }

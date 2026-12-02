@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 
 import type { CatalogEntry, GameInstall, ModInstallRecord } from "@/api";
 
-import { entryClientStateOf, entryClientStatusesOf } from "./entryClients";
+import {
+  activeClientStatusOf,
+  entryClientStateOf,
+  entryClientStatusesOf,
+  otherClientInstallsOf,
+} from "./entryClients";
 
 const entry = (servers?: string[], version = "15.9.0.05"): CatalogEntry =>
   ({ id: "battle.cv.consumables", servers, version }) as CatalogEntry;
@@ -71,6 +76,61 @@ describe("entryClientStatusesOf", () => {
       "installed",
       "unsupported",
       "notInstalled",
+    ]);
+  });
+});
+
+describe("activeClientStatusOf / otherClientInstallsOf", () => {
+  const e = entry();
+  const statuses = entryClientStatusesOf(e, [cn360, korabli, steam], (_ent, root) =>
+    root === "D:/World_of_Warships_CN360" || root === "D:/WoWS_Korabli"
+      ? record("15.9.0.05", root)
+      : undefined,
+  );
+
+  it("resolves the selected client by path identity, not spelling", () => {
+    // The left sidebar's selection is the key: any spelling of its root
+    // resolves the same status row.
+    const hit = activeClientStatusOf(statuses, "d:\\world_of_warships_cn360\\");
+    expect(hit?.install).toBe(cn360);
+    expect(hit?.state).toBe("installed");
+    // A root that is not a configured install (the running client's
+    // fallback folder) has no row.
+    expect(activeClientStatusOf(statuses, "D:/UNCONFIGURED")).toBeNull();
+    expect(activeClientStatusOf(statuses, "")).toBeNull();
+  });
+
+  it("lists only the other clients' CURRENT installs", () => {
+    const others = otherClientInstallsOf(statuses, cn360.path);
+    expect(others.map((s) => s.install)).toEqual([korabli]);
+    // The selected root is excluded by path IDENTITY, whatever its spelling.
+    expect(
+      otherClientInstallsOf(statuses, "d:\\world_of_warships_cn360").map(
+        (s) => s.install,
+      ),
+    ).toEqual([korabli]);
+    // A STALE record on another client never joins the aside (only current
+    // versions do): CN is current, RU lags a version.
+    const staleOther = entryClientStatusesOf(e, [cn360, korabli, steam], (_ent, root) =>
+      root === cn360.path
+        ? record("15.9.0.05", root)
+        : root === korabli.path
+          ? record("0.1", root)
+          : undefined,
+    );
+    expect(otherClientInstallsOf(staleOther, cn360.path)).toEqual([]);
+    // A record on a realm-excluded client is residue, not a current
+    // install: the aside never lists it.
+    const ruOnly = entry(["ru"]);
+    const unsupported = entryClientStatusesOf(ruOnly, [cn360, korabli], (_ent, root) =>
+      root === cn360.path ? record("15.9.0.05", root) : undefined,
+    );
+    expect(unsupported.map((s) => s.state)).toEqual(["unsupported", "notInstalled"]);
+    expect(otherClientInstallsOf(unsupported, korabli.path)).toEqual([]);
+    // No selected root: every current install is "elsewhere".
+    expect(otherClientInstallsOf(statuses, "").map((s) => s.install)).toEqual([
+      cn360,
+      korabli,
     ]);
   });
 });

@@ -423,7 +423,15 @@
       "usage": "всего {size} · файлов: {files}",
       "usageFailed": "размер недоступен",
       "notInstalled": "Не установлено",
-      "openHint": "Нажмите, чтобы увидеть установку по клиентам"
+      "openHint": "Нажмите, чтобы увидеть установку по клиентам",
+      "current": "Текущий клиент",
+      "stale": "Доступно обновление · {version}",
+      "unsupported": "Не применимо"
+  },
+  "entryState": {
+    "stale": "Доступно обновление · {client}",
+    "missingThis": "Здесь не установлено",
+    "installedElsewhere": "Установлено на {clients}"
   },
     "skippedRunning": "«{names}» запущен — пропущено. Закройте игру и повторите.",
   "sync": {
