@@ -270,6 +270,20 @@ jobs:
               # crashed create still repairs the orphaned draft. A tag push
               # with no resolvable release fails the run instead of
               # green-lighting a draft that publishes into a bogus tag.
+              # The tag push auto-creates an EMPTY draft under an
+              # untagged-<hash> slug that carries $ref as its tag_name;
+              # with two same-tag drafts the tag resolution below becomes
+              # ambiguous (2026-12-02 v0.6.12: rel_id resolved the empty
+              # auto-draft, the upload then 404-ed on its deleted id).
+              # Empty same-tag drafts are therefore removed BEFORE the
+              # resolution — a NON-empty one is a crashed earlier run's
+              # asset carrier and must survive (the resolution then finds
+              # and re-uploads onto it instead of duplicating the set).
+              empties="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$ref\" and (.assets | length) == 0) | .id")"
+              for rid in $empties; do
+                echo "note: deleting empty same-tag draft $rid"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$rid" >/dev/null
+              done
               url="$(gh release create "$ref" --draft --title "WoWSP $ref")" || true
               rel_id=""
               if [ -n "$url" ]; then
@@ -308,18 +322,6 @@ jobs:
                 echo "::error::draft for $ref never settled on tag $ref — refusing to upload"
                 exit 1
               fi
-              # The tag push itself may have auto-created a competing
-              # draft; when both it and the create-draft above claim $ref,
-              # the tag resolution races and the upload can land on one
-              # while the publish guard inspects the other (2026-12-02
-              # v0.6.12: the assets landed on the auto-draft, the guard saw
-              # the empty create-draft and refused to publish). Exactly one
-              # same-tag draft must remain before the upload.
-              rids="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$ref\" and .id != $rel_id and (.assets | length) == 0) | .id")"
-              for rid in $rids; do
-                echo "note: deleting empty competing draft $rid"
-                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$rid" >/dev/null
-              done
               printf '%s' "${ref#v}" > target/release/bundle/installer/latest
               # Upload through the REST API against rel_id: tag-based
               # `gh release upload` resolves whichever draft currently
@@ -328,7 +330,14 @@ jobs:
               upload_ok=1
               for f in target/release/bundle/installer/*; do
                 fname="$(basename "$f")"
-                gh api --method POST "repos/$GITHUB_REPOSITORY/releases/$rel_id/assets?name=$fname" --input "$f" -H "Content-Type: application/octet-stream" >/dev/null || upload_ok=0
+                # Replace an asset left by a crashed earlier run: the asset
+                # upload endpoint has no clobber — it 422s on a name clash.
+                old_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$rel_id" --jq ".assets[] | select(.name == \"$fname\") | .id")"
+                if [ -n "$old_id" ]; then
+                  echo "note: replacing existing asset $fname"
+                  gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old_id" >/dev/null
+                fi
+                gh api --method POST "repos/$GITHUB_REPOSITORY/releases/$rel_id/assets?name=$fname" --input "$f" -H "Content-Type: application/octet-stream" --jq .state || upload_ok=0
               done
               if [ "$upload_ok" -ne 1 ]; then
                 echo "::error::asset upload for $ref failed — see gh output above"
