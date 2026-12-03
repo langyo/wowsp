@@ -13,20 +13,20 @@ import {
   HkConfirmDialog,
   HkBarChart,
   HkCalendarHeatmap,
-  HkIconButton,
   HkPopover,
   HkScrollContainer,
   HkSpinner,
   HkTabs,
   useBreakpoint,
   useToast,
+  PAGE_POLL_INTERVAL_MS,
+  useAutoRefresh,
 } from "@celestia-island/hikari";
 import { Check, ChevronDown, FolderOpen, FolderPlus, RefreshCw, Star, X } from "@lucide/vue";
 import { tierToRoman } from "@wowsp/holo";
 
 import NationFlag from "@/components/base/NationFlag";
 import PlaytimeBreakdownPie from "@/components/playtime/PlaytimeBreakdownPie";
-
 
 import PrTrendSection from "@/components/playtime/PrTrendSection";
 import {
@@ -145,6 +145,25 @@ export default defineComponent({
 
     onMounted(() => store.start());
     onUnmounted(() => store.stop());
+
+    /** Keep the ledger current without a refresh button (the page-chrome
+     *  ruling retires per-page refresh affordances): the lane re-pulls the
+     *  overview AND the battles on the family period, parked while the
+     *  window is hidden and fired immediately on return. This is what
+     *  replaced the toolbar's manual rescan — the store's own 30 s overview
+     *  poll never re-pulls battles while the game is idle, so without this
+     *  lane a replay copied in by hand would wait for a launch.
+     *
+     *  `loading` is load-bearing, not decoration: the store already polls
+     *  the overview every 30 s from `store.start()`, and this lane shares
+     *  that same cadence over the same store. Widening the store's window
+     *  during a scan make the lane SKIP its beat instead of stacking a
+     *  second refresh on top of a running one. */
+    useAutoRefresh(() => store.refreshAll(), {
+      intervalMs: PAGE_POLL_INTERVAL_MS,
+      loading: () => store.refreshing,
+      label: () => t("nav.playtime"),
+    });
 
     const rangeOptions = [
       { key: "15d", label: t("playtime.range15d") },
@@ -766,23 +785,6 @@ export default defineComponent({
                   </HkScrollContainer>
                 </div>
               </HkPopover>
-              {/* Manual rescan: re-pulls overview + battles now. The 30 s poll
-                  re-pulls battles only around game sessions (activity key),
-                  so files that changed on disk while idle — a hand-copied
-                  replay, a pinned folder — otherwise wait for a launch. */}
-              <HkIconButton
-                size={24}
-                variant="ghost"
-                disabled={store.refreshing}
-                aria-label={t("playtime.refresh")}
-                onClick={() => void store.refreshAll()}
-              >
-                {store.refreshing ? (
-                  <HkSpinner size="xs" tone="current" />
-                ) : (
-                  <RefreshCw size={15} />
-                )}
-              </HkIconButton>
             </div>
             <HkConfirmDialog
               open={rebuildArmed.value}

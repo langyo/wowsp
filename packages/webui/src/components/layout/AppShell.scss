@@ -54,6 +54,32 @@
     min-height: 0;
   }
 
+  /* The shell's bottom-left status strip. It holds the ONE traffic light
+     the pages report their data freshness to (HkConnectionStatus reads
+     hikari's module-level freshness store, so nothing is threaded through
+     the page tree): a page whose polling lane fell behind turns the dot
+     yellow and the light's click re-runs that lane. Deliberately NOT
+     inside __scroll — it must not travel with the page content, and it
+     sits below the page's own bottom padding rather than over it.
+
+     ELEVATION: the strip is positioned and given the sidebar-docked step
+     (--hk-z-sidebar-docked, 20) so it paints ABOVE the sidebar/page canvas
+     it shares a column with. It stays strictly BELOW every floating layer
+     (--hk-z-float 3000 upward), which is deliberate — see the known
+     boundary documented on the component: an open HkModal (--hk-z-modal,
+     5000) covers the light, and it cannot be lifted without covering the
+     window it must never cover. */
+  &__foot {
+    position: relative;
+    z-index: var(--hk-z-sidebar-docked, 20);
+    display: flex;
+    align-items: center;
+    flex: none;
+    padding: 0.15rem 0.6rem;
+    border-top: 1px solid rgb(var(--color-border) / 35%);
+    color: rgb(var(--color-text-muted));
+  }
+
   /* Page wrapper around router-view content. Fills the scroll area so each
      page transition (s-fade-slide) animates on a full-height container
      rather than the natural (collapsed) height of the page's root element.

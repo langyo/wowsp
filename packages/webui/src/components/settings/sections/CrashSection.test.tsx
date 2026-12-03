@@ -15,6 +15,7 @@ import type { CrashAnalysis, GameCrashRecord } from "@/api";
 import { initLocaleMessages, t } from "@/i18n";
 import { useConfigStore } from "@/stores/config";
 import { useCrashStore } from "@/stores/crash";
+import { useSettingsUiStore } from "@/stores/settingsUi";
 
 vi.mock("@/api", () => ({
   api: {
@@ -548,6 +549,56 @@ describe("CrashSection", () => {
     expect(reset).toBeTruthy();
     expect(reset!.disabled).toBe(true);
     expect(mocked.dismissAll).not.toHaveBeenCalled();
+  });
+
+  it("carries no refresh button — the readout follows the polling lane", async () => {
+    mocked.list.mockResolvedValue([record()]);
+    mocked.analyze.mockResolvedValue(analysis);
+    const wrapper = mount(CrashSection);
+    await vi.waitFor(() => {
+      expect(wrapper.find(".crash-section__latest-value").exists()).toBe(true);
+    });
+    // The section head used to ship a manual "刷新" button; the page-chrome
+    // ruling retires per-page refresh affordances, so the head is left with
+    // the title alone and the polling lane owns the cadence.
+    expect(wrapper.text()).not.toContain(t("crash.section.refresh"));
+    expect(
+      wrapper.findAll("button").filter((b) => b.text().includes(t("crash.section.refresh"))),
+    ).toHaveLength(0);
+    // The title still renders (the head was not dropped with the button).
+    expect(wrapper.text()).toContain(t("crash.section.title"));
+  });
+
+  it("re-reads the history on the polling lane only while THIS section is open", async () => {
+    vi.useFakeTimers();
+    try {
+      mocked.list.mockResolvedValue([record()]);
+      mocked.analyze.mockResolvedValue(analysis);
+      const ui = useSettingsUiStore();
+      // Another settings page is showing: the lane is paused.
+      ui.section = "language";
+      const wrapper = mount(CrashSection);
+      await vi.waitFor(() => {
+        expect(wrapper.find(".crash-section__latest-value").exists()).toBe(true);
+      });
+      const mountCalls = mocked.list.mock.calls.length;
+      expect(mountCalls).toBeGreaterThan(0);
+
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(mocked.list).toHaveBeenCalledTimes(mountCalls);
+
+      // Landing on the crash section: the lane catches up immediately…
+      ui.section = "crash";
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocked.list).toHaveBeenCalledTimes(mountCalls + 1);
+
+      // …and keeps the family cadence while the pane stays here.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mocked.list).toHaveBeenCalledTimes(mountCalls + 2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders the safeguard switch row", async () => {

@@ -19,14 +19,17 @@ import {
   HkTag,
   useToast,
   type HLogTab,
+  PAGE_POLL_INTERVAL_MS,
+  useAutoRefresh,
 } from "@celestia-island/hikari";
-import { BellOff, CheckCheck, FileDown, RefreshCw, ShieldAlert, Trash2 } from "@lucide/vue";
+import { BellOff, CheckCheck, FileDown, ShieldAlert, Trash2 } from "@lucide/vue";
 
 import { api, type CrashFinding, type GameCrashRecord, type SuspectMod } from "@/api";
 import { t } from "@/i18n";
 import { formatLocalStamp } from "@/utils/format";
 import { useConfigStore } from "@/stores/config";
 import { useCrashStore } from "@/stores/crash";
+import { useSettingsUiStore } from "@/stores/settingsUi";
 import ErrorCard from "@/components/base/ErrorCard";
 import "./CrashSection.scss";
 
@@ -243,6 +246,26 @@ export default defineComponent({
       if (record?.status === "new") void viewRecord(record.id);
     });
 
+    /** Keep the readout current without the section's refresh button (the
+     *  page-chrome ruling retires per-page refresh affordances): a crash
+     *  that lands while the pane is open appears on its own. The lane is
+     *  gated on THIS section being the pane the operator is looking at —
+     *  the settings body keeps one shell and swaps content, so an
+     *  ungated lane would re-read the crash history from every other
+     *  settings page. */
+    const settingsUi = useSettingsUiStore();
+    // A REF (not a plain function): hikari wakes a lane built on a ref the
+    // instant it flips visible, so landing on this section starts a read
+    // immediately — a plain function is only re-read on the next beat, which
+    // for the settings shell means the pane shows an empty card until it.
+    const crashSectionVisible = computed(() => settingsUi.section === "crash");
+    useAutoRefresh(() => refreshAll(), {
+      intervalMs: PAGE_POLL_INTERVAL_MS,
+      visible: crashSectionVisible,
+      loading: () => crash.historyLoading,
+      label: () => t("crash.section.title"),
+    });
+
     watch(selectedRecord, (record, previous) => {
       if (record?.id === previous?.id) return;
       // Reset alongside the analysis watch: two consecutive records can
@@ -418,16 +441,12 @@ export default defineComponent({
       return (
         <>
           <HkSettingsGroup>
+            {/* The section head carries no refresh control: the crash
+                readout follows the polling lane started in setup, so a
+                crash that lands while the pane is open shows up on its
+                own (the page-chrome ruling retires the button). */}
             <div class="settings-modal__packs-head">
               <h2 class="hk-settings-group-title">{t("crash.section.title")}</h2>
-              <HkButton
-                size="sm"
-                loading={crash.historyLoading}
-                onClick={() => void refreshAll()}
-              >
-                <RefreshCw size={14} />
-                {t("crash.section.refresh")}
-              </HkButton>
             </div>
 
             <div class="crash-section__safeguard">

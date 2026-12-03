@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   adopt: vi.fn(), uninstall: vi.fn(), cleanJunk: vi.fn(), error: vi.fn(),
   success: vi.fn(), warning: vi.fn(), info: vi.fn(),
   migrationPlan: vi.fn(),
+  migrationExecute: vi.fn(),
   purgeBackups: vi.fn(),
   records: vi.fn(), catalog: vi.fn(), preview: vi.fn(),
   clientUsage: vi.fn(),
@@ -33,6 +34,14 @@ const mocks = vi.hoisted(() => ({
   /* The viewport composable's answer: one narrow test flips this to mount the
      component's window form (the phone sheet) instead of the two-pane one. */
   mobile: false,
+  /* The visibility-aware polling lane, captured instead of scheduled: the
+     view under test registers exactly one, and `tick()` fires it by hand —
+     the only remaining path to a forced catalog reload now that the header
+     refresh icon is retired. */
+  poller: {
+    calls: [] as { intervalMs: number; run: () => unknown; visible?: () => boolean }[],
+    tick: () => undefined as unknown,
+  },
 }));
 vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/api", () => ({ api: {
@@ -43,6 +52,7 @@ vi.mock("@/api", () => ({ api: {
   modHubUninstallUnit: mocks.uninstall,
   modHubCleanUnitJunk: mocks.cleanJunk,
   modHubMigrationPlan: mocks.migrationPlan,
+  modHubMigrationExecute: mocks.migrationExecute,
   modHubPurgeBackups: mocks.purgeBackups,
   modCatalogRefresh: mocks.catalog,
   modCatalogPreviewFiles: mocks.preview,
@@ -139,6 +149,21 @@ vi.mock("@celestia-island/hikari", () => {
     render: () => null,
   });
   return {
+    /* The page-chrome polling lane: captured, never scheduled — a spec fires
+       its callback by hand, which is the only path left to a forced reload
+       now that the header refresh icon is retired. */
+    PAGE_POLL_INTERVAL_MS: 30_000,
+    useAutoRefresh: (
+      run: () => unknown,
+      opts?: { intervalMs?: number; visible?: () => boolean },
+    ) => {
+      mocks.poller.calls.push({
+        intervalMs: opts?.intervalMs ?? 0,
+        run,
+        visible: opts?.visible,
+      });
+      mocks.poller.tick = () => run();
+    },
     HkTabs: component("HkTabs"), HkSpinner: component("HkSpinner"), HkButton: component("HkButton"),
     HkCheckbox: component("HkCheckbox"), HkConfirmDialog: component("HkConfirmDialog"),
     HkIconButton: component("HkIconButton"), HkModal: component("HkModal"), HkSwitch: component("HkSwitch"), HMenu: component("HMenu"),
@@ -276,6 +301,9 @@ async function mountInstalled() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  // Plain arrays survive resetAllMocks: the lane log is per-mount state.
+  mocks.poller.calls.length = 0;
+  mocks.poller.tick = () => undefined;
   mocks.syncOn = true;
   mocks.mobile = false;
   mocks.gameProcesses = [];
@@ -485,6 +513,9 @@ describe("mod inventory root ownership", () => {
     ).toBe(false);
   });
   it("cannot reuse a delayed migration plan in another root's wizard", async () => {
+    // The mutating-op gate resolves immediately once acknowledged; without
+    // the ack the wizard stops before `migrating` can flip.
+    localStorage.setItem("wowsp-modhub-disclaimer-acked", "1");
     mocks.stale.mockResolvedValue([{ binVersion: "1", mods: ["Test mod"], fileCount: 1 }]);
     const pending = deferred<MigrationPlan>();
     mocks.migrationPlan.mockReturnValueOnce(pending.promise);
@@ -2362,17 +2393,149 @@ describe("catalog staged payload previews", () => {
     ]);
     const view = await mountStagedEntry({ id: "ui-c", category: "ui" });
     expect(view.findComponent({ name: "AssetPreview" }).exists()).toBe(true);
-    // A header refresh reloads the index, invalidates the staged map and
-    // re-probes the OPEN entry so the pane keeps telling the truth.
     const callCount = mocks.catalogList.mock.calls.length;
-    const refreshBtn = view
-      .findAllComponents({ name: "HkIconButton" })
-      .find((b) => (b.vm.$attrs as Record<string, unknown>)["data-hint"] === "resources.refresh")!;
-    refreshBtn.vm.$emit("click");
+    // The header refresh icon is RETIRED (the page-chrome ruling): the
+    // index refresh now arrives from the view's visibility-aware polling
+    // lane. Fire that lane's tick by hand — it is the only remaining path
+    // to a forced catalog reload — and pin that the reload still
+    // invalidates the staged map and re-probes the OPEN entry so the pane
+    // keeps telling the truth.
+    mocks.poller.tick();
     await flushPromises();
     expect(mocks.catalog).toHaveBeenCalledWith(true);
     expect(mocks.catalogList.mock.calls.length).toBeGreaterThan(callCount);
     expect(mocks.catalogList).toHaveBeenLastCalledWith("ui-c", "");
     expect(view.findComponent({ name: "AssetPreview" }).exists()).toBe(true);
+  });
+
+  it("the polling lane runs the retired button's WHOLE refresh, layer stack included", async () => {
+    // `hub.refresh()` has two halves: the source reload AND — on the
+    // installed beautify view — the layered stack's order/winning counts. A
+    // lane that retypes the two source branches instead of calling the same
+    // entry point silently drops the second half, so this spec asserts the
+    // stack read happens on the lane's tick.
+    const view = await mountInstalled();
+    // Land on the layered (beautify) big category.
+    view
+      .findAllComponents({ name: "HkTabs" })
+      .filter((tabs) => !tabs.props("block"))
+      .find((tabs) => Array.isArray(tabs.props("tabs")) && (tabs.props("tabs") as { key: string }[]).some((t) => t.key === "beautify"))!
+      .vm.$emit("update:modelValue", "beautify");
+    await flushPromises();
+
+    const stackCallsBefore = mocks.layerStack.mock.calls.length;
+    mocks.poller.tick();
+    await flushPromises();
+
+    // The lane did BOTH: re-read the tree and the layered stack.
+    expect(mocks.scan.mock.calls.length).toBeGreaterThan(0);
+    expect(
+      mocks.layerStack.mock.calls.length,
+      "the lane refreshed the layered stack too (hub.refresh()'s second half)",
+    ).toBeGreaterThan(stackCallsBefore);
+  });
+
+  it("mounts exactly one tool icon in the row — the refresh/rescan one is gone", async () => {
+    // The retired button was an ICON control between the search combo and
+    // the import trigger, so the row's shape is what pins it: a hint string
+    // proves nothing once the control itself is removed (and a mutant that
+    // re-adds the icon under a different hint would sail past a name check).
+    const installed = await mountInstalled();
+    const row = installed.find(".resources-view__row");
+    expect(row.exists(), "the tool row renders").toBe(true);
+    const icons = row.findAllComponents({ name: "HkIconButton" });
+    expect(icons).toHaveLength(1);
+    // …and the survivor is the import wizard's own trigger, not a re-homed
+    // refresh: the row was not emptied, only the refresh/rescan icon left.
+    expect((icons[0].vm.$attrs as Record<string, unknown>)["data-hint"]).toBe(
+      "resources.importWizard.title",
+    );
+    // Nothing anywhere in the view still names the retired affordances.
+    const allHints = installed
+      .findAllComponents({ name: "HkIconButton" })
+      .map((b) => (b.vm.$attrs as Record<string, unknown>)["data-hint"]);
+    expect(allHints).not.toContain("resources.refresh");
+    expect(allHints).not.toContain("resources.scan");
+    // The lane is what keeps the list current: the view registers exactly
+    // one, on the family period, over the active source.
+    expect(mocks.poller.calls).toHaveLength(1);
+    expect(mocks.poller.calls[0].intervalMs).toBe(30_000);
+  });
+
+  it("parks the lane while a mod operation owns the tree", async () => {
+    // The gate is load bearing, so pinning "a source exists" is not enough:
+    // it must OPEN at rest and CLOSE while an operation writes files. A
+    // `visible: () => true` regression has to fail here.
+    mocks.stale.mockResolvedValue([{ binVersion: "1", mods: ["Test mod"], fileCount: 1 }]);
+    // The real MigrationPlan shape: the wizard's review step reads these
+    // buckets, and one decide row is what keeps its Start action enabled.
+    mocks.migrationPlan.mockResolvedValue({
+      fromVersion: "1",
+      toVersion: "2",
+      duplicate: [],
+      superseded: [],
+      decide: [
+        {
+          path: "bin/1/res_mods/PnFMods/test/test.xml",
+          relPath: "PnFMods/test/test.xml",
+          name: "Test mod",
+          kind: "script",
+          sizeBytes: 1,
+        },
+      ],
+    });
+    // The migration pass stays in flight until this settles, which is what
+    // keeps `migrating` true for the assertion below. It rides the EXECUTE
+    // command, not the tree scan.
+    const migrationRun = deferred<unknown>();
+    mocks.migrationExecute.mockReturnValue(migrationRun.promise);
+
+    const view = await mountInstalled();
+    const source = () => {
+      const gate = mocks.poller.calls[mocks.poller.calls.length - 1].visible;
+      return typeof gate === "function"
+        ? (gate as () => boolean)
+        : () => (gate as { value: boolean } | undefined)?.value === true;
+    };
+    expect(source()(), "idle → the lane may run").toBe(true);
+
+    // Arm the wizard, then run it — the same HMenu entry the migration
+    // specs use.
+    view.findComponent({ name: "HMenu" }).vm.$emit("select", "migrate");
+    await flushPromises();
+    const wizard = view
+      .findAllComponents({ name: "HkModal" })
+      .find((m) => {
+        const actions = m.props("footerActions") as { label?: string }[] | undefined;
+        return (
+          !!actions &&
+          actions.length > 0 &&
+          String(actions[0]?.label ?? "").startsWith("resources.migrate")
+        );
+      })!;
+    expect(wizard, "the migration wizard opened").toBeTruthy();
+    // The wizard opens on its SCAN step (the plan is not read yet); start
+    // that pass, then the footer swaps to the review pair whose second
+    // action is the real execute.
+    const scanStart = wizard.props("footerActions")[1] as { onClick: () => void };
+    expect(scanStart).toBeTruthy();
+    scanStart.onClick();
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(
+        (wizard.props("footerActions") as { label?: string }[]).some((a) =>
+          String(a.label ?? "").includes("migrateStart"),
+        ),
+        "the wizard reached its review step",
+      ).toBe(true);
+    });
+    (wizard.props("footerActions") as { onClick: () => void }[])[1].onClick();
+    await flushPromises();
+    expect(mocks.migrationExecute, "the migration pass actually started").toHaveBeenCalled();
+
+    expect(source()(), "a migration in flight parks the lane").toBe(false);
+
+    migrationRun.resolve([]);
+    await flushPromises();
   });
 });
