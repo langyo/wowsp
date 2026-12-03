@@ -56,7 +56,10 @@ pub(super) async fn fetch_clan_info_for_accounts(
     else {
         return HashMap::new();
     };
-    let Ok(parsed) = resp.json::<WgResponse<serde_json::Value>>().await else {
+    let Ok(parsed) =
+        super::shared::decode_wg_json::<WgResponse<serde_json::Value>>(resp, "clans/accountinfo")
+            .await
+    else {
         return HashMap::new();
     };
     let mut map = HashMap::new();
@@ -128,10 +131,9 @@ pub async fn suggest_players(
             encode_query(&q)
         ),
     )
-    .await?
-    .json::<WgResponse<Vec<AccountListEntry>>>()
-    .await
-    .map_err(|e| anyhow!("account/list parse: {e}"))?;
+    .await?;
+    let resp: WgResponse<Vec<AccountListEntry>> =
+        super::shared::decode_wg_json(resp, "account/list").await?;
     if resp.status != "ok" {
         // Autocomplete must stay silent on the ASIA pool's intermittent
         // 504/SOURCE_NOT_AVAILABLE — an empty suggestion list reads as
@@ -189,10 +191,9 @@ pub async fn suggest_clans(search: String, realm: String) -> CommandResult<Vec<C
             encode_query(&q)
         ),
     )
-    .await?
-    .json::<WgResponse<Vec<ClanListEntry>>>()
-    .await
-    .map_err(|e| anyhow!("clans/list parse: {e}"))?;
+    .await?;
+    let resp: WgResponse<Vec<ClanListEntry>> =
+        super::shared::decode_wg_json(resp, "clans/list").await?;
     if resp.status != "ok" {
         if resp.error.is_source_unavailable() {
             return Ok(Vec::new());
@@ -230,10 +231,8 @@ async fn fetch_clan_node(
         ),
     )
     .await?;
-    let parsed: WgResponse<serde_json::Value> = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("clans/info parse: {e}"))?;
+    let parsed: WgResponse<serde_json::Value> =
+        super::shared::decode_wg_json(resp, "clans/info").await?;
     if parsed.status != "ok" {
         if parsed.error.is_source_unavailable() {
             return Ok(None);
@@ -322,10 +321,10 @@ pub async fn lookup_clan_info(
         )
         .await
         .map_err(|e| LookupError::from(e.to_string()))?;
-        let parsed: WgResponse<serde_json::Value> = resp
-            .json()
-            .await
-            .map_err(|e| format!("account/info parse: {e}"))?;
+        let parsed: WgResponse<serde_json::Value> =
+            super::shared::decode_wg_json(resp, "account/info")
+                .await
+                .map_err(|e| e.to_string())?;
         if parsed.status != "ok" {
             return Err(LookupError::api(format!(
                 "account/info: {}",

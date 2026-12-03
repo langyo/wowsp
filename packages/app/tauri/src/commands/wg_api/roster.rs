@@ -3,7 +3,7 @@
 //! Clan-Battles probes) and the `PlayerStats` assembly. Split from the former
 //! single-file `commands/wg_api.rs`.
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -158,9 +158,9 @@ pub async fn lookup_player_stats(
         let resp = super::upstream_health::recorded_get(&clients, host, "account/info", url)
             .await
             .map_err(|e| e.to_string())?;
-        resp.json::<WgResponse<serde_json::Value>>()
+        super::shared::decode_wg_json::<WgResponse<serde_json::Value>>(resp, "account/info")
             .await
-            .map_err(|e| format!("account/info parse: {e}"))
+            .map_err(|e| e.to_string())
     };
     let clan_fut =
         async { fetch_clan_info_for_accounts(&clients, &app_id, host, &[entry.account_id]).await };
@@ -813,10 +813,7 @@ async fn resolve_names_on_realm(
                             url.clone(),
                         )
                         .await?;
-                        list = resp
-                            .json::<WgResponse<Vec<AccountListEntry>>>()
-                            .await
-                            .map_err(|e| anyhow!("account/list parse: {e}"))?;
+                        list = super::shared::decode_wg_json(resp, "account/list").await?;
                         if list.status == "ok" || attempt == 1 {
                             break;
                         }
@@ -974,10 +971,8 @@ async fn fetch_account_info_chunked(
             ),
         )
         .await?;
-        let parsed = resp
-            .json::<WgResponse<serde_json::Value>>()
-            .await
-            .map_err(|e| anyhow!("account/info parse: {e}"))?;
+        let parsed: WgResponse<serde_json::Value> =
+            super::shared::decode_wg_json(resp, "account/info").await?;
         if parsed.status != "ok" {
             anyhow::bail!("account/info: {}", parsed.error.message.unwrap_or_default());
         }

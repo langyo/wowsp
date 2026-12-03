@@ -385,13 +385,18 @@ For allowlisted stats URLs, before the existing proxy→direct chain:
 ```
 for server in [user servers…] ++ [autodiscovered…]:
     GET {server}/api/lookup/fetch?url=<enc>     # 6 s budget, full body
-    2xx → done (parse as if the upstream answered)
-non-2xx/timeout → next server → … → existing chain
+    2xx with a JSON-looking body → done (parse as if the upstream answered)
+non-2xx/timeout/2xx-with-a-non-JSON body → next server → … → existing chain
 ```
 
 - The hook lives in the one choke point every stats request already
   rides (`recorded_get` / `get_with_fallback` / `send_with_fallback`)
   — no per-call-site changes.
+- The 2xx body guard: a peer's answer is accepted only when the
+  buffered body sniffs as JSON (first non-whitespace byte `{` or `[`)
+  — one broken node answering 200 with an HTML block page or an empty
+  body must degrade into a fall-through, never surface at the call
+  site as a JSON decode error with the fault chip still green.
 - Upstream health accounting records ONLY direct-path outcomes (a
   cache hit must not flatter the upstream's health row).
 - Every missed root lands in a 30-minute negative cache (a
@@ -399,7 +404,7 @@ non-2xx/timeout → next server → … → existing chain
   min and capped at 1 h): the next ladder skips it — both the
   configured list and the autodiscovered tail — so a mesh-disabled
   node costs ONE probe per TTL window instead of one 404 per query.
-  A 2xx answer clears the mark early.
+  An accepted 2xx answer clears the mark early.
 - Session/single-flight/disk caches are untouched — they sit ABOVE
   this hook and keep working.
 

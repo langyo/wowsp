@@ -1054,3 +1054,63 @@ fn batch_roster_expected_algo_yields_no_pr() {
     apply_batch_pr_algo(&mut hidden, PrAlgo::Winrate);
     assert_eq!(hidden.pr, None);
 }
+
+// ── decode_wg_json ──────────────────────────────────────────────────────────
+
+/// A healthy body parses through; the envelope shape is untouched.
+#[tokio::test]
+async fn decode_wg_json_parses_a_healthy_body() {
+    let resp = reqwest::Response::from(
+        http::Response::builder()
+            .status(200)
+            .body(br#"{"status":"ok"}"#.to_vec())
+            .expect("static response"),
+    );
+    let parsed = decode_wg_json::<serde_json::Value>(resp, "account/info")
+        .await
+        .expect("a healthy body parses");
+    assert_eq!(parsed["status"], "ok");
+}
+
+/// A non-JSON body (the dirty-mesh shape the §6.2 guard now stops
+/// upstream) fails with the historical prefix AND the serde cause — the
+/// bare reqwest Display used to hide it.
+#[tokio::test]
+async fn decode_wg_json_carries_the_serde_cause() {
+    let resp = reqwest::Response::from(
+        http::Response::builder()
+            .status(200)
+            .body(b"<html>blocked</html>".to_vec())
+            .expect("static response"),
+    );
+    let err = decode_wg_json::<serde_json::Value>(resp, "account/info")
+        .await
+        .expect_err("an HTML body must not parse");
+    let message = err.to_string();
+    assert!(
+        message.starts_with("account/info parse: error decoding response body"),
+        "historical message shape kept: {message}"
+    );
+    assert!(
+        message.contains("expected value"),
+        "the serde cause rides the chain: {message}"
+    );
+}
+
+/// An empty body fails the same way (a node answering 200 with nothing).
+#[tokio::test]
+async fn decode_wg_json_rejects_an_empty_body() {
+    let resp = reqwest::Response::from(
+        http::Response::builder()
+            .status(200)
+            .body(Vec::new())
+            .expect("static response"),
+    );
+    let err = decode_wg_json::<serde_json::Value>(resp, "account/info")
+        .await
+        .expect_err("an empty body must not parse");
+    assert!(
+        err.to_string().contains("EOF while parsing"),
+        "the serde cause names the empty body: {err}"
+    );
+}

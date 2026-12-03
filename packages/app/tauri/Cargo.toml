@@ -148,6 +148,8 @@ getrandom.workspace = true
 # HTTP client — SChannel via native-tls on Windows (see the workspace def's
 # comment on why not aws-lc-rs rustls).
 reqwest.workspace = true
+# The cache-mesh body guard rebuilds a sniffed response (commands/stats_cache.rs).
+http.workspace = true
 # Native folder/file pickers (Windows IFileDialog); mobile uses its own
 # document-picker flow.
 rfd.workspace = true
@@ -181,6 +183,8 @@ reqwest = { version = "^0.13", default-features = false, features = [
     # dial support too (see the workspace Cargo.toml note).
     "socks",
 ] }
+# Same role as the desktop entry above: the cache-mesh body guard.
+http.workspace = true
 
 # Windows-only runtime deps (registry + screen capture / OCR namespaces).
 [target.'cfg(windows)'.dependencies]
