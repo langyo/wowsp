@@ -148,12 +148,11 @@ pub async fn get_ranked_stats(
     // 1. Get season IDs (sorted descending = most recent first) plus each
     //    season's metadata (run window + league tier windows).
     let seasons_url = format!("https://{host}/wows/seasons/info/?application_id={app_id}");
-    let seasons_resp: WgResponse<HashMap<i64, serde_json::Value>> =
-        super::upstream_health::recorded_get(&clients, host, "seasons/info", seasons_url)
-            .await?
-            .json()
-            .await
-            .map_err(|e| anyhow!("seasons/info parse: {e}"))?;
+    let seasons_resp: WgResponse<HashMap<i64, serde_json::Value>> = super::wg_api::decode_wg_json(
+        super::upstream_health::recorded_get(&clients, host, "seasons/info", seasons_url).await?,
+        "seasons/info",
+    )
+    .await?;
     if seasons_resp.status != "ok" {
         return Err(anyhow!(
             "seasons/info: {}",
@@ -187,12 +186,12 @@ pub async fn get_ranked_stats(
         "https://{host}/wows/seasons/accountinfo/?application_id={app_id}&account_id={account_id}&season_id={}",
         id_str.join(",")
     );
-    let stats_resp: WgResponse<serde_json::Value> =
+    let stats_resp: WgResponse<serde_json::Value> = super::wg_api::decode_wg_json(
         super::upstream_health::recorded_get(&clients, host, "seasons/accountinfo", stats_url)
-            .await?
-            .json()
-            .await
-            .map_err(|e| anyhow!("seasons/accountinfo parse: {e}"))?;
+            .await?,
+        "seasons/accountinfo",
+    )
+    .await?;
     if stats_resp.status != "ok" {
         return Err(anyhow!(
             "seasons/accountinfo: {}",
@@ -297,12 +296,11 @@ pub async fn get_ranked_ship_stats(
     let url = format!(
         "https://{host}/wows/seasons/shipstats/?application_id={app_id}&account_id={account_id}"
     );
-    let resp: WgResponse<serde_json::Value> =
-        super::upstream_health::recorded_get(&clients, host, "seasons/shipstats", url)
-            .await?
-            .json()
-            .await
-            .map_err(|e| anyhow!("seasons/shipstats parse: {e}"))?;
+    let resp: WgResponse<serde_json::Value> = super::wg_api::decode_wg_json(
+        super::upstream_health::recorded_get(&clients, host, "seasons/shipstats", url).await?,
+        "seasons/shipstats",
+    )
+    .await?;
     if resp.status != "ok" {
         return Err(anyhow!(
             "seasons/shipstats: {}",

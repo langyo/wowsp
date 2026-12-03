@@ -372,8 +372,10 @@ pub(crate) fn parse_dog_tag(v: &serde_json::Value) -> Option<wowsp_tauri_shared:
 /// cache-mesh guard upstream already rejects non-JSON 2xx bodies; this
 /// names whatever still slips through the direct chain). The
 /// `{label} parse:` prefix keeps every call site's historical message
-/// shape.
-pub(super) async fn decode_wg_json<T: DeserializeOwned>(
+/// shape. Shared beyond this module: the encyclopedia / ranked /
+/// wg_composition / CN vortex / ban-api surfaces decode the same
+/// reqwest-response family and ride the same helper.
+pub(crate) async fn decode_wg_json<T: DeserializeOwned>(
     resp: reqwest::Response,
     label: &str,
 ) -> Result<T> {
