@@ -45,6 +45,7 @@ use crate::commands::appdata::{read_json_in, write_json_in};
 use crate::commands::ensure_main_window_label;
 use crate::commands::network::HttpPair;
 use crate::commands::upstream_health;
+use crate::commands::wg_api;
 use crate::paths;
 use crate::settings_store;
 
@@ -319,10 +320,7 @@ async fn query_one(pair: &HttpPair, player: &CloudBanPlayer, now: i64) -> Result
     if !status.is_success() {
         return Err(anyhow!("ban api HTTP {status}"));
     }
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("ban api body parse: {e}"))?;
+    let body: serde_json::Value = wg_api::decode_wg_json(resp, "ban api body").await?;
     entry_from_body(player.account_id, &player.nickname, &body, now)
 }
 

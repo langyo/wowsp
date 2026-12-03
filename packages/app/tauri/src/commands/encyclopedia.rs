@@ -58,16 +58,17 @@ pub async fn get_game_version_pub() -> anyhow::Result<GameVersionInfo> {
     let url = format!(
         "https://api.worldofwarships.asia/wows/encyclopedia/info/?application_id={app_id}&language=en"
     );
-    let resp: WgResponse<serde_json::Value> = super::upstream_health::recorded_get(
-        &clients,
-        "api.worldofwarships.asia",
+    let resp: WgResponse<serde_json::Value> = super::wg_api::decode_wg_json(
+        super::upstream_health::recorded_get(
+            &clients,
+            "api.worldofwarships.asia",
+            "encyclopedia/info",
+            url,
+        )
+        .await?,
         "encyclopedia/info",
-        url,
     )
-    .await?
-    .json()
-    .await
-    .map_err(|e| anyhow!("encyclopedia/info parse: {e}"))?;
+    .await?;
     if resp.status != "ok" {
         return Err(anyhow!(
             "encyclopedia/info: {}",
@@ -143,16 +144,17 @@ pub async fn get_ship_encyclopedia(
     // Fetch page 1 first to get page_total, then fetch remaining pages in parallel.
     let page1_url = format!("{base_url}&page_no=1");
     let page1_resp: WgResponse<serde_json::Map<String, serde_json::Value>> =
-        super::upstream_health::recorded_get(
-            &clients,
-            host,
+        super::wg_api::decode_wg_json(
+            super::upstream_health::recorded_get(
+                &clients,
+                host,
+                "encyclopedia/ships page 1",
+                page1_url,
+            )
+            .await?,
             "encyclopedia/ships page 1",
-            page1_url,
         )
-        .await?
-        .json()
-        .await
-        .map_err(|e| anyhow!("encyclopedia/ships page 1 parse: {e}"))?;
+        .await?;
     if page1_resp.status != "ok" {
         return Err(anyhow!(
             "encyclopedia/ships: {}",
@@ -175,10 +177,12 @@ pub async fn get_ship_encyclopedia(
         let c = clients.clone();
         handles.push(tokio::spawn(async move {
             let resp: WgResponse<serde_json::Map<String, serde_json::Value>> =
-                super::upstream_health::recorded_get(&c, host, "encyclopedia/ships page", url)
-                    .await?
-                    .json()
-                    .await?;
+                super::wg_api::decode_wg_json(
+                    super::upstream_health::recorded_get(&c, host, "encyclopedia/ships page", url)
+                        .await?,
+                    "encyclopedia/ships page",
+                )
+                .await?;
             if resp.status != "ok" {
                 anyhow::bail!("{}", resp.error.message.unwrap_or_default());
             }

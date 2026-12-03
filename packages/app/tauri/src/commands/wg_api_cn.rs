@@ -242,9 +242,7 @@ async fn get_json(clients: &HttpPair, url: &str) -> Result<serde_json::Value> {
             None => anyhow::bail!("CN vortex: HTTP {status}"),
         }
     }
-    resp.json()
-        .await
-        .map_err(|e| anyhow!("CN vortex parse: {e}"))
+    super::wg_api::decode_wg_json(resp, "CN vortex").await
 }
 
 /// Read a short, single-line, log-safe description out of a refused
@@ -533,10 +531,7 @@ async fn account_info(clients: &HttpPair, account_id: i64) -> Result<Option<serd
     if !resp.status().is_success() {
         anyhow::bail!("CN vortex: HTTP {}", resp.status());
     }
-    let v: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("CN vortex parse: {e}"))?;
+    let v: serde_json::Value = super::wg_api::decode_wg_json(resp, "CN vortex").await?;
     if vortex_status(&v) != Some("ok") {
         let err = v.get("error").and_then(|e| e.as_str()).unwrap_or("unknown");
         if err == "Not Found" {
@@ -1181,10 +1176,7 @@ async fn clan_info_node(clients: &HttpPair, clan_id: i64) -> Result<Option<serde
     if !resp.status().is_success() {
         anyhow::bail!("CN clans: HTTP {}", resp.status());
     }
-    let v: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("CN clans parse: {e}"))?;
+    let v: serde_json::Value = super::wg_api::decode_wg_json(resp, "CN clans").await?;
     let node = v.get("clanview").and_then(|c| c.get("clan"));
     Ok(node
         .filter(|c| {

@@ -360,10 +360,7 @@ async fn fetch_ship_types_online(realm: &str, ids: &[i64]) -> Result<HashMap<i64
     );
     let resp =
         super::upstream_health::recorded_get(&clients, host, "encyclopedia/ships", url).await?;
-    let parsed: WgResponse = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("encyclopedia/ships parse: {e}"))?;
+    let parsed: WgResponse = super::wg_api::decode_wg_json(resp, "encyclopedia/ships").await?;
     if parsed.status != "ok" {
         anyhow::bail!(
             "encyclopedia/ships: {}",
