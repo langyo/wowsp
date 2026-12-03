@@ -37,7 +37,8 @@
 //                 name/id resolution, cross-server Clan-Battles probes).
 // `clans`       — clan lookups, the autocomplete pair, member roster assembly.
 // `shared`      — request plumbing: query encoding, nickname verification,
-//                 one-shot account helpers, WG text/dog-tag parsing, wire DTOs.
+//                 one-shot account helpers, WG text/dog-tag parsing, wire DTOs,
+//                 the JSON decode helper (`decode_wg_json`).
 // `stats_math`  — PvpStats extraction, the PR proxy family, PrAlgo, expected PR.
 // `tests`       — the unit suite (moved with the code it tests).
 
@@ -52,7 +53,9 @@ mod tests;
 // Sibling command modules reached by this module's children through their
 // unchanged `super::<name>::...` paths (this facade re-exports the names one
 // level down, so every call site kept its original text).
-pub(crate) use super::{lookup_error, ship_stats, trends, upstream_health, wg_api_cn, wg_realm};
+pub(crate) use super::{
+    lookup_error, ship_stats, stats_cache, trends, upstream_health, wg_api_cn, wg_realm,
+};
 
 // Tauri command surface. `generate_handler!` in `src/lib.rs` resolves both the
 // command fn and its doc(hidden) sibling macros (`__cmd__*` /

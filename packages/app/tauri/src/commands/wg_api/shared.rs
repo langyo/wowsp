@@ -6,6 +6,7 @@
 use anyhow::{Result, anyhow, bail};
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use super::lookup_error::LookupError;
 use crate::commands::network::HttpPair;
@@ -108,10 +109,9 @@ pub(crate) async fn account_list_one(
         )
         .await
         .map_err(|e| LookupError::from(e.to_string()))?;
-        list = resp
-            .json()
+        list = decode_wg_json(resp, "account/list")
             .await
-            .map_err(|e| format!("account/list parse: {e}"))?;
+            .map_err(|e| LookupError::from(e.to_string()))?;
         if list.status == "ok" || attempt == 1 {
             break;
         }
@@ -151,10 +151,7 @@ pub(super) async fn account_nickname_by_id(
         ),
     )
     .await?;
-    let parsed: WgResponse<serde_json::Value> = resp
-        .json()
-        .await
-        .map_err(|e| anyhow!("account/info parse: {e}"))?;
+    let parsed: WgResponse<serde_json::Value> = decode_wg_json(resp, "account/info").await?;
     if parsed.status != "ok" {
         // Unknown ids and the ASIA pool's 504 both land here; the UID fast
         // path treats either as "no such account".
@@ -207,10 +204,7 @@ pub(crate) async fn account_last_battle_times(
             ),
         )
         .await?;
-        let parsed: WgResponse<serde_json::Value> = resp
-            .json()
-            .await
-            .map_err(|e| anyhow!("account/info parse: {e}"))?;
+        let parsed: WgResponse<serde_json::Value> = decode_wg_json(resp, "account/info").await?;
         if parsed.status != "ok" {
             bail!("account/info: {}", parsed.error.message.unwrap_or_default());
         }
@@ -368,6 +362,59 @@ pub(crate) fn parse_dog_tag(v: &serde_json::Value) -> Option<wowsp_tauri_shared:
         None
     }
 }
+
+/// Decode one WG API JSON response. Buffers the body and serde-parses it
+/// with the underlying cause carried through the error text — reqwest's
+/// bare Display ("error decoding response body") hides whether the body
+/// was an HTML interception page, an empty stub or a schema change, which
+/// is what left a dirty mesh answer undiagnosable from the surfaced
+/// message alone. A failing body's first bytes land in the debug log (the
+/// cache-mesh guard upstream already rejects non-JSON 2xx bodies; this
+/// names whatever still slips through the direct chain). The
+/// `{label} parse:` prefix keeps every call site's historical message
+/// shape.
+pub(super) async fn decode_wg_json<T: DeserializeOwned>(
+    resp: reqwest::Response,
+    label: &str,
+) -> Result<T> {
+    let url = resp.url().clone();
+    let body = resp
+        .bytes()
+        .await
+        .map_err(|e| anyhow!("{label} parse: {}", error_chain(&e)))?;
+    serde_json::from_slice(&body).map_err(|e| {
+        tracing::debug!(
+            label,
+            url = %url,
+            bytes = body.len(),
+            snippet = %super::stats_cache::json_body_snippet(&body),
+            "WG response body failed JSON decode"
+        );
+        anyhow!(
+            "{label} parse: error decoding response body{rendered}: {e}",
+            rendered = if url.as_str().is_empty() {
+                String::new()
+            } else {
+                format!(" for url ({url})")
+            }
+        )
+    })
+}
+
+/// `e` plus its [`std::error::Error::source`] chain, ": "-joined — a
+/// bare Display string drops the root cause (hyper's connection reset,
+/// serde's "expected value at line 1 column 1").
+fn error_chain(e: &impl std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = std::error::Error::source(cause);
+    }
+    text
+}
+
 #[derive(Deserialize)]
 pub(super) struct WgResponse<T> {
     pub(super) status: String,

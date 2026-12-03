@@ -10,10 +10,11 @@
 //!   - the §6.2 transport hook ([`send_via_cache_mesh`]) — called by
 //!     `upstream_health::send_with_fallback` BEFORE the proxy→direct
 //!     chain, it walks the ordered server list and returns the first 2xx
-//!     answer as-if-upstream (content-type passthrough, §3.4); every miss
-//!     falls through to the unchanged chain. No call site anywhere else
-//!     changes — the overlay and streaming paths all funnel through the
-//!     same choke point.
+//!     answer with a JSON-looking body as-if-upstream (content-type
+//!     passthrough, §3.4); every miss — including a 2xx whose body fails
+//!     the JSON sniff — falls through to the unchanged chain. No call
+//!     site anywhere else changes — the overlay and streaming paths all
+//!     funnel through the same choke point.
 //!   - the `stats_cache_probe` command (§6.3, the github_mirror_probe
 //!     pattern): one row per server root — `GET {root}/api/health`,
 //!     manifest + capabilities parsed leniently (§2: absent capabilities
@@ -37,6 +38,10 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+
+// The §6.2 walk re-attaches the serving node's fetch URL to the rebuilt
+// response, so a decode failure downstream names the node it came from.
+use reqwest::ResponseBuilderExt;
 
 use wowsp_tauri_shared::{
     CacheNodeHealthDoc, CapabilitiesDoc, CommandResult, OFFICIAL_CACHE_SERVER_URL,
@@ -479,16 +484,46 @@ fn mesh_negative_remaining(root: &str) -> Option<Duration> {
         .map(|(_, until)| until.saturating_duration_since(Instant::now()))
 }
 
+/// Whether a body reads as the JSON document family the stats endpoints
+/// speak. Every meshed consumer decodes a `{`-rooted object today; `[` is
+/// accepted conservatively for array-rooted JSON — a shape mismatch behind
+/// a passing sniff degrades to the ordinary decode error (which now names
+/// the serving node's URL) through the existing per-consumer handling, so
+/// the sniff only has to keep HTML/plain-text/empty bodies OUT. The §6.2
+/// walk sniffs before accepting a mesh 2xx — one broken peer answering
+/// 200 with an HTML block page, a plain-text stub or an empty body must
+/// not surface at the call site as a JSON decode error with the fault
+/// chip still green.
+pub(crate) fn is_json_body(body: &[u8]) -> bool {
+    body.iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| *byte == b'{' || *byte == b'[')
+}
+
+/// The first ≤240 bytes of a body as a diagnostics-log string — trimmed
+/// back to a whole UTF-8 character, so a binary/garbage prefix degrades
+/// to an empty snippet instead of mojibake. An interception page or a
+/// plain-text error names itself this way.
+pub(crate) fn json_body_snippet(body: &[u8]) -> String {
+    let cut = body.len().min(240);
+    let mut end = cut;
+    while end > 0 && std::str::from_utf8(&body[..end]).is_err() {
+        end -= 1;
+    }
+    String::from_utf8_lossy(&body[..end]).into_owned()
+}
+
 // ── transport hook (§6.2) ────────────────────────────────────────────────────
 
 /// The §6.2 hook `upstream_health::send_with_fallback` calls BEFORE its
 /// proxy→direct chain. Inspects the request the caller's `build` closure
 /// produces (method + full URL + a buffered POST body); when the URL is
 /// an allowlisted stats URL (§3.2) and the mesh is on, walks the ordered
-/// server list. `Some(response)` = a cache server answered 2xx and the
-/// response returns as-if-upstream (the node passes the original
-/// content-type through, §3.4); `None` = not the hook's business (or
-/// every server missed) and the caller's chain runs unchanged.
+/// server list. `Some(response)` = a cache server answered 2xx with a
+/// JSON-looking body and the response returns as-if-upstream (the node
+/// passes the original content-type through, §3.4); `None` = not the
+/// hook's business (or every server missed) and the caller's chain runs
+/// unchanged.
 pub(crate) async fn send_via_cache_mesh(
     pair: &HttpPair,
     host: &str,
@@ -559,14 +594,15 @@ pub(crate) struct LookupPlan<'a> {
 /// `GET|POST {server}/api/lookup/fetch?url=…` through the PLAIN
 /// proxy→direct chain (never the hooked one — a server root that is
 /// itself a stats host must not re-enter the mesh), 6 s budget per
-/// attempt; the first 2xx returns carrying the §3.4 provenance header
-/// (force-set when a non-conformant node omitted it, so upstream-health
-/// accounting can always tell a mesh-served row from an upstream one).
+/// attempt; the first 2xx with a JSON-looking body returns, carrying the
+/// §3.4 provenance header (force-set when a non-conformant node omitted
+/// it, so upstream-health accounting can always tell a mesh-served row
+/// from an upstream one).
 ///
-/// Every MISSED attempt (non-2xx, transport error, timeout) records the
-/// root into the negative cache (§6.2 backoff) so the next ladder skips
-/// it, and a 2xx clears the root's entry — see
-/// [`record_mesh_failure`] / [`clear_mesh_failure`].
+/// Every MISSED attempt (non-2xx, transport error, timeout, a 2xx body
+/// that fails the JSON sniff) records the root into the negative cache
+/// (§6.2 backoff) so the next ladder skips it, and an accepted 2xx clears
+/// the root's entry — see [`record_mesh_failure`] / [`clear_mesh_failure`].
 pub(crate) async fn lookup_via_servers(
     pair: &HttpPair,
     host: &str,
@@ -598,21 +634,86 @@ pub(crate) async fn lookup_via_servers(
         .await;
         match attempt {
             Ok(Ok(resp)) if resp.status().is_success() => {
-                tracing::debug!(server, host, label, "cache mesh served the lookup");
-                // Live proof the root serves lookups again — drop any
-                // negative-cache entry another walk recorded mid-window.
-                clear_mesh_failure(server);
-                let mut resp = resp;
-                if !resp
-                    .headers()
-                    .contains_key(reqwest::header::HeaderName::from_static("x-wowsp-cache"))
-                {
-                    resp.headers_mut().insert(
-                        reqwest::header::HeaderName::from_static("x-wowsp-cache"),
-                        reqwest::header::HeaderValue::from_static("hit"),
-                    );
+                // The 2xx trust rule: accept the answer only when the body
+                // actually reads as the JSON document family the stats
+                // endpoints speak. Buffer it, sniff the first non-whitespace
+                // byte, and treat non-JSON exactly like a miss — one broken
+                // peer answering 200 with an HTML block page (or an empty
+                // body) falls through to the next server instead of surfacing
+                // at the call site as a JSON decode error.
+                let status = resp.status();
+                let version = resp.version();
+                let mut headers: Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> =
+                    resp.headers()
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                // §3.4 provenance, force-set when a non-conformant node
+                // omitted it — the rebuild below is where the header lands.
+                let provenance = reqwest::header::HeaderName::from_static("x-wowsp-cache");
+                if !headers.iter().any(|(k, _)| *k == provenance) {
+                    headers.push((provenance, reqwest::header::HeaderValue::from_static("hit")));
                 }
-                return Some(resp);
+                let buffered = match resp.bytes().await {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        tracing::debug!(
+                            server,
+                            host,
+                            label,
+                            error = %e,
+                            "cache mesh body read failed — recording the miss, next server"
+                        );
+                        record_mesh_failure(server, None);
+                        continue;
+                    },
+                };
+                if !is_json_body(&buffered) {
+                    tracing::warn!(
+                        server,
+                        host,
+                        label,
+                        bytes = buffered.len(),
+                        snippet = %json_body_snippet(&buffered),
+                        "cache mesh answered 2xx with a non-JSON body — recording the miss, next server"
+                    );
+                    record_mesh_failure(server, None);
+                    continue;
+                }
+                let mut rebuilt = http::Response::builder().status(status).version(version);
+                for (name, value) in &headers {
+                    rebuilt = rebuilt.header(name, value);
+                }
+                // Keep the serving node's fetch URL on the response —
+                // `Response::from` otherwise falls back to a placeholder
+                // host, and a decode failure downstream must still name
+                // the node that served the body. The walk already dialed
+                // this URL, so the parse failing is theoretical; the
+                // builder then rides bare rather than failing the lookup.
+                let rebuilt = match fetch_url.parse::<reqwest::Url>() {
+                    Ok(url) => rebuilt.url(url),
+                    Err(_) => rebuilt,
+                };
+                match rebuilt.body(buffered) {
+                    Ok(response) => {
+                        tracing::debug!(server, host, label, "cache mesh served the lookup");
+                        // Live proof the root serves lookups again — drop
+                        // any negative-cache entry another walk recorded
+                        // mid-window.
+                        clear_mesh_failure(server);
+                        return Some(reqwest::Response::from(response));
+                    },
+                    Err(e) => {
+                        tracing::debug!(
+                            server,
+                            host,
+                            label,
+                            error = %e,
+                            "cache mesh response rebuild failed — recording the miss, next server"
+                        );
+                        record_mesh_failure(server, None);
+                    },
+                }
             },
             Ok(Ok(resp)) => {
                 // A `Retry-After` (seconds) rides as the backoff window
@@ -1142,5 +1243,133 @@ mod tests {
             "the 2xx cleared the stale mark"
         );
         server.join().expect("stub served");
+    }
+
+    // ── the §6.2 body guard ──────────────────────────────────────────────────
+
+    /// A mesh 2xx whose body is not JSON (an interception/block page) is
+    /// rejected like any other miss — the root lands in the negative cache
+    /// and the walk falls through (None here; in production the caller's
+    /// proxy→direct chain).
+    #[tokio::test]
+    async fn mesh_2xx_with_a_non_json_body_is_rejected_and_negative_cached() {
+        let (addr, seen, server) = capturing_stub(1, "200 OK", "text/html", "<html>blocked</html>");
+        let pair = stub_pair();
+        let servers = vec![format!("http://{addr}")];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        assert!(
+            lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+                .await
+                .is_none(),
+            "a non-JSON 2xx must not pass as-if-upstream"
+        );
+        assert!(
+            mesh_negative_remaining(&format!("http://{addr}")).is_some(),
+            "the dirty 2xx was recorded as a miss"
+        );
+        assert_eq!(
+            seen.lock().unwrap_or_else(|p| p.into_inner()).len(),
+            1,
+            "the rejection happened after the stub was actually dialed"
+        );
+        server.join().expect("stub served");
+    }
+
+    /// An empty 2xx body fails the sniff the same way — a node answering 200
+    /// with nothing must not become the upstream's answer.
+    #[tokio::test]
+    async fn mesh_2xx_with_an_empty_body_is_rejected() {
+        let (addr, seen, server) = capturing_stub(1, "200 OK", "application/json", "");
+        let pair = stub_pair();
+        let servers = vec![format!("http://{addr}")];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        assert!(
+            lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+                .await
+                .is_none()
+        );
+        assert!(
+            mesh_negative_remaining(&format!("http://{addr}")).is_some(),
+            "the empty 2xx was recorded as a miss"
+        );
+        assert_eq!(
+            seen.lock().unwrap_or_else(|p| p.into_inner()).len(),
+            1,
+            "the rejection happened after the stub was actually dialed"
+        );
+        server.join().expect("stub served");
+    }
+
+    /// A dirty 2xx falls through to the NEXT server: only the bad root is
+    /// negative-cached, the walk lands on the healthy peer's JSON answer
+    /// with the body (and the provenance header) intact.
+    #[tokio::test]
+    async fn mesh_dirty_body_falls_through_to_the_next_server() {
+        let (bad_addr, _bad_seen, bad_server) =
+            capturing_stub(1, "200 OK", "text/html", "<html>blocked</html>");
+        let (good_addr, good_seen, good_server) =
+            capturing_stub(1, "200 OK", "application/json", "{\"status\":\"ok\"}");
+        let pair = stub_pair();
+        let servers = vec![format!("http://{bad_addr}"), format!("http://{good_addr}")];
+        let plan = LookupPlan {
+            servers: &servers,
+            encoded_url: "https%3A%2F%2Fvortex.wowsgame.cn%2F",
+            method: &reqwest::Method::GET,
+            body: None,
+            content_type: None,
+        };
+        let resp = lookup_via_servers(&pair, "vortex.wowsgame.cn", "probe", &plan)
+            .await
+            .expect("the healthy peer serves the lookup");
+        assert_eq!(resp.status(), 200);
+        assert_eq!(
+            resp.headers()
+                .get("x-wowsp-cache")
+                .and_then(|v| v.to_str().ok()),
+            Some("hit"),
+            "the accepted answer still carries the provenance header"
+        );
+        let body = resp.bytes().await.expect("the body buffers through");
+        assert_eq!(body, "{\"status\":\"ok\"}");
+        assert!(
+            mesh_negative_remaining(&format!("http://{bad_addr}")).is_some(),
+            "only the dirty root was marked"
+        );
+        assert!(
+            mesh_negative_remaining(&format!("http://{good_addr}")).is_none(),
+            "the healthy root stays clean"
+        );
+        assert_eq!(
+            good_seen.lock().unwrap_or_else(|p| p.into_inner()).len(),
+            1,
+            "the walk stopped at the healthy peer"
+        );
+        bad_server.join().expect("bad stub served");
+        good_server.join().expect("good stub served");
+    }
+
+    /// The sniff itself: objects and arrays pass, whitespace-led JSON passes,
+    /// HTML / plain text / empty bodies fail.
+    #[test]
+    fn json_body_sniff_covers_the_document_shapes() {
+        assert!(is_json_body(br#"{"status":"ok"}"#));
+        assert!(is_json_body(b"[]"));
+        assert!(is_json_body(b"\r\n\t {\"ok\":true}"));
+        assert!(!is_json_body(b"<html>blocked</html>"));
+        assert!(!is_json_body(b"not found"));
+        assert!(!is_json_body(b""));
+        assert!(!is_json_body(b"   "));
     }
 }

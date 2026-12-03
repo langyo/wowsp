@@ -3917,7 +3917,7 @@ dependencies = [
 
 [[package]]
 name = "model-exporter"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "game-assets",
  "rootcause",
@@ -5059,7 +5059,7 @@ dependencies = [
 
 [[package]]
 name = "replay-corpus"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "anyhow",
  "jiff 0.2.46",
@@ -5071,7 +5071,7 @@ dependencies = [
 
 [[package]]
 name = "replay-drain"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "anyhow",
  "hex",
@@ -7893,7 +7893,7 @@ dependencies = [
 
 [[package]]
 name = "wowsp_replay_core"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "anyhow",
  "blowfish",
@@ -7906,7 +7906,7 @@ dependencies = [
 
 [[package]]
 name = "wowsp_tauri"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "anyhow",
  "arboard",
@@ -7924,6 +7924,7 @@ dependencies = [
  "hex",
  "hifumi",
  "hikari-host",
+ "http",
  "image",
  "jiff 0.2.46",
  "lewton",
@@ -7966,7 +7967,7 @@ dependencies = [
 
 [[package]]
 name = "wowsp_tauri_shared"
-version = "0.6.11"
+version = "0.6.12"
 dependencies = [
  "anyhow",
  "serde",

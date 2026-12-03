@@ -116,6 +116,11 @@ reqwest = { version = "^0.13", default-features = false, features = [
     # client fails.
     "socks",
 ] }
+# The cache-mesh body guard rebuilds a sniffed response verbatim
+# (commands/stats_cache.rs); reqwest's `Response::from(http::Response<_>)`
+# round-trip needs the http types, and they are already in the lockfile via
+# reqwest/hyper, so the direct dependency adds no new crate.
+http = "^1"
 
 # PAC (proxy auto-config) script evaluation for the system-proxy channel
 # (commands/pac.rs): a FindProxyForURL() body is arbitrary JavaScript, so the
