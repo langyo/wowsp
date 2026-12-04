@@ -11,8 +11,8 @@
  *
  * The input vocabulary comes from the RELAY WORKER, not from a guess at
  * it: `packages/pairing-relay/crates/relay-worker/src/erp.rs` mints exactly
- * ten reasons on the callback leg (`login_failed` call sites), and
- * `authErrorText` words every one of them:
+ * nine reasons on the callback leg (`login_failed` call sites: 8 literals
+ * + the `profile{api_code}` family), and `authErrorText` words every one of them:
  *
  *   | reason           | minted when                                          |
  *   |------------------|------------------------------------------------------|
