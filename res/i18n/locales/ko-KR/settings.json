@@ -654,5 +654,7 @@
     "advancedParams": "고급 매개변수",
     "advancedHint": "제공자가 요구하지 않는 한 조정할 필요가 없습니다."
   },
-  "sectionCrashed": "이 설정 섹션에서 오류가 발생했습니다. 나머지 설정은 계속 사용할 수 있습니다."
+  "sectionCrashed": "이 설정 섹션에서 오류가 발생했습니다. 나머지 설정은 계속 사용할 수 있습니다.",
+  "overlayCalibrationStatus": "오버레이 보정 · 클라이언트 {n}개 읽음",
+  "overlayCalibrationStatusStale": "오버레이 보정 · 클라이언트 {n}개 읽음, 마지막 읽기 실패: {error}"
 }

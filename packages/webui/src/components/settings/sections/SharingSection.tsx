@@ -38,9 +38,10 @@ import {
   useToast,
   PAGE_POLL_INTERVAL_MS,
   useAutoRefresh,
+  useStatusMessage,
 } from "@celestia-island/hikari";
 
-import { t } from "@/i18n";
+import { currentLocale, t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { formatLocalStamp } from "@/utils/format";
 import ErrorCard from "@/components/base/ErrorCard";
@@ -155,14 +156,20 @@ export default defineComponent({
 
     // ── status card ───────────────────────────────────────────────────────
     const state = ref<ContributionState | null>(null);
+    /** Whether the LAST credit-count read failed. The card deliberately
+     *  keeps its last known numbers on a failure, so without this flag the
+     *  status message below could not tell a fresh count from a stale one. */
+    const stateReadFailed = ref(false);
     const enrolled = computed(() => state.value?.identity != null);
 
     async function refreshState() {
       try {
         state.value = await api.contributionState();
+        stateReadFailed.value = false;
       } catch {
         // The Rust side degrades to defaults itself; a transport failure
         // keeps the last known card instead of blanking it.
+        stateReadFailed.value = true;
       }
     }
 
@@ -732,6 +739,11 @@ export default defineComponent({
         intervalMs: PAGE_POLL_INTERVAL_MS,
         visible: sharingVisible,
         loading: stateLoading,
+        // `refreshState` swallows its own failure (the card keeps its last
+        // known numbers), so the promise settling is NOT evidence the count
+        // arrived: without this reader the lane would report `fresh` after a
+        // failed read and the light would stay green over a stale number.
+        error: () => stateReadFailed.value,
         label: () => t("sharing.status.title"),
       },
     );
@@ -741,6 +753,56 @@ export default defineComponent({
       loading: listLoading,
       label: () => t("sharing.select.rescan"),
     });
+
+    /** What the two lanes above last read, in words, in the bottom-left
+     *  light's popover (hikari's status-message channel, 0.55.539).
+     *
+     *  Split into TWO sources on purpose. A hikari source holds ONE row that
+     *  the source replaces wholesale, and these are two different reads at
+     *  two different cadences: the credit count (the relay's number, which
+     *  the 同步 button writes) and the wizard's replay list (the local scan
+     *  the retired 重新扫描 button re-ran). Folding them into one row would
+     *  make whichever ran last speak for both, so a stable list would
+     *  overwrite the count and the popover would lose a fact it had.
+     *
+     *  The words are composed at POST time. The channel renders the text it
+     *  was handed and never re-translates, so both rows are re-posted after
+     *  every read AND on a locale switch (`postSharingStatus`); a row left
+     *  standing would otherwise keep speaking the language it was minted in.
+     *
+     *  Neither row paints the light — hikari's rule: a MESSAGE is words, and
+     *  no message ever reaches the dot's colour. What can turn the dot is the
+     *  status lane's own freshness verdict (it carries an `error` reader for
+     *  the credit read, so a failed read marks the LANE stale); the row and
+     *  the dot are two different channels and neither forges the other. */
+    const sharingStatus = useStatusMessage("settings.sharing-status");
+    const sharingResultsStatus = useStatusMessage("settings.sharing-results");
+    function postSharingStatus(): void {
+      // `creditCount` is the relay's 「已收录份数」 and `stagedCount` the queue
+      // it holds (the card's two numbers); a failed read keeps the last
+      // known pair, which the row then spells out as last-known.
+      const credits = state.value?.creditCount ?? 0;
+      const staged = state.value?.stagedCount ?? 0;
+      sharingStatus.set(
+        stateReadFailed.value
+          ? { state: "error", text: t("sharing.status.statusStale", { n: credits, staged }) }
+          : { state: "info", text: t("sharing.status.credits", { n: credits, staged }) },
+      );
+      sharingResultsStatus.set({
+        state: "info",
+        text: t("sharing.select.resultsLane", { n: replays.list.length }),
+      });
+    }
+    postSharingStatus();
+    // Both reads land through `refreshState` / `refreshList`, so the rows are
+    // refreshed by watching what those reads change — never by re-reading
+    // here (a second read would be a second poll of the same endpoint).
+    // One getter for the three things that move the words: the state read
+    // (and its failure), the scanned list's size, and the UI locale.
+    watch(
+      () => [state.value, stateReadFailed.value, replays.list.length, currentLocale()] as const,
+      postSharingStatus,
+    );
 
     // ── lifecycle ─────────────────────────────────────────────────────────
     onMounted(() => {

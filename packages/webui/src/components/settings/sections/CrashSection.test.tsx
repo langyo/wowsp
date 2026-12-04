@@ -9,7 +9,7 @@ import { nextTick } from "vue";
 
 import { createPinia, setActivePinia } from "pinia";
 
-import { useToast } from "@celestia-island/hikari";
+import { useStatusMessages, useToast } from "@celestia-island/hikari";
 
 import type { CrashAnalysis, GameCrashRecord } from "@/api";
 import { initLocaleMessages, t } from "@/i18n";
@@ -599,6 +599,42 @@ describe("CrashSection", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("posts the pane's read into the status-message channel (MUT:crash-message-lost)", async () => {
+    // The pane names its own read in the bottom-left corner: how many crash
+    // records it is sitting on, and — when the last read failed — that the
+    // list shown is the last one that DID land (the store keeps it rather
+    // than blanking the card, so without this the old list would pass for
+    // current).
+    mocked.list.mockResolvedValue([record()]);
+    mocked.analyze.mockResolvedValue(analysis);
+    const wrapper = mount(CrashSection);
+    await vi.waitFor(() => {
+      expect(wrapper.find(".crash-section__latest-value").exists()).toBe(true);
+    });
+    await nextTick();
+    const row = () =>
+      useStatusMessages().messages.value.find((m) => m.source === "settings.crash");
+    expect(row(), "the pane posted a row").toBeTruthy();
+    expect(row()!.state).toBe("info");
+    expect(row()!.text).toContain("1");
+
+    // A failed read flips the row to the failure text and its own dot to
+    // `error` — the row's state, NOT the light's (a message never paints the
+    // traffic light).
+    mocked.list.mockRejectedValue(new Error("watchdog backend is down"));
+    const store = useCrashStore();
+    await store.refreshHistory();
+    await nextTick();
+    await nextTick();
+    expect(row()!.state).toBe("error");
+    expect(row()!.text).not.toBe("");
+
+    // …and it dies with the pane.
+    wrapper.unmount();
+    await nextTick();
+    expect(row()).toBeUndefined();
   });
 
   it("renders the safeguard switch row", async () => {

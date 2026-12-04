@@ -46,7 +46,10 @@
     "resetDone": "Reset {count} crash records.",
     "markViewed": "Mark viewed",
     "summary": "Summary",
-    "highlights": "Highlights"
+    "highlights": "Highlights",
+    "statusReading": "Crash analysis · reading the history",
+    "statusFresh": "Crash analysis · {n} records",
+    "statusStale": "Crash analysis · {n} records, last read failed"
   },
   "findings": {
     "exceptionAccessViolation": "Access violation — the client read or wrote memory it does not own",

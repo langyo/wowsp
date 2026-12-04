@@ -838,5 +838,7 @@
   },
   "shipStatus": {
     "fighterCover": "戦闘機援護"
-  }
+  },
+  "railRescanned": "リプレイ一覧を再スキャンしました · {n} 件",
+  "railRescanFailed": "リプレイ一覧の再スキャンに失敗しました: {error}"
 }

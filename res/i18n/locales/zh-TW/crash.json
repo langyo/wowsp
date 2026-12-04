@@ -46,7 +46,10 @@
     "resetDone": "已重設 {count} 筆崩潰記錄",
     "markViewed": "標記已查看",
     "summary": "概要",
-    "highlights": "重點"
+    "highlights": "重點",
+    "statusReading": "崩潰分析 · 正在讀取歷史",
+    "statusFresh": "崩潰分析 · 共 {n} 筆記錄",
+    "statusStale": "崩潰分析 · 共 {n} 筆記錄，最近一次讀取失敗"
   },
   "findings": {
     "exceptionAccessViolation": "存取違例 —— 用戶端讀寫了無權存取的記憶體",

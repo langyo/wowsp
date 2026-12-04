@@ -7,12 +7,13 @@
     "uploaders": "Envoyé sous",
     "consentRecorded": "Conditions acceptées (v{version})",
     "consentMissing": "Conditions de partage non encore acceptées",
-    "credits": "Replays acceptés",
+    "credits": "Partage de replays · {n} comptabilisés, {staged} en attente",
     "staged": "Volume en attente",
     "lastSync": "Dernière synchro : {time}",
     "neverSynced": "Jamais synchronisé",
     "refresh": "Synchroniser",
-    "syncDone": "Synchronisé"
+    "syncDone": "Synchronisé",
+    "statusStale": "Partage de replays · {n} comptabilisés, {staged} en attente, dernière lecture en échec"
   },
   "consent": {
     "contains": "Un fichier de replay contient le pseudo et l'ID de compte de chaque joueur de la bataille, ainsi que tout le chat.",
@@ -66,7 +67,8 @@
     "manual": "Choisir des fichiers…",
     "manualBadge": "Choix manuel",
     "capRule": "{n} zones",
-    "epicenter": "Épicentre"
+    "epicenter": "Épicentre",
+    "resultsLane": "Partage de replays · {n} replays listés"
   },
   "upload": {
     "stage": {

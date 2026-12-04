@@ -48,6 +48,15 @@ export const useCrashStore = defineStore("crash", () => {
   const activeRecord = ref<GameCrashRecord | null>(null);
   /** The full retained history, newest first (the crash section's list). */
   const history = ref<GameCrashRecord[]>([]);
+  /**
+   * Whether the LAST history read failed. `refreshHistory` deliberately
+   * keeps the previous list on a failure ("the card simply stays down"),
+   * which is right for the card but leaves the caller unable to tell a
+   * fresh read from a failed one — the crash section's status message says
+   * "N records, last read failed" instead of silently presenting the old
+   * list as current. Cleared by the next successful read.
+   */
+  const lastReadFailed = ref(false);
   /** The quarantine manifest of the install last loaded (on demand). */
   const quarantined = ref<QuarantineEntry[]>([]);
 
@@ -167,12 +176,14 @@ export const useCrashStore = defineStore("crash", () => {
       const records = await api.listGameCrashes();
       history.value = records;
       activeRecord.value = records.find((r) => r.status === "new") ?? null;
+      lastReadFailed.value = false;
       // A pending crash must re-toast after an app restart too (the
       // prompt is the notification, not a one-shot event).
       if (activeRecord.value) raisePrompt(activeRecord.value);
       else clearPrompt();
     } catch {
       // No watchdog backend — the card simply stays down.
+      lastReadFailed.value = true;
     } finally {
       historyLoading.value = false;
     }
@@ -541,6 +552,7 @@ export const useCrashStore = defineStore("crash", () => {
     scanning,
     activeRecord,
     history,
+    lastReadFailed,
     quarantined,
     historyLoading,
     restarting,

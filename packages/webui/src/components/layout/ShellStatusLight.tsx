@@ -11,18 +11,24 @@
  * lane, and clicking the light re-runs every stale lane. None of that is
  * re-derived here; this component only supplies the host facts.
  *
- * PROBE: this app has no long-lived socket (the desktop transport is Tauri
- * `invoke`, the browser one a same-origin fetch), so there is no transport
- * tier to surface. It injects an explicit, honest probe rather than letting
- * hikari's default stand in, because "never touches the network without an
- * injection" is the shell's pinned contract and an unknown grey light next
- * to a live app would read as a fault.
+ * PROBE: a REAL verdict, not a constant. `BackendProbe` asks the backend
+ * `get_session_state` every 15 s over the same IPC bridge every page's data
+ * comes through, so a dead Rust side turns the dot amber on the first miss
+ * and amber-with-a-streak from the second, while one answer clears it. (The
+ * previous cut injected a constant `connected` — see that module's header for
+ * why that was the wrong fix and what was traded.)
+ *
+ * The messages the light's popover lists are the other half of the same
+ * ruling: pages post them through hikari's status-message channel
+ * (`useStatusMessage`), and `HkConnectionStatus` reads that module store
+ * itself — this component adds nothing to that path. They are WORDS only; a
+ * message never paints this dot.
  *
  * IDENTITY: the version row renders the same build-time stamp the About
  * modal shows (`__APP_VERSION__`, resolved by the webui's vite define).
  *
  * ENGINE HEALTH: provided as an explicit NULL ref. The demo/engine pair
- * chest tracks has no analogue here — this app's "backend" is its own Tauri
+ * chest tracks has no analogue here — this app's backend is its own Tauri
  * process, not a separately versioned engine — so there is no envelope to
  * surface. Injecting the empty ref is deliberate: it keeps the popover's
  * engine row honestly empty instead of letting hikari fall back to a
@@ -44,6 +50,8 @@ import {
   HK_ENGINE_HEALTH,
 } from "@celestia-island/hikari";
 
+import { useBackendProbe } from "./BackendProbe";
+
 /** The panel's build-time version, guarded for contexts without the vite
  *  define (vitest / a bare browser). Mirrors the helper the AI badge uses. */
 function panelVersion(): string {
@@ -54,31 +62,18 @@ function panelVersion(): string {
 export default defineComponent({
   name: "ShellStatusLight",
   setup() {
-    /** The host's own transport verdict. This app talks to its backend
-     *  through Tauri IPC in-process (desktop) or a same-origin fetch
-     *  (browser), with no reconnect ladder and no transport tier to
-     *  report — so the mounted page IS the proof that the shell is
-     *  alive. A failed page load surfaces through the error boundary and
-     *  the page's own lanes going stale, not through this dot; claiming
-     *  anything else here would be inventing a fault channel. */
+    // The link's verdict, measured (see BackendProbe): the light turns amber
+    // when the backend stops answering, and clicking it probes once now.
+    const probe = useBackendProbe();
+    provide(HK_CONNECTION_PROBE, {
+      result: probe.result,
+      retryNow: () => {
+        void probe.check();
+      },
+    });
     // No separate engine identity in this app (see the header note): the
     // empty ref keeps the popover's engine row honestly blank.
     provide(HK_ENGINE_HEALTH, ref(null));
-
-    provide(HK_CONNECTION_PROBE, {
-      result: ref({
-        connected: true,
-        state: "connected" as const,
-        transportTier: "ipc",
-        tier: "ipc",
-        latencyMs: null,
-        attemptNumber: 0,
-        retryCount: 0,
-        retryTotal: 0,
-        countdown: 0,
-      }),
-      retryNow: () => {},
-    });
 
     return () => (
       <HkConnectionStatus version={panelVersion()} compact />

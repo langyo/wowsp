@@ -838,5 +838,7 @@
   },
   "shipStatus": {
     "fighterCover": "Couverture de chasse"
-  }
+  },
+  "railRescanned": "Liste des replays rescannée · {n}",
+  "railRescanFailed": "Impossible de rescaner la liste des replays : {error}"
 }

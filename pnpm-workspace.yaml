@@ -127,8 +127,13 @@ minimumReleaseAgeExclude:
   # all land upstream between 0.55.529 and 0.55.531, so this repo's list and
   # settings pages can retire their per-page refresh buttons and hand the
   # verdict to the bottom-left light instead of hand-rolling either half.
-  # One lock resolution for the app, the console and the website.
-  - '@celestia-island/hikari@0.40.18 || 0.55.34 || 0.55.36 || 0.55.53 || 0.55.74 || 0.55.75 || 0.55.128 || 0.55.131 || 0.55.133 || 0.55.176 || 0.55.177 || 0.55.182 || 0.55.191 || 0.55.193 || 0.55.202 || 0.55.214 || 0.55.215 || 0.55.224 || 0.55.225 || 0.55.230 || 0.55.234 || 0.55.238 || 0.55.239 || 0.55.241 || 0.55.243 || 0.55.244 || 0.55.246 || 0.55.249 || 0.55.250 || 0.55.253 || 0.55.254 || 0.55.259 || 0.55.261 || 0.55.269 || 0.55.270 || 0.55.271 || 0.55.272 || 0.55.273 || 0.55.275 || 0.55.276 || 0.55.282 || 0.55.302 || 0.55.311 || 0.55.327 || 0.55.369 || 0.55.373 || 0.55.393 || 0.55.431 || 0.55.432 || 0.55.445 || 0.55.446 || 0.55.464 || 0.55.485 || 0.55.536'
+  # hikari 0.55.539 same-day pickup (hikari #1724 + release #1730): the
+  # status-message lane (`useStatusMessage` / `useStatusMessages`) that a
+  # page posts into the status bar's popover — words, never the light's
+  # colour — plus the per-scope / per-source ownership rules it landed with.
+  # This host's first consumer is the replay rail (see packages/webui's
+  # ReplayView). One lock resolution for the app, the console and the website.
+  - '@celestia-island/hikari@0.40.18 || 0.55.34 || 0.55.36 || 0.55.53 || 0.55.74 || 0.55.75 || 0.55.128 || 0.55.131 || 0.55.133 || 0.55.176 || 0.55.177 || 0.55.182 || 0.55.191 || 0.55.193 || 0.55.202 || 0.55.214 || 0.55.215 || 0.55.224 || 0.55.225 || 0.55.230 || 0.55.234 || 0.55.238 || 0.55.239 || 0.55.241 || 0.55.243 || 0.55.244 || 0.55.246 || 0.55.249 || 0.55.250 || 0.55.253 || 0.55.254 || 0.55.259 || 0.55.261 || 0.55.269 || 0.55.270 || 0.55.271 || 0.55.272 || 0.55.273 || 0.55.275 || 0.55.276 || 0.55.282 || 0.55.302 || 0.55.311 || 0.55.327 || 0.55.369 || 0.55.373 || 0.55.393 || 0.55.431 || 0.55.432 || 0.55.445 || 0.55.446 || 0.55.464 || 0.55.485 || 0.55.536 || 0.55.539'
   - '@celestia-island/tairitsu-transport@0.1.0'
   # Patched versions of the 2026-10 dev-toolchain advisories (undici/sharp/
   # brace-expansion) are younger than the minimum-release-age window.

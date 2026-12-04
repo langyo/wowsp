@@ -7,12 +7,13 @@
     "uploaders": "Uploaded as",
     "consentRecorded": "Terms accepted (v{version})",
     "consentMissing": "Sharing terms not yet accepted",
-    "credits": "Accepted replays",
+    "credits": "Replay sharing · {n} credited, {staged} staged",
     "staged": "Pending drain",
     "lastSync": "Last sync: {time}",
     "neverSynced": "Never synced",
     "refresh": "Sync",
-    "syncDone": "Synced"
+    "syncDone": "Synced",
+    "statusStale": "Replay sharing · {n} credited, {staged} staged — last read failed"
   },
   "consent": {
     "contains": "A replay file contains every player's nickname and account ID of that battle, plus the full chat log.",
@@ -66,7 +67,8 @@
     "manual": "Pick files…",
     "manualBadge": "Manual pick",
     "capRule": "{n}-point",
-    "epicenter": "Epicenter"
+    "epicenter": "Epicenter",
+    "resultsLane": "Replay sharing · {n} replays listed"
   },
   "upload": {
     "stage": {
