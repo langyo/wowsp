@@ -5,20 +5,44 @@
  * labelled and locked; the listing needs the Feishu contact scopes and
  * answers a `contact:…` error code until they are granted — surfaced
  * here with the grant guidance instead of a bare failure.
+ *
+ * 401 ≠ 403 (2026-12-04 family ruling; this view used to collapse both
+ * into "session lost", so a signed-in member without the right was kicked
+ * back to the sign-in card and signing in again changed nothing):
+ *
+ * - `unauthorized` (or a bare HTTP 401) — the session is GONE:
+ *   `onSessionLost()` sends the user to a fresh sign-in.
+ * - `forbidden` (or a bare HTTP 403) — the session is FINE and this
+ *   account may not do this: the view renders a LOCAL 403 landing instead
+ *   of a blank table or a bounce.
+ *
+ * ⚠ RESIDUAL (see the PR): the 403 landing is hand-built from
+ * `HkAuthScreen` + `HkAuthCard` + `HkAlert` ONLY UNTIL hikari ships a
+ * forbidden terminal state (hikari `HkAuthHandoff` `status="forbidden"`,
+ * in flight upstream). When that release lands, replace `ForbiddenLanding`
+ * with `<HkAuthHandoff status="forbidden">` and delete this note — do not
+ * keep two implementations of one auth state. The copy already lives in
+ * the shared table (`forbidden.*` in erp.json), so the swap is the
+ * component alone.
  */
 
-import { defineComponent, onMounted, ref } from "vue";
+import { computed, defineComponent, onMounted, ref } from "vue";
 import {
   HkAdminTablePage,
+  HkAlert,
   HButton,
+  HkAuthCard,
+  HkAuthScreen,
   HkConfirmDialog,
   HAvatar,
   useToast,
 } from "@celestia-island/hikari";
 
 import { getErpMembers, getErpUsers, setErpMember, type ErpOrgUser } from "@/shared/api";
+import { erpCopyFor, resolveConsoleLocale } from "@/shared/i18n";
 import { asIndexable } from "@/shared/typing";
 
+import { classifyAuthFailure } from "./authCopy";
 import { useConfirm } from "./confirm";
 
 const PAGE_SIZE = 50;
@@ -45,9 +69,30 @@ export default defineComponent({
 
     const { state: confirmState, confirm, onConfirm, onCancel } = useConfirm();
 
-    function isAuthErr(e: unknown): boolean {
-      const msg = e instanceof Error ? e.message : String(e);
-      return msg === "unauthorized" || msg === "forbidden" || msg === "HTTP 401" || msg === "HTTP 403";
+    const locale = resolveConsoleLocale();
+    const copy = computed(() => erpCopyFor(locale));
+
+    /** The account was refused THIS surface (session intact) — the local
+     *  403 landing replaces the table until 返回. */
+    const forbidden = ref(false);
+
+    /**
+     * Route an API failure to the surface it belongs to. 401 = the session
+     * died → sign in again; 403 = signed in, not allowed → the local 403
+     * landing (see the header). Everything else is the caller's error to
+     * show — this function returns false for it.
+     */
+    function routeAuthFailure(e: unknown): boolean {
+      const verdict = classifyAuthFailure(e);
+      if (verdict === "unauthorized") {
+        props.onSessionLost();
+        return true;
+      }
+      if (verdict === "forbidden") {
+        forbidden.value = true;
+        return true;
+      }
+      return false;
     }
 
     async function loadMembers(): Promise<void> {
@@ -56,11 +101,10 @@ export default defineComponent({
         members.value = res.members ?? [];
         admins.value = res.admins ?? [];
       } catch (e) {
-        if (isAuthErr(e)) {
-          props.onSessionLost();
-          return;
-        }
-        // Non-fatal: the grant column falls back to unknown (no marks).
+        // A refused grant column must not silently read as "nobody has
+        // access": 401 leaves, 403 lands on the refusal, and only a
+        // NON-auth failure falls back to unknown marks.
+        if (routeAuthFailure(e)) return;
         members.value = [];
         admins.value = [];
       }
@@ -76,10 +120,7 @@ export default defineComponent({
         pageToken.value = token;
         await loadMembers();
       } catch (e) {
-        if (isAuthErr(e)) {
-          props.onSessionLost();
-          return;
-        }
+        if (routeAuthFailure(e)) return;
         const msg = e instanceof Error ? e.message : String(e);
         error.value = msg.startsWith("contact:")
           ? `飞书通讯录读取失败（${msg.slice("contact:".length)}）：请在飞书开放平台为应用开通通讯录权限（contact:user.base:readonly 与 contact:department.base:readonly），并将通讯录数据权限设为「全部成员」后重试。`
@@ -129,10 +170,7 @@ export default defineComponent({
             members.value = res.members ?? [];
             toast.success(granted ? "已撤销权限" : "已授予权限");
           } catch (e) {
-            if (isAuthErr(e)) {
-              props.onSessionLost();
-              return;
-            }
+            if (routeAuthFailure(e)) return;
             toast.error(`操作失败：${e instanceof Error ? e.message : String(e)}`);
           } finally {
             savingId.value = null;
@@ -176,7 +214,48 @@ export default defineComponent({
       },
     };
 
-    return () => (
+    // The local 403 landing: hikari's auth shell + card (the family's
+    // surfaces — no bare text, no detached alert floating on the canvas),
+    // the reason as an icon-led alert stacked above the card in the
+    // screen's stage (HkAuthCard has neither an error slot nor a `top`
+    // slot — see ErpApp's header), and one way out. See the header's
+    // RESIDUAL note for the swap once upstream ships `status="forbidden"`.
+    // A VNode-producing function, called from the ONE render below: a
+    // nested component definition would remount (and re-fetch) on every
+    // parent render.
+    const forbiddenLanding = () => (
+      <HkAuthScreen>
+        {{
+          default: () => (
+            <div class="erp-auth-stack">
+              <HkAlert variant="error" message={copy.value.forbiddenDescription} />
+              <HkAuthCard title={copy.value.forbiddenTitle}>
+                {{
+                  footer: () => (
+                    <HButton
+                      variant="primary"
+                      block
+                      loading={loading.value}
+                      onClick={() => {
+                        forbidden.value = false;
+                        void load(null);
+                      }}
+                    >
+                      {copy.value.forbiddenBack}
+                    </HButton>
+                  ),
+                }}
+              </HkAuthCard>
+            </div>
+          ),
+        }}
+      </HkAuthScreen>
+    );
+
+    return () =>
+      forbidden.value ? (
+        forbiddenLanding()
+      ) : (
       <div class="erp-view">
         <HkAdminTablePage
           dense
@@ -226,6 +305,6 @@ export default defineComponent({
           onCancel={onCancel}
         />
       </div>
-    );
+      );
   },
 });

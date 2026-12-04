@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "導覽",
+    "loginTitle": "WoWSP 回饋後台",
+    "loginSubtitle": "使用飛書帳號登入後即可查看與處理回饋。",
+    "loginAction": "使用飛書登入",
+    "errorDenied": "此飛書帳號不在後台允許名單內，請聯絡維護者。",
+    "errorUnconfigured": "後台允許名單未設定，控制台預設關閉。把維護者的 open_id 寫入 ERP_ALLOWED_OPEN_IDS 後重試。",
+    "errorState": "登入回跳驗證未通過，本次沒有建立工作階段，請重試。",
+    "errorAccessDenied": "登入已取消，或飛書應用程式未獲授權。",
+    "errorUnknown": "登入失敗（{code}），請重試。",
+    "failedTitle": "登入未能完成",
+    "failedDescription": "飛書登入沒有建立工作階段。",
+    "expiredTitle": "工作階段已結束",
+    "expiredDescription": "控制台結束了這次工作階段。重新登入後即可繼續。",
+    "forbiddenTitle": "此帳號無權存取",
+    "forbiddenDescription": "你已登入，但目前帳號不能開啟這個頁面。若其它後台頁面也給出同樣的提示，代表此帳號需要更多權限，請聯絡維護者授予。",
+    "forbiddenBack": "返回控制台"
+  }
+}

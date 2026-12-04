@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "탐색",
+    "loginTitle": "WoWSP 피드백 콘솔",
+    "loginSubtitle": "Feishu 계정으로 로그인하면 피드백을 확인하고 처리할 수 있습니다.",
+    "loginAction": "Feishu로 로그인",
+    "errorDenied": "이 Feishu 계정은 콘솔 허용 목록에 없습니다. 관리자에게 추가를 요청하세요.",
+    "errorUnconfigured": "허용 목록이 설정되지 않아 콘솔이 기본적으로 닫혀 있습니다. 관리자가 ERP_ALLOWED_OPEN_IDS를 설정한 뒤 다시 시도하세요.",
+    "errorState": "로그인 왕복을 검증하지 못해 세션이 만들어지지 않았습니다. 다시 시도하세요.",
+    "errorAccessDenied": "로그인이 취소되었거나 Feishu 앱이 승인되지 않았습니다.",
+    "errorUnknown": "로그인에 실패했습니다({code}). 다시 시도하세요.",
+    "failedTitle": "로그인을 완료하지 못했습니다",
+    "failedDescription": "Feishu 로그인으로 세션이 만들어지지 않았습니다.",
+    "expiredTitle": "세션이 종료되었습니다",
+    "expiredDescription": "콘솔이 이 세션을 종료했습니다. 계속하려면 다시 로그인하세요.",
+    "forbiddenTitle": "이 계정에서는 사용할 수 없습니다",
+    "forbiddenDescription": "로그인은 되어 있지만 이 계정으로는 이 페이지를 열 수 없습니다. 다른 콘솔 페이지도 같은 응답을 준다면 이 계정에 권한 추가가 필요합니다. 관리자에게 요청하세요.",
+    "forbiddenBack": "콘솔로 돌아가기"
+  }
+}

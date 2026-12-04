@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "Navigation",
+    "loginTitle": "Console de retours WoWSP",
+    "loginSubtitle": "Connectez-vous avec un compte Feishu pour consulter et traiter les retours.",
+    "loginAction": "Se connecter avec Feishu",
+    "errorDenied": "Ce compte Feishu ne figure pas dans la liste d'autorisation de la console. Demandez à un mainteneur de l'ajouter.",
+    "errorUnconfigured": "La liste d'autorisation n'est pas configurée, la console est donc fermée par défaut. Un mainteneur doit renseigner ERP_ALLOWED_OPEN_IDS, puis réessayez.",
+    "errorState": "L'aller-retour de connexion n'a pas pu être vérifié, aucune session n'a été créée. Réessayez.",
+    "errorAccessDenied": "La connexion a été annulée, ou l'application Feishu n'a pas été autorisée.",
+    "errorUnknown": "Échec de la connexion ({code}). Réessayez.",
+    "failedTitle": "La connexion n'a pas pu aboutir",
+    "failedDescription": "La connexion Feishu n'a pas créé de session.",
+    "expiredTitle": "Votre session a pris fin",
+    "expiredDescription": "La console a mis fin à cette session. Reconnectez-vous pour continuer.",
+    "forbiddenTitle": "Indisponible pour ce compte",
+    "forbiddenDescription": "Vous êtes connecté, mais ce compte ne peut pas ouvrir cette page. Si d'autres pages de la console répondent de la même façon, ce compte a besoin de droits supplémentaires : demandez à un mainteneur de les accorder.",
+    "forbiddenBack": "Retour à la console"
+  }
+}

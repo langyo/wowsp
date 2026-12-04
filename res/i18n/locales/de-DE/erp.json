@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "Navigation",
+    "loginTitle": "WoWSP-Feedback-Konsole",
+    "loginSubtitle": "Mit einem Feishu-Konto anmelden, um Feedback zu sichten und zu bearbeiten.",
+    "loginAction": "Mit Feishu anmelden",
+    "errorDenied": "Dieses Feishu-Konto steht nicht auf der Zulassungsliste der Konsole. Bitte einen Maintainer, es hinzuzufügen.",
+    "errorUnconfigured": "Die Zulassungsliste ist nicht konfiguriert, deshalb ist die Konsole standardmäßig geschlossen. Ein Maintainer muss ERP_ALLOWED_OPEN_IDS setzen, danach erneut versuchen.",
+    "errorState": "Der Rückweg der Anmeldung konnte nicht geprüft werden, es wurde keine Sitzung angelegt. Bitte erneut versuchen.",
+    "errorAccessDenied": "Die Anmeldung wurde abgebrochen oder die Feishu-App wurde nicht autorisiert.",
+    "errorUnknown": "Anmeldung fehlgeschlagen ({code}). Bitte erneut versuchen.",
+    "failedTitle": "Anmeldung konnte nicht abgeschlossen werden",
+    "failedDescription": "Die Feishu-Anmeldung hat keine Sitzung erzeugt.",
+    "expiredTitle": "Deine Sitzung ist beendet",
+    "expiredDescription": "Die Konsole hat diese Sitzung beendet. Melde dich erneut an, um fortzufahren.",
+    "forbiddenTitle": "Für dieses Konto nicht verfügbar",
+    "forbiddenDescription": "Du bist angemeldet, aber dieses Konto darf diese Seite nicht öffnen. Antworten andere Seiten der Konsole genauso, braucht das Konto zusätzliche Rechte — bitte einen Maintainer, sie zu erteilen.",
+    "forbiddenBack": "Zurück zur Konsole"
+  }
+}

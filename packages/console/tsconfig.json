@@ -1,6 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
+    // "node" for the *.test.ts files that read res/i18n fixtures off disk,
+    // with the same pairing the webui's tests use (vite/client + node).
+    "types": ["vite/client", "node"],
     "paths": {
       "@/*": ["./src/*"],
       "@res/*": ["../../res/*"]

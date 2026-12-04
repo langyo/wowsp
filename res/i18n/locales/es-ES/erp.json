@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "Navegación",
+    "loginTitle": "Consola de comentarios de WoWSP",
+    "loginSubtitle": "Inicia sesión con una cuenta de Feishu para revisar y atender los comentarios.",
+    "loginAction": "Iniciar sesión con Feishu",
+    "errorDenied": "Esta cuenta de Feishu no está en la lista de permitidos de la consola. Pide a un mantenedor que la añada.",
+    "errorUnconfigured": "La lista de permitidos no está configurada, así que la consola está cerrada por defecto. Un mantenedor debe definir ERP_ALLOWED_OPEN_IDS y luego reintentar.",
+    "errorState": "No se pudo verificar el retorno del inicio de sesión, así que no se creó ninguna sesión. Inténtalo de nuevo.",
+    "errorAccessDenied": "El inicio de sesión se canceló, o la aplicación de Feishu no quedó autorizada.",
+    "errorUnknown": "El inicio de sesión falló ({code}). Inténtalo de nuevo.",
+    "failedTitle": "No se pudo completar el inicio de sesión",
+    "failedDescription": "El inicio de sesión con Feishu no creó una sesión.",
+    "expiredTitle": "Tu sesión ha terminado",
+    "expiredDescription": "La consola cerró esta sesión. Vuelve a iniciar sesión para continuar.",
+    "forbiddenTitle": "No disponible para esta cuenta",
+    "forbiddenDescription": "Has iniciado sesión, pero esta cuenta no puede abrir esta página. Si otras páginas de la consola responden igual, la cuenta necesita más permisos: pide a un mantenedor que los conceda.",
+    "forbiddenBack": "Volver a la consola"
+  }
+}

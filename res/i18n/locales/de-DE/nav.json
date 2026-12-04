@@ -1,0 +1,20 @@
+{
+  "dashboard": "My stats",
+  "playtime": "Playtime",
+  "meterShort": "Meter",
+  "viewSwitch": "Switch view",
+  "lookup": "Stats lookup",
+  "ships": "Ships",
+  "live": "Live battle",
+  "replay": "Replay review",
+  "tactics": "Tactics",
+  "resources": "Mods",
+  "settings": "Settings",
+  "home": "Home",
+  "openMenu": "Open menu",
+  "accountMenu": "Account & menu",
+  "menu": "Menu",
+  "back": "Back",
+  "liveRoster": "All Players",
+  "liveMine": "My Battle"
+}

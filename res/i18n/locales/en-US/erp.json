@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "navTitle": "Navigation",
+    "loginTitle": "WoWSP feedback console",
+    "loginSubtitle": "Sign in with a Feishu account to review and handle feedback.",
+    "loginAction": "Sign in with Feishu",
+    "errorDenied": "This Feishu account is not on the console's allowlist. Ask a maintainer to add you.",
+    "errorUnconfigured": "The allowlist is not configured, so the console is closed by default. A maintainer must set ERP_ALLOWED_OPEN_IDS, then try again.",
+    "errorState": "The sign-in round-trip could not be verified, so no session was created. Try again.",
+    "errorAccessDenied": "The sign-in was cancelled, or the Feishu app was not authorized.",
+    "errorUnknown": "Sign-in failed ({code}). Try again.",
+    "failedTitle": "Sign-in could not be completed",
+    "failedDescription": "The Feishu sign-in did not produce a session.",
+    "expiredTitle": "Your session ended",
+    "expiredDescription": "The console closed your session. Sign in again to continue.",
+    "forbiddenTitle": "Not available for this account",
+    "forbiddenDescription": "You are signed in, but this account may not open this page. Any other console page that answers the same way means the account needs more access — ask a maintainer to grant it.",
+    "forbiddenBack": "Back to the console"
+  }
+}
