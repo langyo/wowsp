@@ -1027,36 +1027,14 @@
      BEM block, is the surviving ancestor after the shell moved to
      hikari's HSettingsBody. */
 
-  /* Dashed add-path placeholder — the last row of the section; opens the
-     dialog hosting the detection / browse actions. Mirrors the running-row
-     dashed style (and the account list's add row). */
-  &__install-add {
+  /* The section's primary create action row (add a game path): a solid
+     labelled HkButton (the page-chrome ruling: the primary create is a
+     filled control with a visible title, never a bare plus), left-aligned
+     under the install cards so it reads as the list's own action. */
+  &__install-add-row {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    width: 100%;
-    padding: 0.55rem 0.75rem;
-    background: transparent;
-    border: 1px dashed rgb(var(--color-primary) / 40%);
-    border-radius: var(--radius-md);
-    color: rgb(var(--color-primary));
-    font-family: inherit;
-    font-size: var(--text-sm);
-    cursor: pointer;
-    transition:
-      border-color var(--duration-short) var(--ease-standard),
-      background var(--duration-short) var(--ease-standard);
-
-    &:hover {
-      border-color: rgb(var(--color-primary) / 70%);
-      background: rgb(var(--color-primary) / 5%);
-    }
-
-    &:focus-visible {
-      outline: 2px solid rgb(var(--color-primary));
-      outline-offset: 1px;
-    }
+    justify-content: flex-start;
+    padding-top: 0.15rem;
   }
 
   /* Stacked full-width actions inside the add-path dialog. */

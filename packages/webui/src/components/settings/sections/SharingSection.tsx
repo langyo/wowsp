@@ -17,8 +17,8 @@ import { useRouter } from "vue-router";
 import {
   Check,
   ChevronDown,
+  CloudUpload,
   FolderOpen,
-  RefreshCw,
   Upload,
   Wand2,
 } from "@lucide/vue";
@@ -36,6 +36,8 @@ import {
   HkStepFlow,
   HkTag,
   useToast,
+  PAGE_POLL_INTERVAL_MS,
+  useAutoRefresh,
 } from "@celestia-island/hikari";
 
 import { t } from "@/i18n";
@@ -564,8 +566,12 @@ export default defineComponent({
       return sum;
     });
 
-    /** Rescan the store's default list (every detected install's replays
-     *  folder) — the section may mount before the replay page ever did. */
+    /** Load the store's default list (every detected install's replays
+     *  folder) — the section may mount before the replay page ever did, and
+     *  a mount with nothing cached is the only caller: the manual "rescan"
+     *  button that used to re-run this is retired under the page-chrome
+     *  ruling (a wizard step that lists a fresh read is not a list page, so
+     *  it borrows the mount load rather than starting a lane of its own). */
     async function refreshList() {
       if (listLoading.value) return;
       listLoading.value = true;
@@ -689,6 +695,52 @@ export default defineComponent({
         (u) => u.realm === c.realm && u.name === c.name,
       );
     }
+
+    /** The two lanes this section owns (the page-chrome ruling retires
+     *  per-page refresh affordances, so what the buttons used to do has to
+     *  keep happening on its own). Both are gated on THIS section being the
+     *  pane the operator is looking at — the settings shell swaps content
+     *  under one window, so an ungated lane would poll from every other
+     *  settings page — and both keep their callback as an ARROW that
+     *  resolves the callee when the tick fires, never a hoisted reference
+     *  captured at lane-construction time.
+     *
+     *  - STATUS: the machine's credit total, staged bytes and last-sync
+     *    stamp are readouts the relay moves on its own.
+     *  - RESULTS: the wizard's replay list. Retiring the "重新扫描" button
+     *    without this would silently drop the "I just copied a replay in"
+     *    path — the same scenario the replay rail deliberately kept. */
+    const settingsUiLane = useSettingsUiStore();
+    // A REF, so landing on this section wakes both lanes immediately (a
+    // plain function is only re-read on the next beat).
+    const sharingVisible = computed(() => settingsUiLane.section === "sharing");
+    // The status card's own readout is in flight for a moment on mount and
+    // after every sync; a tick that lands in that window must SKIP rather
+    // than start a second state read on top of it.
+    const stateLoading = ref(false);
+    useAutoRefresh(
+      async () => {
+        if (stateLoading.value) return;
+        stateLoading.value = true;
+        try {
+          await refreshState();
+        } finally {
+          stateLoading.value = false;
+        }
+      },
+      {
+        intervalMs: PAGE_POLL_INTERVAL_MS,
+        visible: sharingVisible,
+        loading: stateLoading,
+        label: () => t("sharing.status.title"),
+      },
+    );
+    useAutoRefresh(() => refreshList(), {
+      intervalMs: PAGE_POLL_INTERVAL_MS,
+      visible: sharingVisible,
+      loading: listLoading,
+      label: () => t("sharing.select.rescan"),
+    });
 
     // ── lifecycle ─────────────────────────────────────────────────────────
     onMounted(() => {
@@ -1052,7 +1104,12 @@ export default defineComponent({
                 loading={syncing.value}
                 onClick={() => void syncMine()}
               >
-                <RefreshCw size={14} />
+                {/* An UPLOAD glyph, not the refresh arc: this button pushes
+                    the machine's queue to the relay (the RPC is
+                    contribution_sync_mine) and every locale already calls
+                    it "Sync" — the two-arrows-in-a-circle icon was the last
+                    piece still reading as a refresh button. */}
+                <CloudUpload size={14} />
                 {t("sharing.status.refresh")}
               </HkButton>
             </span>
@@ -1179,16 +1236,6 @@ export default defineComponent({
                                 <FolderOpen size={15} />
                                 {t("sharing.select.manual")}
                               </HkButton>
-                              {allReplays.value.length === 0 ? (
-                                <HkButton
-                                  variant="secondary"
-                                  loading={listLoading.value}
-                                  onClick={() => void refreshList()}
-                                >
-                                  <RefreshCw size={14} />
-                                  {t("sharing.select.rescan")}
-                                </HkButton>
-                              ) : null}
                             </div>
                           ),
                         }}
@@ -1210,15 +1257,6 @@ export default defineComponent({
                     >
                       <FolderOpen size={14} />
                       {t("sharing.select.manual")}
-                    </HkButton>
-                    <HkButton
-                      size="sm"
-                      variant="secondary"
-                      loading={listLoading.value}
-                      onClick={() => void refreshList()}
-                    >
-                      <RefreshCw size={14} />
-                      {t("sharing.select.rescan")}
                     </HkButton>
                     <ReplayListFilter
                       modeOptions={modeOptions.value}

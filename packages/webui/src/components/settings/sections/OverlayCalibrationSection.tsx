@@ -16,7 +16,7 @@
  *  reference image; the submitted box rescales onto the STORED entry, so
  *  editing never depends on the client currently running. */
 import { computed, defineComponent, onMounted, ref, watch, type PropType } from "vue";
-import { RefreshCw, SquarePen } from "@lucide/vue";
+import { SquarePen } from "@lucide/vue";
 import {
   HkButton,
   HkSettingsGroup,
@@ -24,6 +24,8 @@ import {
   HkSpinner,
   HkTag,
   useToast,
+  PAGE_POLL_INTERVAL_MS,
+  useAutoRefresh,
 } from "@celestia-island/hikari";
 
 import {
@@ -36,7 +38,7 @@ import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useConfigStore } from "@/stores/config";
 import { useManualLocateStore } from "@/stores/manualLocate";
-import { SETTINGS_ANCHOR_CALIBRATION_LIST } from "@/stores/settingsUi";
+import { SETTINGS_ANCHOR_CALIBRATION_LIST, useSettingsUiStore } from "@/stores/settingsUi";
 import PlatformIcon from "@/components/base/PlatformIcon";
 import ErrorCard from "@/components/base/ErrorCard";
 import OverlaySection from "@/components/settings/sections/OverlaySection";
@@ -133,6 +135,24 @@ export default defineComponent({
     // refresh. The section may not be mounted at submit time; that is
     // fine, the next mount re-reads anyway.
     watch(() => manualLocate.calibrationVersion, () => void refresh());
+
+    /** Keep the calibration list current without the toolbar's refresh
+     *  button (the page-chrome ruling retires per-page refresh
+     *  affordances): a calibration written by the in-game picker (or by
+     *  another window) lands without asking. Gated on THIS section being
+     *  the visible pane — the settings shell swaps content, so an ungated
+     *  lane would re-read the list from every other settings page. */
+    const settingsUi = useSettingsUiStore();
+    // A REF, so landing on this section wakes the lane immediately instead
+    // of leaving an empty card until the next beat (see hikari's visible
+    // option: a plain function is only re-read on the next tick).
+    const calibrationVisible = computed(() => settingsUi.section === "overlayCalibration");
+    useAutoRefresh(() => refresh(), {
+      intervalMs: PAGE_POLL_INTERVAL_MS,
+      visible: calibrationVisible,
+      loading,
+      label: () => t("settings.overlayCalibration"),
+    });
 
     /** Registered installs first (the game-path list's own order), then
      *  calibration files whose install is gone (backend's newest-first
@@ -329,20 +349,15 @@ export default defineComponent({
             data-settings-anchor={SETTINGS_ANCHOR_CALIBRATION_LIST}
           >
             <HkSettingsHint>{t("settings.overlayCalibrationDesc")}</HkSettingsHint>
-            <div class="calib-sec__toolbar">
-              <HkButton size="sm" variant="secondary" loading={loading.value} onClick={() => void refresh()}>
-                <RefreshCw size={13} />
-                {t("settings.overlayCalibrationRefresh")}
-              </HkButton>
-            </div>
             {loading.value && !loaded.value ? (
               <div class="calib-sec__state">
                 <HkSpinner size={16} tone="current" />
               </div>
             ) : loadError.value != null ? (
               // Never fetched successfully: show the failure instead of
-              // cards (see loadError) — the toolbar's refresh button above
-              // is the retry. The section title rides along as the card's
+              // cards (see loadError) — the polling lane re-reads on its
+              // next beat, so the card recovers by itself once the backend
+              // answers. The section title rides along as the card's
               // headline (it prefixed the old raw hint line).
               <ErrorCard error={loadError.value} title={t("settings.overlayCalibration")} />
             ) : cards.value.length === 0 ? (

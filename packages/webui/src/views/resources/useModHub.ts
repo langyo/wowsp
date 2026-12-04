@@ -2266,8 +2266,16 @@ export function useModHub() {
     if (bigCat.value === "beautify") void layerStack.refresh();
   }
 
+  /** The row's reload is IN FLIGHT. The installed side is a two-dataset
+   *  pass (the tree scan plus, on the layered view, the stack's own read),
+   *  so the stack's loading flag has to be part of the verdict: a bare
+   *  `scanning` check reported "idle" for the whole stack read, which is
+   *  what let a polling lane start a second reload underneath the first. */
   const refreshSpinning = computed(() =>
-    source.value === "online" ? catalogLoading.value : scanning.value,
+    source.value === "online"
+      ? catalogLoading.value
+      : scanning.value ||
+        (bigCat.value === "beautify" && layerStack.loading.value),
   );
   // The online catalog works without a game install; rescanning installed
   // mods needs the res_mods root, hence the asymmetric disable.

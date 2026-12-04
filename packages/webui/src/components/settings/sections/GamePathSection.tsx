@@ -132,12 +132,26 @@ export default defineComponent({
                 </HkButton>
               </div>
             ) : null}
-            {/* dashed add placeholder — the section's last row; opens the
-                dialog with the detection / browse actions instead of an
-                always-visible action row. */}
-            <button type="button" class="settings-modal__install-add" onClick={() => gamePaths.openAddPath()}>
-              <Plus size={14} /> {t("common.gamePath.addAction")}
-            </button>
+            {/* Adding a game path is an IN-CONTEXT ADD, not the page's
+                create action: hikari's page-chrome design doc exempts a
+                plus that adds a row to a sub-list inside an editor, dialog,
+                wizard or card — "In-context adds are exempt"
+                (docs/en/design/page-chrome.md, the "In-context adds are
+                exempt" paragraph, line 38) — so the top-right create cluster
+                governs PAGE-level creates, and a settings section is not a
+                page. It still follows the other
+                half of the rule: a filled control with a visible title,
+                never a bare plus. Opens the dialog hosting the detection /
+                browse actions instead of an always-visible action row. */}
+            <div class="settings-modal__install-add-row">
+              <HkButton
+                size="sm"
+                variant="primary"
+                onClick={() => gamePaths.openAddPath()}
+              >
+                <Plus size={14} /> {t("common.gamePath.addAction")}
+              </HkButton>
+            </div>
             {/* add-path dialog — re-detect installs or browse to a folder
                 manually; closes as soon as detection finishes / a folder is
                 actually applied (a cancelled picker or a failed scan keeps

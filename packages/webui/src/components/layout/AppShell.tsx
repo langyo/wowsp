@@ -38,6 +38,7 @@ import { setRuntimeKit } from "@/utils/shipKit";
 import { api } from "@/api";
 import { isMobileApp, isNative } from "@/utils/platform";
 import OnboardingWizard from "./OnboardingWizard";
+import ShellStatusLight from "./ShellStatusLight";
 import GamePathSetupModal from "@/components/gamedetect/GamePathSetupModal";
 import PluginInstallPromptModal from "@/features/replay/PluginInstallPromptModal";
 import DuplicateInstallPromptModal from "./DuplicateInstallPromptModal";
@@ -531,6 +532,16 @@ export default defineComponent({
               />
             </HkErrorBoundary>
           </HkScrollContainer>
+          {/* Footer-left status light. One job now that the per-page
+              refresh buttons are retired: a page whose polling lane fell
+              behind turns this dot YELLOW while the shell is still up, and
+              clicking it re-runs the stale lanes (2026-12-03 ruling). The
+              light is the ONLY user-visible signal that a list stopped
+              following its data — which is why the pages could lose their
+              buttons without losing the ability to recover. */}
+          <footer class="app-shell__foot">
+            <ShellStatusLight />
+          </footer>
         </main>
         <HkToast />
         {/* Blocking-toast host: mounts right after the transient stack so

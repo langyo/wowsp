@@ -23,11 +23,12 @@ import {
   HkMasterDetail,
   HkModal,
   HkScrollContainer,
-  HkSpinner,
   HkSwitch,
   HkTabs,
   HMenu,
   useBreakpoint,
+  PAGE_POLL_INTERVAL_MS,
+  useAutoRefresh,
 } from "@celestia-island/hikari";
 
 import AsyncSearchCombo from "@/components/search/AsyncSearchCombo";
@@ -169,6 +170,28 @@ export default defineComponent({
       importWizard.beginImportRootChange();
       if (root) void hub.scan();
     }, { flush: "sync" });
+
+    /** Keep the active source's list current without a refresh/rescan
+     *  button (the page-chrome ruling retires per-page refresh
+     *  affordances). The lane runs exactly what the retired button ran —
+     *  `hub.refresh()`, NOT the two branches retyped here: the installed
+     *  side has a second dataset (the layered/beautify stack's order and
+     *  winning counts) that a bare `scan()` never refreshed, so re-deriving
+     *  the source branches silently dropped half the old button.
+     *
+     *  Parked while a mod operation owns the tree (a sync, a migration, an
+     *  import) so a periodic rescan can never race an install that is still
+     *  writing files — those are also the moments the pane is not a passive
+     *  list. */
+    useAutoRefresh(() => hub.refresh(), {
+      intervalMs: PAGE_POLL_INTERVAL_MS,
+      visible: () =>
+        !hub.syncAllBusy.value &&
+        !wizard.migrating.value &&
+        !importWizard.importRunning.value,
+      loading: () => hub.refreshSpinning.value,
+      label: () => t("nav.resources"),
+    });
 
     function comboRenderItem(raw: unknown) {
       if (hub.source.value === "installed") {
@@ -646,9 +669,12 @@ export default defineComponent({
               renderPanels={false}
             />
 
-            {/* Source switch + the three tool triggers (search popup,
-                refresh/rescan, folder install) ride one row — all ghost
-                icon-button sized, the segmented group carries the height. */}
+            {/* Source switch + the two tool triggers (search popup, folder
+                install) ride one row — all ghost icon-button sized, the
+                segmented group carries the height. The refresh/rescan icon
+                that used to sit between them is retired: the list follows
+                its source on the visibility-aware polling lane started in
+                setup (the page-chrome ruling). */}
             <div class="resources-view__row">
               <div class="resources-view__rowmain">
                 <HkTabs
@@ -696,22 +722,6 @@ export default defineComponent({
                 align="right"
                 noResultsText={t("resources.empty")}
               />
-              <HkIconButton
-                size={24}
-                variant="ghost"
-                disabled={hub.refreshDisabled.value}
-                data-hint={hub.source.value === "online" ? t("resources.refresh") : t("resources.scan")}
-                aria-label={
-                  hub.source.value === "online" ? t("resources.refresh") : t("resources.scan")
-                }
-                onClick={hub.refresh}
-              >
-                {hub.refreshSpinning.value ? (
-                  <HkSpinner size="xs" tone="current" />
-                ) : (
-                  <RefreshCw size={15} />
-                )}
-              </HkIconButton>
               {/* 自定义导入安装: the custom-import wizard (three steps). The
                   plain whole-package folder install stays reachable from
                   the wizard's first step. */}

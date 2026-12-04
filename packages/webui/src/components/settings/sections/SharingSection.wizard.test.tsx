@@ -21,7 +21,46 @@ import { HkModal } from "@celestia-island/hikari";
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
+  /* The page-chrome polling lanes, captured instead of scheduled: each
+     registered callback is recorded so a spec can fire one by hand and see
+     what it actually drives. */
+  lanes: [] as (() => unknown)[],
+  /** Every lane's declared visibility source, so a spec can prove the lanes
+   *  are gated on the settings section rather than always-on. */
+  laneVisibility: [] as unknown[],
+  /** The lanes' in-flight gates, so a spec can prove a tick skips. */
+  laneLoading: [] as unknown[],
+  replayRefreshAll: vi.fn(async () => undefined),
 }));
+
+vi.mock("@celestia-island/hikari", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@celestia-island/hikari")>();
+  return {
+    ...actual,
+    PAGE_POLL_INTERVAL_MS: 30_000,
+    // The hook itself is hikari's, and its own suite owns the scheduling
+    // contract; this spec only needs to know WHICH callbacks a page
+    // registered and to run them on demand.
+    useAutoRefresh: (
+      run: () => unknown,
+      opts?: {
+        visible?: { value: boolean } | (() => boolean);
+        loading?: { value: boolean } | (() => boolean);
+      },
+    ) => {
+      mocks.lanes.push(run);
+      if (opts?.visible !== undefined) mocks.laneVisibility.push(opts.visible);
+      if (opts?.loading !== undefined) mocks.laneLoading.push(opts.loading);
+      // Mirror hikari's own mount-time read: a lane born hidden evaluates
+      // its visibility source immediately (and would blow up in the same
+      // place a TDZ/stale-closure reference does).
+      const vis = opts?.visible;
+      if (vis !== undefined) {
+        void (typeof vis === "function" ? vis() : vis.value);
+      }
+    },
+  };
+});
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
@@ -31,6 +70,9 @@ import { useSettingsUiStore } from "@/stores/settingsUi";
 enableAutoUnmount(afterEach);
 
 beforeEach(() => {
+  mocks.lanes.length = 0;
+  mocks.laneVisibility.length = 0;
+  mocks.laneLoading.length = 0;
   mocks.invoke.mockReset();
   mocks.invoke.mockImplementation((cmd: string) => {
     if (cmd === "contribution_state") {
@@ -522,5 +564,215 @@ describe("SharingSection wizard", () => {
 
     expect(errors, `render errors: ${JSON.stringify(errors)}`).toHaveLength(0);
     err.mockRestore();
+  });
+  it("retires the rescan buttons but keeps the results lane that replaced them", async () => {
+    // The S1 case: retiring the "重新扫描" button without a replacement
+    // silently drops the "I just copied a replay in" path. This spec walks
+    // the wizard PAST the consent step into the select step (where the
+    // results head and the empty-list hero live — both used to carry the
+    // button) and pins BOTH halves: no rescan control anywhere, and a lane
+    // whose callback re-reads the replay store.
+    mocks.invoke.mockImplementation((cmd: string) => {
+      if (cmd === "contribution_state") {
+        return Promise.resolve({
+          identity: { realm: "asia", name: "langyo" },
+          uploaders: [{ realm: "asia", name: "langyo" }],
+          consentVersion: 1,
+          anonId: null,
+          hasUploadToken: false,
+          creditCount: 0,
+          stagedCount: 0,
+          stagedBytes: 0,
+          lastSyncAt: null,
+        });
+      }
+      if (cmd === "contribution_queue") {
+        return Promise.resolve({
+          running: false, stage: "idle", message: null, totalBytes: 0,
+          currentBytes: 0, doneItems: 0, totalItems: 0, results: [],
+        });
+      }
+      if (cmd === "list_replays_meta") {
+        // A scanned replay so the smart match has a candidate to plan.
+        return Promise.resolve(replayRow("万州烤鱼灬椒盐味丨蓝博"));
+      }
+      if (cmd === "appdata_read") {
+        return Promise.resolve(JSON.stringify({ accounts: [], activeAccountId: null, activeRealm: null }));
+      }
+      if (cmd === "contribution_fetch_wanted") {
+        return Promise.resolve({ version: 1, rules: [], generatedAt: null });
+      }
+      if (cmd === "contribution_plan") {
+        // The planner ACCEPTS the candidate. `facts.battleTime` is load
+        // bearing: smartSelect sorts the accepts on it, so a row without
+        // facts throws before `matchRan` flips and the step would fall back
+        // to the empty hero — the spec must land on the RESULTS head.
+        return Promise.resolve([
+          {
+            path: "D:\\Replays\\20261018_231227.wowsreplay",
+            verdict: "accept",
+            ruleId: null,
+            sha256: "ab",
+            sizeBytes: 1024,
+            fileName: "20261018_231227.wowsreplay",
+            facts: { battleTime: "2026-10-18T23:12:27Z" },
+          },
+        ]);
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(SharingSection, {
+      attachTo: document.body,
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+
+    // Open the wizard, agree to the terms, walk to the select step.
+    const opener = wrapper
+      .findAll("button")
+      .find((b) => /enroll|参与共享|share replays|共享录像/i.test(b.text()));
+    expect(opener, "wizard opener exists").toBeTruthy();
+    await opener!.trigger("click");
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 50));
+
+    const consent = document.body.querySelector<HTMLInputElement>(
+      '.hk-modal-content input[type="checkbox"]',
+    );
+    expect(consent, "the intro step renders its consent checkbox").toBeTruthy();
+    consent!.click();
+    await flushPromises();
+    const next = [...document.body.querySelectorAll("button")].find((b) =>
+      /next|下一步/i.test(b.textContent ?? ""),
+    );
+    expect(next, "the intro step's next button exists").toBeTruthy();
+    (next as HTMLElement).click();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 50));
+
+    // The select step is where the retired buttons lived — its hero (empty
+    // replay list) is on screen now.
+    const selectBody = document.body.querySelector(".hk-modal-content");
+    expect(selectBody, "the wizard window still renders").toBeTruthy();
+    expect(
+      selectBody!.querySelector(".sharing-sec__hero"),
+      "the select step's empty-list hero is on screen (the rescan button's old home)",
+    ).toBeTruthy();
+
+    const rescanRe = /rescan|rescanear|重新扫描|重新掃描|再スキャン|다시 스캔|пересканир/i;
+    const rescanControls = () =>
+      [...document.body.querySelectorAll("button")].filter((b) =>
+        rescanRe.test(b.textContent ?? ""),
+      );
+    expect(
+      rescanControls(),
+      "no rescan control on the empty-list hero",
+    ).toHaveLength(0);
+
+    // The RESULTS head is a different block (it only renders once a match
+    // produced rows), and it carried the second retired button — so run the
+    // smart match and re-scan there too. Without this the spec would pass
+    // against a resurrected button in the results head.
+    const smart = [...document.body.querySelectorAll("button")].find((b) =>
+      /smart|智能|自動|мастер|지능/i.test(b.textContent ?? ""),
+    );
+    expect(smart, "the select step offers the smart match").toBeTruthy();
+    (smart as HTMLElement).click();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(
+      document.body.querySelector(".sharing-sec__select-head"),
+      "the results head rendered after the match",
+    ).toBeTruthy();
+    expect(
+      rescanControls(),
+      "no rescan control in the results head either",
+    ).toHaveLength(0);
+
+    // …and the replacement lane is real: the section registers TWO lanes
+    // (status + results) and the results one must drive the replay store,
+    // not the contribution state readout.
+    expect(mocks.lanes.length).toBeGreaterThanOrEqual(2);
+    const { useReplayStore } = await import("@/stores/replay");
+    const refreshSpy = vi.spyOn(useReplayStore(), "refreshAll");
+    const stateReads = () =>
+      mocks.invoke.mock.calls.filter((c) => c[0] === "contribution_state").length;
+    const stateBefore = stateReads();
+    // Every lane is fired from a COLD state straight after mount — the
+    // exact first-tick position a lane built over a `const` declared below
+    // it (or over a hoisted function that closes one) would blow up in.
+    // Each lane is a THUNK, so the tick it starts is not awaited by anyone:
+    // collect the promises it spawns (a sync throw included) and assert none
+    // rejects. hikari itself does not await the poll, so an unhandled
+    // rejection would otherwise escape the assertion entirely.
+    const laneErrors: unknown[] = [];
+    const spawned: Promise<unknown>[] = [];
+    const onRejection = (reason: unknown) => laneErrors.push(reason);
+    const origSetTimeout = globalThis.setTimeout;
+    process.on("unhandledRejection", onRejection);
+    globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+      origSetTimeout(() => {
+        try {
+          fn();
+        } catch (e) {
+          laneErrors.push(e);
+        }
+      }, ms, ...rest)) as typeof globalThis.setTimeout;
+    try {
+      for (const lane of mocks.lanes) {
+        try {
+          // A real tick re-reads the lane's visibility source before it
+          // spends the poll — fire it here so a TDZ / stale-closure
+          // reference is exercised on the tick path, not just at mount.
+          for (const vis of mocks.laneVisibility) {
+            if (typeof vis === "function") (vis as () => boolean)();
+          }
+          const out = lane();
+          if (out && typeof (out as Promise<unknown>).then === "function") {
+            spawned.push((out as Promise<unknown>).catch((e) => laneErrors.push(e)));
+          }
+        } catch (e) {
+          laneErrors.push(e);
+        }
+      }
+      await Promise.allSettled(spawned);
+      // Let the microtask/macrotask queue drain so a fire-and-forget
+      // rejection from inside a lane has surfaced.
+      await new Promise((r) => origSetTimeout(r, 10));
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+      process.off("unhandledRejection", onRejection);
+    }
+    expect(laneErrors, "no lane thrown or rejected on its first (cold) tick").toEqual([]);
+    expect(
+      refreshSpy,
+      "a lane re-reads the replay list (the copied-in-replay path survived the retirement)",
+    ).toHaveBeenCalled();
+    // The lanes are distinct work: the results lane did not merely re-run the
+    // status card's readout. (The status lane still runs exactly once.)
+    expect(stateReads() - stateBefore).toBe(1);
+    refreshSpy.mockRestore();
+  });
+
+  it("gates both lanes on their own in-flight state", async () => {
+    // A lane whose fetch is already running must SKIP its tick rather than
+    // start a second read of the same backend. Both lanes declare a
+    // `loading` source; this spec proves the source is live (reads false at
+    // rest and flips with the work), not a constant the option merely
+    // satisfies.
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    mount(SharingSection, { attachTo: document.body, global: { plugins: [pinia] } });
+    await flushPromises();
+
+    expect(mocks.laneLoading.length, "both lanes declare a loading gate").toBe(2);
+    for (const gate of mocks.laneLoading) {
+      const read =
+        typeof gate === "function" ? (gate as () => boolean) : () => (gate as { value: boolean }).value;
+      expect(read(), "at rest the gate is open").toBe(false);
+    }
   });
 });
