@@ -39,14 +39,15 @@
  * relay or Feishu forwards is worded by `oauthErrorText` against the
  * upstream `KNOWN_OAUTH_ERROR_CODES` (37 codes — RFC 6749 §4.1.2.1 +
  * §5.2, RFC 9101, RFC 6750, OIDC Core §3.1.2.6 and the family's hand-off
- * reasons), in the dialect hikari's own locale context carries. Two
- * member sets collide with the worker's vocabulary and the collision is
- * resolved by ORDER, never by the upstream table (`authErrorText`):
- * the worker's reasons come first (its `state` is the CSRF leg, not
- * OIDC's "response no longer valid"), so a code this host words locally
- * can never read as the upstream sentence. Nothing the worker mints is
- * pushed upstream either: those nine reasons are this relay's wire
- * vocabulary and only one host speaks it.
+ * reasons), in the dialect hikari's own locale context carries. FIVE of
+ * the worker's nine literals (`state`, `code`, `token`, `unconfigured`,
+ * `denied`) are also upstream members with different meanings, and the
+ * collision is resolved by ORDER, never by the upstream table
+ * (`authErrorText`): the worker's reasons come first (its `state` is the
+ * CSRF leg, not OIDC's "response no longer valid"), so a code this host
+ * words locally can never read as the upstream sentence. Nothing the
+ * worker mints is pushed upstream either: those nine reasons are this
+ * relay's wire vocabulary and only one host speaks it.
  *
  * An unknown reason must still render a readable sentence (never a bare
  * token) — that is `errorUnknown`, the last line of defence for a server
@@ -594,69 +595,74 @@ export function normalizeReason(reason: string | null | undefined): string {
  *  `includes`, this answers the question the branch below actually asks. */
 const UPSTREAM_CODES: ReadonlySet<string> = new Set(KNOWN_OAUTH_ERROR_CODES);
 
-/** The hikari locale bundle is loaded lazily (`setLocale` awaits a dynamic
- *  import) and the copy has to be right on the FIRST call, so the load is
- *  awaited through one in-flight promise per locale. */
-const hikariDialects = new Map<string, Promise<void>>();
+/** Point hikari's module i18n context at `dialect`, once per dialect.
+ *
+ *  hikari 0.55.543's `setLocale` is SYNCHRONOUS in effect: the locale
+ *  bundles come from an eager `import.meta.glob` that runs at module load,
+ *  so the catalogue is built on the spot (`buildLocaleMessages`) and the
+ *  active tables are swapped inside the call. The `async` signature is the
+ *  API shape, not a load — so an `await` here is not what makes the
+ *  dialect apply, and there is no "fire and forget renders the previous
+ *  dialect" failure to defend against. */
+const hikariDialects = new Set<string>();
 
-function loadHikariDialect(dialect: string): Promise<void> {
-  let loading = hikariDialects.get(dialect);
-  if (!loading) {
-    loading = setHikariLocale(dialect).catch(() => {
-      // A failed load leaves hikari on English; the RFC sentence must
-      // still render, so the failure is not rethrown into the screen.
-      hikariDialects.delete(dialect);
-    });
-    hikariDialects.set(dialect, loading);
-  }
-  return loading;
+function applyHikariDialect(dialect: string): void {
+  if (hikariDialects.has(dialect)) return;
+  setHikariLocale(dialect).catch(() => {
+    // A catalog that failed to apply leaves hikari on whatever it had; the
+    // RFC sentence must still render, so the failure is not thrown into
+    // the screen and the dialect is retried on the next call.
+    hikariDialects.delete(dialect);
+  });
+  hikariDialects.add(dialect);
 }
 
 /** A translator BOUND to one dialect, or `null` when hikari did not take
- *  it. `setLocale` re-wraps everything it stores in a Vue reactive proxy,
- *  so a translator reading hikari's `useI18n().t` is NOT guaranteed to read
- *  the dialect just set — `activeLocale()` round-trips through that same
- *  proxy and can answer correctly while the messages are a load behind.
- *  A snapshot is immune: capture, set, read back, keep only if it landed.
+ *  it (`setLocale` stores its tables behind a Vue reactive proxy, so the
+ *  dialect is read back rather than assumed).
  *
- *  The snapshot also preserves hikari's own lookup order (locale bundle,
- *  then its bundled `en`), so an RFC sentence never falls back to the
- *  module constant where hikari has copy. The value hikari would render
- *  for a code this dialect lacks is exactly that constant. */
+ *  THE KEYS ARE HIKARI'S, WHOLE. `oauthErrorText` hands its translator
+ *  `hikari::oauthError.<code>` / `hikari::oauthError.unknown` — not the
+ *  bare wire code. A snapshot keyed by `code` therefore answers every
+ *  lookup with `undefined` and the `?? fallback` renders hikari's ENGLISH
+ *  constant in every locale: the switch looks wired, tests pass, and no
+ *  translation ever reaches the screen. The snapshot is keyed by the key
+ *  `t` was asked for, verbatim.
+ *
+ *  The snapshot also preserves hikari's own lookup order (the active
+ *  locale's catalogue, then its bundled `en`), so a code the dialect lacks
+ *  reads exactly what hikari's `t` would have returned. */
 function snapshotTranslator(dialect: string): OAuthErrorTranslate | null {
   const seen: Record<string, string> = {};
   try {
     const context = useI18n();
     if (context.locale !== dialect) return null;
     for (const code of KNOWN_OAUTH_ERROR_CODES) {
-      seen[code] = context.t(`hikari::oauthError.${code}`, oauthErrorText(code));
+      const key = `hikari::oauthError.${code}`;
+      seen[key] = context.t(key, oauthErrorText(code));
     }
-    seen.unknown = context.t("hikari::oauthError.unknown", oauthErrorText(""));
+    const unknown = "hikari::oauthError.unknown";
+    seen[unknown] = context.t(unknown, oauthErrorText(""));
   } catch {
     return null;
   }
-  return (key, fallback) =>
-    key === "hikari::oauthError.unknown" ? (seen.unknown ?? fallback) : (seen[key] ?? fallback);
+  return (key, fallback) => seen[key] ?? fallback;
 }
 
-/** `dialect → translator`, or the in-flight load that will produce it. */
-const hikariTranslators = new Map<string, Promise<OAuthErrorTranslate | null>>();
+/** `dialect → translator`. A miss (`null`) is not cached: the dialect is
+ *  retried on the next call instead of pinning every later RFC sentence to
+ *  English. */
+const hikariTranslators = new Map<string, OAuthErrorTranslate | null>();
 
-/** The translator for hikari's DIALECT of `locale` — the locale bundle is
- *  awaited (never fired and forgotten: a forgotten load renders the
- *  PREVIOUS dialect's sentence for the first RFC code after a switch). */
-function hikariTranslatorOf(dialect: string): Promise<OAuthErrorTranslate | null> {
-  let translator = hikariTranslators.get(dialect);
-  if (!translator) {
-    translator = loadHikariDialect(dialect)
-      .then(() => snapshotTranslator(dialect))
-      .then((bound) => {
-        // Did not take: leave nothing cached for the retry to trust.
-        if (!bound) hikariTranslators.delete(dialect);
-        return bound;
-      });
-    hikariTranslators.set(dialect, translator);
+/** Apply the dialect, then snapshot its catalogues. */
+function hikariTranslatorOf(dialect: string): OAuthErrorTranslate | null {
+  if (hikariDialects.has(dialect)) {
+    const cached = hikariTranslators.get(dialect);
+    return cached ?? null;
   }
+  applyHikariDialect(dialect);
+  const translator = snapshotTranslator(dialect);
+  if (translator) hikariTranslators.set(dialect, translator);
   return translator;
 }
 
@@ -668,14 +674,14 @@ function hikariTranslatorOf(dialect: string): Promise<OAuthErrorTranslate | null
  *  the translator is built from there rather than mounted through a
  *  composable: this module is a pure function of (code, locale) by contract
  *  (no Vue, no component context), and a translator call is what makes the
- *  dialect reach the screen at all (hikari's own `en` bundle would win over
- *  its named-constant fallback otherwise).
+ *  dialect reach the screen at all (hikari's `en` bundle would otherwise
+ *  win over its named-constant fallback).
  *
  *  Reading hikari's module state is sanctioned: `useI18n` is a thin reader
- *  over that state, and the snapshot above re-checks it before trusting it. */
-async function upstreamErrorText(code: string, locale: string): Promise<string> {
-  const dialect = hikariLocaleOf(locale);
-  const translate = await hikariTranslatorOf(dialect);
+ *  over that state, and the snapshot above re-checks it before trusting
+ *  it. Synchronous, because `setLocale` is (see `applyHikariDialect`). */
+function upstreamErrorText(code: string, locale: string): string {
+  const translate = hikariTranslatorOf(hikariLocaleOf(locale));
   return oauthErrorText(code, translate ?? undefined);
 }
 
@@ -686,8 +692,9 @@ async function upstreamErrorText(code: string, locale: string): Promise<string> 
  * by a later step, and the last step is the only one that shows the code:
  *
  *   1. the RELAY WORKER's nine reasons (its own wire vocabulary — `state`,
- *      `code`, `token`, `denied`, … are also upstream members, but they
- *      mean different things there, so they are answered HERE first);
+ *      `code`, `token`, `unconfigured`, `denied` are also upstream members,
+ *      but they mean different things there, so they are answered HERE
+ *      first);
  *   2. the `profile<N>` family (the provider's numeric code rides it);
  *   3. `access_denied`, the one RFC code with local copy;
  *   4. the UPSTREAM table, for every other RFC code the standard sets
@@ -696,14 +703,11 @@ async function upstreamErrorText(code: string, locale: string): Promise<string> 
  *   6. `errorUnknown` — the last line of defence, and the only sentence
  *      that carries the raw code in its `{code}` slot.
  *
- * Async because step 4 words the code from hikari's own catalog, and that
- * catalog's locale bundle loads on demand (see `upstreamErrorText`). Every
- * other step answers synchronously inside the same promise.
+ * Step 4 reads hikari's catalogue for the console's dialect (see
+ * `upstreamErrorText`); hikari's catalogues are eager, so the whole
+ * function stays synchronous — no Promise reaches a render.
  */
-export async function authErrorText(
-  reason: string | null | undefined,
-  locale: string,
-): Promise<string> {
+export function authErrorText(reason: string | null | undefined, locale: string): string {
   const copy = copyFor(locale);
   const code = normalizeReason(reason);
   const key = RELAY_REASON_KEYS[code];

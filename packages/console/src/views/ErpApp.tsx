@@ -159,21 +159,12 @@ export default defineComponent({
 
     const copy = computed(() => erpCopyFor(locale));
 
-    // The sentence for the current reason. `authErrorText` is async because
-    // an RFC code is worded from hikari's own catalog, whose locale bundle
-    // loads on demand — the render reads this ref, and the reason (never
-    // the whole app) re-words when the code or the dialect changes.
-    const reasonText = ref("");
-    watch(
-      loginReason,
-      (reason) => {
-        const want = reason;
-        void authErrorText(reason, locale).then((text) => {
-          // A newer reason already claimed the ref: this answer is stale.
-          if (loginReason.value === want) reasonText.value = text;
-        });
-      },
-      { immediate: true },
+    // The sentence for the current reason. `authErrorText` is a sync
+    // (code, locale) function — an RFC code is worded from hikari's own
+    // catalogue, which is eager — so the render can ask for it directly;
+    // the computed keeps the wording to the reason, never the whole app.
+    const reasonText = computed(() =>
+      loginReason.value ? authErrorText(loginReason.value, locale) : "",
     );
 
     // Both per-view filters ride the header's centre group, so their
