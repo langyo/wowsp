@@ -12,7 +12,11 @@
  * and an unknown locale must both still render a sentence.
  *
  * MUT anchors: `MUT:missing-key-blank` (drop the per-locale fill),
- * `MUT:unknown-code-raw` (return the raw reason instead of a sentence).
+ * `MUT:unknown-code-raw` (return the raw reason instead of a sentence),
+ * `MUT:probe-code-unknown` (swap the upstream table's export for an empty
+ * one: `invalid_grant` falls back to `errorUnknown` and the pin goes red),
+ * `MUT:dialect-english` (hand `oauthErrorText` a hard-coded English
+ * translator: the RFC sentence stops following the console locale).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -20,6 +24,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { KNOWN_OAUTH_ERROR_CODES, oauthErrorText, useI18n } from "@celestia-island/hikari";
+
+import { hikariLocaleOf } from "@/shared/hikariLocale";
 import { ERP_TABLE, erpCopyFor } from "@/shared/i18n";
 
 import {
@@ -37,10 +44,15 @@ import {
   type ErpAuthCopy,
 } from "./authCopy";
 
-/** Twice `src/views/erp` → the console package root. */
-const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** Three hops up from this file (`erp` → `views` → `src` → the package
+ *  root) — the file sits at `src/views/erp/<this>`, so the comment's old
+ *  "twice" was a naming error, not a live bug: every consumer below
+ *  (`LOCALES_DIR`, `WORKER_SRC`) was written two hops BACK from the
+ *  package root to compensate. Both are now named what they are, which is
+ *  a cleanup — the master suite was green at the time. */
+const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** …and the repository's locale tree. */
-const LOCALES_DIR = join(PKG_DIR, "..", "..", "..", "res", "i18n", "locales");
+const LOCALES_DIR = join(PKG_DIR, "..", "..", "res", "i18n", "locales");
 const readCopy = (locale: string): ErpAuthCopy =>
   (JSON.parse(readFileSync(join(LOCALES_DIR, locale, "erp.json"), "utf8")) as { auth: ErpAuthCopy })
     .auth;
@@ -174,18 +186,10 @@ describe("the worker's whole mint vocabulary is worded (MUT:worker-verb-not-mapp
   // relay starts minting tomorrow shows up as a RED here rather than as a raw
   // token on someone's screen. Source of truth:
   // packages/pairing-relay/crates/relay-worker/src/erp.rs `login_failed` calls.
-  // `PKG_DIR` is `packages/console`; the relay worker crate is its SIBLING
-  // under `packages/`, so this is `../pairing-relay/…` — i.e. two hops back
-  // from `src/views/erp`.
-  const WORKER_SRC = join(PKG_DIR, "..", "..", "pairing-relay", "crates", "relay-worker", "src", "erp.rs");
-
-  /** Every `login_failed(&origin, "<lit>")` literal, plus the one format! family. */
-  function mintedReasons(): { literals: string[]; profileFamily: boolean } {
-    const src = readFileSync(WORKER_SRC, "utf8");
-    const literals = [...src.matchAll(/login_failed\(&origin, "([a-z-]+)"\)/g)].map((m) => m[1]);
-    const profileFamily = /format!\("profile\{api_code\}"\)/.test(src);
-    return { literals, profileFamily };
-  }
+  // The extraction lives in `workerReasons()` above: `PKG_DIR` is
+  // `packages/console`, so the relay worker crate is its sibling one hop
+  // back (`packages/pairing-relay/…`).
+  const mintedReasons = workerReasons;
 
   it("every login_failed literal in the worker resolves to copy, not to errorUnknown", () => {
     const { literals, profileFamily } = mintedReasons();
@@ -217,7 +221,7 @@ describe("the worker's whole mint vocabulary is worded (MUT:worker-verb-not-mapp
   it("the profile<N> family keeps the sentence and only the number rides {code}", () => {
     const code = fallbackCopy("en-US").errorProfileCode;
     expect(authErrorText("profile10005", "en-US")).toBe(code.replace("{code}", "10005"));
-    expect(authErrorText("profile10005", "en-US").startsWith("10005")).toBe(false);
+    expect((authErrorText("profile10005", "en-US")).startsWith("10005")).toBe(false);
     // The two dash-suffixed reasons are NAMED members, not this family.
     expect(authErrorText("profile-net", "en-US")).toBe(fallbackCopy("en-US").errorProfileNet);
     expect(authErrorText("profile-shape", "en-US")).toBe(fallbackCopy("en-US").errorProfileShape);
@@ -246,6 +250,244 @@ describe("the worker's whole mint vocabulary is worded (MUT:worker-verb-not-mapp
     for (const reason of reasons) {
       expect(authErrorText(reason, "zh-CN"), reason).not.toBe(authErrorText(reason, "en-US"));
       expect(authErrorText(reason, "ja-JP"), reason).not.toBe(authErrorText(reason, "en-US"));
+    }
+  });
+});
+
+/** The relay worker's source — the wire vocabulary's only authority. */
+const WORKER_SRC = join(
+  PKG_DIR,
+  "..",
+  "pairing-relay",
+  "crates",
+  "relay-worker",
+  "src",
+  "erp.rs",
+);
+
+/** Every `login_failed(&origin, "<lit>")` literal in the worker. */
+function relayLiterals(): string[] {
+  return [...readFileSync(WORKER_SRC, "utf8").matchAll(/login_failed\(&origin, "([a-z-]+)"\)/g)].map(
+    (m) => m[1],
+  );
+}
+
+/** The worker's literals plus the `profile<N>` family it formats. */
+function workerReasons(): { literals: string[]; profileFamily: boolean } {
+  const src = readFileSync(WORKER_SRC, "utf8");
+  return { literals: relayLiterals(), profileFamily: /format!\("profile\{api_code\}"\)/.test(src) };
+}
+
+/** The copy key the module words a relay literal under — the pairing is
+ *  read back through `authErrorText` in the test below; this is only the
+ *  lookup the expectation is built from. */
+function relayKeyOf(reason: string): string {
+  const keys: Record<string, string> = {
+    state: "errorState",
+    config: "errorConfig",
+    code: "errorCode",
+    token: "errorToken",
+    "profile-net": "errorProfileNet",
+    "profile-shape": "errorProfileShape",
+    unconfigured: "errorUnconfigured",
+    denied: "errorDenied",
+  };
+  return keys[reason] ?? "";
+}
+
+/** The installed hikari's version, read from the tarball's manifest. */
+function hikariPackageVersion(): string {
+  const manifest = join(PKG_DIR, "node_modules", "@celestia-island", "hikari", "package.json");
+  return (JSON.parse(readFileSync(manifest, "utf8")) as { version: string }).version;
+}
+
+/** `KNOWN_OAUTH_ERROR_CODES`' element type, without importing it twice. */
+type KnownCodes = readonly string[];
+
+describe("the upstream RFC table is what words a provider's code", () => {
+  // The runtime self-check (ayane #91): the import must BE hikari's
+  // function, not a local stand-in, and the tarball on disk must be the
+  // release that carries the 37-code table. A green suite against the
+  // wrong artifact is the failure mode this pins.
+  const hikariVersion = (): number[] =>
+    hikariPackageVersion().split("-")[0].split(".").map(Number);
+  /** `a >= b` on dotted numeric versions. */
+  const atLeast = (have: number[], want: number[]): boolean => {
+    for (let i = 0; i < Math.max(have.length, want.length); i++) {
+      const a = have[i] ?? 0;
+      const b = want[i] ?? 0;
+      if (a !== b) return a > b;
+    }
+    return true;
+  };
+
+  it("the installed hikari carries the error table (not a local copy)", () => {
+    expect(typeof oauthErrorText).toBe("function");
+    expect(Array.isArray(KNOWN_OAUTH_ERROR_CODES)).toBe(true);
+    expect<KnownCodes>(KNOWN_OAUTH_ERROR_CODES).toContain("invalid_grant");
+    // The 0.55.543 floor is the release that carries the whole 37-code
+    // table (0.55.540 shipped a shorter one); a lock that resolves BELOW
+    // it typechecks and even passes the echo pins, and is still wrong.
+    expect(atLeast(hikariVersion(), [0, 55, 543]), `hikari ${hikariPackageVersion()}`).toBe(
+      true,
+    );
+  });
+
+  it("an RFC code the standard sets name is worded upstream — never `(code)`", () => {
+    // `invalid_grant` is RFC 6749 §5.2's token-endpoint code: the one a
+    // relay reports after a replayed code, i.e. exactly the case a user
+    // needs a sentence for. It is NOT a relay-worker reason.
+    const text = authErrorText("invalid_grant", "en-US");
+    expect(text).not.toContain("invalid_grant");
+    expect(text).not.toBe(fallbackCopy("en-US").errorUnknown.replace("{code}", "invalid_grant"));
+    expect(text.startsWith("Sign-in failed")).toBe(false);
+    // …and it is the upstream table's sentence, not a paraphrase of it.
+    expect(text).toBe(oauthErrorText("invalid_grant", useI18n().t));
+    // The whole §5.2 / OIDC / bearer surface is reachable, not just one code.
+    for (const code of ["invalid_scope", "consent_required", "temporarily_unavailable", "insufficient_scope"]) {
+      const sentence = authErrorText(code, "en-US");
+      expect(sentence, `${code} fell through to errorUnknown`).not.toContain(`(${code})`);
+      expect(sentence, `${code} is not the upstream sentence`).toBe(oauthErrorText(code, useI18n().t));
+    }
+  });
+
+  it("the relay's own reasons win over the upstream table — same spelling, different meaning", () => {
+    // Five of the relay's nine literals are ALSO upstream members, with
+    // different meanings: its `state` is OIDC's "response no longer
+    // valid", this relay's is the CSRF leg. The layering order is the only
+    // thing that keeps them apart, so both halves are pinned.
+    const { literals } = workerReasons();
+    const upstreamOnly = literals.filter((r: string) => KNOWN_OAUTH_ERROR_CODES.includes(r as never));
+    expect(upstreamOnly.sort(), "the collision this order exists for").toEqual([
+      "code",
+      "denied",
+      "state",
+      "token",
+      "unconfigured",
+    ]);
+    for (const reason of literals) {
+      const local = authErrorText(reason, "en-US");
+      const copy = fallbackCopy("en-US");
+      const expected =
+        reason === "profile-net"
+          ? copy.errorProfileNet
+          : reason === "profile-shape"
+            ? copy.errorProfileShape
+            : (copy as unknown as Record<string, string>)[relayKeyOf(reason)];
+      expect(local, `relay "${reason}"`).toBe(expected);
+      // A colliding literal must NOT read as the upstream sentence.
+      if (upstreamOnly.includes(reason)) {
+        expect(local, `relay "${reason}" was reworded upstream`).not.toBe(
+          oauthErrorText(reason, useI18n().t),
+        );
+      }
+    }
+    // The named pin from the task: `state` stays the local CSRF sentence.
+    const zhState = authErrorText("state", "zh-CN");
+    expect(zhState).toBe(fallbackCopy("zh-CN").errorState);
+    expect(zhState).not.toBe(oauthErrorText("state", useI18n().t));
+  });
+
+  it("a code the table does NOT name keeps the console's own fail-open sentence", () => {
+    // `errorUnknown` says "…Try again."; upstream's generic sentence says
+    // "Unknown sign-in error" with no recovery advice. The raw code rides
+    // the local sentence, exactly as #2165 shipped it.
+    const text = authErrorText("feishu_tenant_mismatch", "en-US");
+    expect(text).toBe(
+      fallbackCopy("en-US").errorUnknown.replace("{code}", "feishu_tenant_mismatch"),
+    );
+    expect(text).not.toBe(oauthErrorText("feishu_tenant_mismatch", useI18n().t));
+  });
+
+  it("an RFC sentence follows the CONSOLE locale, not hikari's default", () => {
+    const code = "invalid_scope";
+    // The mapping is the whole truth about WHICH dialect a console locale
+    // reads. hikari ships ELEVEN directories — `en`, `es`, `fr`, `ja`,
+    // `ko`, `ru`, `zh-Hans`, `zh-Hant`, `de`, `ar`, `pt` — so every console
+    // locale except an unknown tag has real copy upstream, and a mapping
+    // that dropped `de`/`ar`/`pt` silently sent three languages to English.
+    expect(hikariLocaleOf("zh-CN")).toBe("zh-Hans");
+    expect(hikariLocaleOf("zh-TW")).toBe("zh-Hant");
+    expect(hikariLocaleOf("ja-JP")).toBe("ja");
+    expect(hikariLocaleOf("ru-RU")).toBe("ru");
+    expect(hikariLocaleOf("de-DE")).toBe("de");
+    expect(hikariLocaleOf("ar-SA")).toBe("ar");
+    expect(hikariLocaleOf("pt-BR")).toBe("pt");
+    // …and the fallback is reserved for a tag hikari has no directory for.
+    expect(hikariLocaleOf("xx-YY")).toBe("en");
+
+    // The English answer is the one computable without asking hikari: the
+    // table constant. A branch that forgot to reach the upstream table (or
+    // a stand-in that is not hikari's function) cannot produce it.
+    const en = authErrorText(code, "en-US");
+    expect(en).toBe(oauthErrorText(code));
+    expect(en).not.toContain("invalid_scope");
+
+    // THE pin. A translator keyed by the bare wire code instead of
+    // hikari's `hikari::oauthError.<code>` answers every lookup with
+    // `undefined`, `oauthErrorText`'s `?? fallback` renders the English
+    // constant, and the screen is English in every locale while every
+    // other assertion above still holds. Real catalogue text is the only
+    // thing that catches it.
+    const zh = authErrorText(code, "zh-CN");
+    const zhTw = authErrorText(code, "zh-TW");
+    const ja = authErrorText(code, "ja-JP");
+    expect(zh, "zh-CN must read Chinese, not hikari's English fallback").toMatch(
+      /[\u4e00-\u9fff]/,
+    );
+    expect(ja, "ja-JP must reach hikari's ja catalogue").toMatch(/[\u3040-\u30ff]/);
+    expect(zh).not.toBe(en);
+    expect(ja).not.toBe(en);
+    // Traditional and Simplified are different catalogues upstream, so the
+    // zh script pin holds for both console spellings.
+    expect(zhTw).toMatch(/[\u4e00-\u9fff]/);
+    expect(zhTw).not.toBe(zh);
+  });
+
+  it("the mapping covers every directory the installed hikari actually ships", () => {
+    // The whitelist in `shared/hikariLocale.ts` is a hand-kept list, and it
+    // was ALREADY one language short three times over (`de`, `ar`, `pt`
+    // shipped and were mapped to `en`). Read the release's own locale
+    // directory set and require a mapping for each — a new hikari language
+    // must show up here as a missing mapping, never as silent English.
+    const localesDir = join(
+      PKG_DIR,
+      "node_modules",
+      "@celestia-island",
+      "hikari",
+      "src",
+      "i18n",
+      "locales",
+    );
+    const shipped = readdirSync(localesDir, { withFileTypes: true })
+      .filter((entry: { isDirectory(): boolean }) => entry.isDirectory())
+      .map((entry: { name: string }) => entry.name);
+    expect(shipped.length, `hikari ships ${shipped.join(", ")}`).toBeGreaterThanOrEqual(11);
+    // `en` is the fallback of the mapping and has no console locale of its
+    // own to translate; `zh-Hans` / `zh-Hant` are reached through the zh
+    // region rule. Everything else must be a directory the mapping names.
+    const viaConsoleTag: Record<string, string> = {
+      "zh-Hans": "zh-CN",
+      "zh-Hant": "zh-TW",
+    };
+    for (const dir of shipped) {
+      if (dir === "en") continue;
+      const consoleLocale = viaConsoleTag[dir] ?? `${dir}-XX`;
+      expect(hikariLocaleOf(consoleLocale), `hikari dir "${dir}" has no mapping`).toBe(dir);
+    }
+  });
+
+  it("every console locale words the whole upstream table without a raw code", () => {
+    for (const locale of ERP_LOCALES) {
+      for (const code of KNOWN_OAUTH_ERROR_CODES) {
+        // The relay's literals and `access_denied` are answered earlier by
+        // design; everything else in the table must come back worded.
+        if (code === "access_denied" || relayLiterals().includes(code)) continue;
+        const text = authErrorText(code, locale);
+        expect(text.trim().length, `${locale}/${code}`).toBeGreaterThan(0);
+        expect(text, `${locale}/${code}`).not.toContain("{code}");
+        expect(text, `${locale}/${code} echoes the code`).not.toContain(`(${code})`);
+      }
     }
   });
 });

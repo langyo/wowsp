@@ -159,6 +159,14 @@ export default defineComponent({
 
     const copy = computed(() => erpCopyFor(locale));
 
+    // The sentence for the current reason. `authErrorText` is a sync
+    // (code, locale) function — an RFC code is worded from hikari's own
+    // catalogue, which is eager — so the render can ask for it directly;
+    // the computed keeps the wording to the reason, never the whole app.
+    const reasonText = computed(() =>
+      loginReason.value ? authErrorText(loginReason.value, locale) : "",
+    );
+
     // Both per-view filters ride the header's centre group, so their
     // state must live HERE (the header and each table both bind it).
     const statusFilter = ref("");
@@ -444,9 +452,7 @@ export default defineComponent({
         {{
           default: () => (
             <div class="erp-auth-stack">
-              {loginReason.value ? (
-                <HAlert variant="error" message={authErrorText(loginReason.value, locale)} />
-              ) : null}
+              {loginReason.value ? <HAlert variant="error" message={reasonText.value} /> : null}
               <HkAuthCard title={copy.value.loginTitle} subtitle={copy.value.loginSubtitle}>
                 {{
                   footer: () => (
@@ -480,7 +486,7 @@ export default defineComponent({
           <HkAuthHandoff
             status="failed"
             title={copy.value.failedTitle}
-            description={authErrorText(loginReason.value, locale)}
+            description={reasonText.value}
             actions={["retry", "back"]}
             onRetry={() => erpLogin()}
             onBack={showLogin}
