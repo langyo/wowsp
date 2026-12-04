@@ -1,0 +1,27 @@
+{
+  "auth": {
+    "navTitle": "Navegação",
+    "loginTitle": "Console de feedback do WoWSP",
+    "loginSubtitle": "Entre com uma conta Feishu para revisar e tratar os feedbacks.",
+    "loginAction": "Entrar com Feishu",
+    "errorDenied": "Esta conta Feishu não está na lista de permissões do console. Peça a um mantenedor para adicioná-la.",
+    "errorUnconfigured": "A lista de permissões não está configurada, então o console fica fechado por padrão. Um mantenedor precisa definir ERP_ALLOWED_OPEN_IDS e tentar de novo.",
+    "errorState": "Não foi possível verificar o retorno do login, então nenhuma sessão foi criada. Tente de novo.",
+    "errorConfig": "O segredo do aplicativo Feishu do console não está configurado, então não é possível entrar. Um mantenedor precisa definir FEISHU_APP_SECRET e tentar de novo.",
+    "errorCode": "O Feishu devolveu o login sem código de autorização, então nenhuma sessão foi criada. Tente de novo.",
+    "errorToken": "O Feishu recusou a troca do login, então nenhuma sessão foi criada. Tente de novo; um mantenedor pode ver o motivo nos registros do console.",
+    "errorProfileNet": "A leitura do perfil do Feishu não chegou ao Feishu. Tente de novo em instantes.",
+    "errorProfileCode": "O Feishu recusou a leitura do perfil (código {code}), então nenhuma sessão foi criada.",
+    "errorProfileShape": "O Feishu devolveu um perfil sem identificador de conta, então não foi possível criar a sessão. Peça a um mantenedor para revisar as permissões do aplicativo.",
+    "errorProbe": "O console não conseguiu alcançar o próprio backend para verificar a sessão. O login pode continuar funcionando; se não, tente de novo em instantes.",
+    "errorAccessDenied": "O login foi cancelado, ou o aplicativo Feishu não foi autorizado.",
+    "errorUnknown": "Falha no login ({code}). Tente de novo.",
+    "failedTitle": "Não foi possível concluir o login",
+    "failedDescription": "O login com Feishu não criou uma sessão.",
+    "expiredTitle": "Sua sessão terminou",
+    "expiredDescription": "O console encerrou esta sessão. Entre novamente para continuar.",
+    "forbiddenTitle": "Indisponível para esta conta",
+    "forbiddenDescription": "Você está conectado, mas esta conta não pode abrir esta página. Se outras páginas do console responderem da mesma forma, a conta precisa de mais permissões: peça a um mantenedor para concedê-las.",
+    "forbiddenBack": "Voltar ao console"
+  }
+}

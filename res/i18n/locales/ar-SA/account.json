@@ -1,0 +1,22 @@
+{
+  "notBound": "No account bound",
+  "bind": "Bind account",
+  "switch": "Switch account",
+  "switcherTitle": "Account manager",
+  "add": "Add account",
+  "addPlayer": "Add player",
+  "remove": "Remove",
+  "nickname": "Nickname",
+  "realm": "Realm",
+  "search": "Search",
+  "searching": "Searching",
+  "notFound": "No account found",
+  "bound": "Bound",
+  "selectRealm": "Select realm",
+  "noAccounts": "No accounts bound yet. Use Add player to search a nickname and bind one.",
+  "setPreferred": "Make preferred",
+  "preferredBadge": "Primary account",
+  "autoSwitched": "Switched to {name}",
+  "suspectOnline": "Possibly online",
+  "suspectOnlineHint": "A battle finished within the last ~20 minutes — this account may be in use."
+}

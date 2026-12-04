@@ -1,0 +1,27 @@
+{
+  "auth": {
+    "navTitle": "Navegación",
+    "loginTitle": "Consola de comentarios de WoWSP",
+    "loginSubtitle": "Inicia sesión con una cuenta de Feishu para revisar y atender los comentarios.",
+    "loginAction": "Iniciar sesión con Feishu",
+    "errorDenied": "Esta cuenta de Feishu no está en la lista de permitidos de la consola. Pide a un mantenedor que la añada.",
+    "errorUnconfigured": "La lista de permitidos no está configurada, así que la consola está cerrada por defecto. Un mantenedor debe definir ERP_ALLOWED_OPEN_IDS y luego reintentar.",
+    "errorState": "No se pudo verificar el retorno del inicio de sesión, así que no se creó ninguna sesión. Inténtalo de nuevo.",
+    "errorConfig": "El secreto de la aplicación de Feishu de la consola no está configurado, así que no se puede iniciar sesión. Un mantenedor debe definir FEISHU_APP_SECRET y luego reintentar.",
+    "errorCode": "Feishu devolvió el inicio de sesión sin código de autorización, no se creó ninguna sesión. Inténtalo de nuevo.",
+    "errorToken": "Feishu rechazó el intercambio del inicio de sesión, no se creó ninguna sesión. Inténtalo de nuevo; un mantenedor puede ver el motivo en los registros de la consola.",
+    "errorProfileNet": "La lectura del perfil de Feishu no llegó a Feishu. Inténtalo de nuevo en un momento.",
+    "errorProfileCode": "Feishu rechazó la lectura del perfil (código {code}), no se creó ninguna sesión.",
+    "errorProfileShape": "Feishu devolvió un perfil sin identificador de cuenta, por lo que no se pudo crear la sesión. Pide a un mantenedor que revise los permisos de la aplicación.",
+    "errorProbe": "La consola no pudo contactar con su propio backend para comprobar la sesión. Puede que el inicio de sesión siga funcionando; si no, inténtalo de nuevo en un momento.",
+    "errorAccessDenied": "El inicio de sesión se canceló, o la aplicación de Feishu no quedó autorizada.",
+    "errorUnknown": "El inicio de sesión falló ({code}). Inténtalo de nuevo.",
+    "failedTitle": "No se pudo completar el inicio de sesión",
+    "failedDescription": "El inicio de sesión con Feishu no creó una sesión.",
+    "expiredTitle": "Tu sesión ha terminado",
+    "expiredDescription": "La consola cerró esta sesión. Vuelve a iniciar sesión para continuar.",
+    "forbiddenTitle": "No disponible para esta cuenta",
+    "forbiddenDescription": "Has iniciado sesión, pero esta cuenta no puede abrir esta página. Si otras páginas de la consola responden igual, la cuenta necesita más permisos: pide a un mantenedor que los conceda.",
+    "forbiddenBack": "Volver a la consola"
+  }
+}

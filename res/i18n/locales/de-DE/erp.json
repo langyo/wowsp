@@ -1,0 +1,27 @@
+{
+  "auth": {
+    "navTitle": "Navigation",
+    "loginTitle": "WoWSP-Feedback-Konsole",
+    "loginSubtitle": "Mit einem Feishu-Konto anmelden, um Feedback zu sichten und zu bearbeiten.",
+    "loginAction": "Mit Feishu anmelden",
+    "errorDenied": "Dieses Feishu-Konto steht nicht auf der Zulassungsliste der Konsole. Bitte einen Maintainer, es hinzuzufügen.",
+    "errorUnconfigured": "Die Zulassungsliste ist nicht konfiguriert, deshalb ist die Konsole standardmäßig geschlossen. Ein Maintainer muss ERP_ALLOWED_OPEN_IDS setzen, danach erneut versuchen.",
+    "errorState": "Der Rückweg der Anmeldung konnte nicht geprüft werden, es wurde keine Sitzung angelegt. Bitte erneut versuchen.",
+    "errorConfig": "Das Feishu-App-Secret der Konsole ist nicht konfiguriert, deshalb ist keine Anmeldung möglich. Ein Maintainer muss FEISHU_APP_SECRET setzen, danach erneut versuchen.",
+    "errorCode": "Feishu hat die Anmeldung ohne Autorisierungscode zurückgeschickt, es wurde keine Sitzung angelegt. Bitte erneut versuchen.",
+    "errorToken": "Feishu hat den Anmelde-Austausch abgelehnt, es wurde keine Sitzung angelegt. Bitte erneut versuchen; ein Maintainer kann den Grund in den Konsolen-Logs nachlesen.",
+    "errorProfileNet": "Der Profilabruf bei Feishu hat Feishu nicht erreicht. Bitte gleich erneut versuchen.",
+    "errorProfileCode": "Feishu hat den Profilabruf abgelehnt (Code {code}), es wurde keine Sitzung angelegt.",
+    "errorProfileShape": "Feishu hat ein Profil ohne Konto-ID zurückgegeben, deshalb konnte keine Sitzung angelegt werden. Bitte einen Maintainer, die App-Berechtigungen zu prüfen.",
+    "errorProbe": "Die Konsole konnte ihr eigenes Backend nicht erreichen, um die Sitzung zu prüfen. Die Anmeldung funktioniert möglicherweise trotzdem; wenn nicht, bitte gleich erneut versuchen.",
+    "errorAccessDenied": "Die Anmeldung wurde abgebrochen oder die Feishu-App wurde nicht autorisiert.",
+    "errorUnknown": "Anmeldung fehlgeschlagen ({code}). Bitte erneut versuchen.",
+    "failedTitle": "Anmeldung konnte nicht abgeschlossen werden",
+    "failedDescription": "Die Feishu-Anmeldung hat keine Sitzung erzeugt.",
+    "expiredTitle": "Deine Sitzung ist beendet",
+    "expiredDescription": "Die Konsole hat diese Sitzung beendet. Melde dich erneut an, um fortzufahren.",
+    "forbiddenTitle": "Für dieses Konto nicht verfügbar",
+    "forbiddenDescription": "Du bist angemeldet, aber dieses Konto darf diese Seite nicht öffnen. Antworten andere Seiten der Konsole genauso, braucht das Konto zusätzliche Rechte — bitte einen Maintainer, sie zu erteilen.",
+    "forbiddenBack": "Zurück zur Konsole"
+  }
+}

@@ -2,22 +2,46 @@
  * /erp console — the Feishu-gated review console (the hikari rebuild of
  * the retired embedded page in relay-core/src/erp.rs).
  *
- * Flow: getErpSession() gates everything — ok:false lands on the login
- * card (Feishu OAuth redirect, with the ?login=failed&reason=… copy the
- * old page showed); ok:true opens the HkAdminShell with the whoami
- * identity in the header, the sidebar as the sole navigator (the header
- * tab row was removed — it only duplicated the sidebar), and the active
- * view's filter (feedback status / replay scope) riding the header's
- * centre group. The sidebar also carries the 贡献名单 (lifetime credits)
- * page. Every mutation confirms through HkConfirmDialog; errors toast.
+ * Flow: getErpSession() gates everything — ok:false lands on the sign-in
+ * panel; ok:true opens the HkAdminShell with the whoami identity in the
+ * header, the sidebar as the sole navigator (the header tab row was
+ * removed — it only duplicated the sidebar), and the active view's filter
+ * (feedback status / replay scope) riding the header's centre group. The
+ * sidebar also carries the 贡献名单 (lifetime credits) page. Every mutation
+ * confirms through HkConfirmDialog; errors toast.
+ *
+ * THE AUTH SURFACES ARE HIKARI'S (2026-12-04 family ruling: no bare
+ * main element, no bare text, no hand-rolled centering on any auth page):
+ *
+ *   ┌──────────────────────┬───────────────────────────────────────────────┐
+ *   │ state                │ surface                                       │
+ *   ├──────────────────────┼───────────────────────────────────────────────┤
+ *   │ first load           │ HkLoadingVeil                                 │
+ *   │ signed out           │ HkAuthScreen + HkAuthCard, with the failure   │
+ *   │  → sign in again     │ reason as an HkAlert in the screen's stage,   │
+ *   │                      │ stacked above the card (the card has no error │
+ *   │                      │ slot — `default` is the form body)            │
+ *   │ failed sign-in that  │ HkAuthHandoff status="failed", explicitly     │
+ *   │  retrying won't fix  │ `actions={["retry","back"]}` — upstream's     │
+ *   │  (allowlist verdict) │ failed default is `["back"]` only             │
+ *   │ session ended by the │ HkAuthHandoff status="expired"                │
+ *   │  console itself      │                                               │
+ *   └──────────────────────┴───────────────────────────────────────────────┘
+ *
+ * Centering is STRUCTURAL (HkAuthScreen's three-row shell); this file
+ * carries no auth-page geometry of its own — the old .erp-login-wrap
+ * min-height:100dvh flex block is gone. All copy comes from
+ * erp/authCopy.ts (11 locales, see res/i18n/locales/<locale>/erp.json).
  */
 
-import { defineComponent, onMounted, ref, watch, type PropType } from "vue";
+import { computed, defineComponent, onMounted, ref, watch, type PropType } from "vue";
 import {
   HkAdminHeader,
   HkAdminShell,
   HAlert,
   HkAuthCard,
+  HkAuthHandoff,
+  HkAuthScreen,
   HAvatar,
   HButton,
   HkConfirmDialog,
@@ -26,32 +50,28 @@ import {
   HModal,
   HToast,
   HTabs,
-  setLocale,
 } from "@celestia-island/hikari";
 import { MessageSquareText, Package, Trophy, Users } from "@lucide/vue";
 
 import { erpLogin, erpLogout, getErpSession, type ErpSession } from "@/shared/api";
+import { erpCopyFor, resolveConsoleLocale } from "@/shared/i18n";
 
 import CreditsView from "./erp/CreditsView";
 import FeedbackView, { FEEDBACK_STATUS_TABS } from "./erp/FeedbackView";
 import ReplayAdminView, { REPLAY_SCOPE_TABS, type ReplayScope } from "./erp/ReplayAdminView";
 import PeopleView from "./erp/PeopleView";
+import {
+  authErrorText,
+  landsOnFailedScreen,
+  normalizeReason,
+  PROBE_REFUSED_REASON,
+} from "./erp/authCopy";
 import { useConfirm } from "./erp/confirm";
 
 type ViewKey = "feedback" | "replays" | "credits" | "people";
 
-/** The ?login=failed&reason=… copy — same strings the retired page
- *  toasts (relay-core/src/erp.rs showLogin). */
-function loginFailureText(reason: string): string {
-  if (reason === "denied") return "该飞书账号不在后台允许名单内，请联系维护者。";
-  if (reason === "unconfigured") {
-    return (
-      "后台允许名单未配置，控制台已默认关闭。" +
-      "把维护者 open_id 写入 ERP_ALLOWED_OPEN_IDS 后重试。"
-    );
-  }
-  return `登录失败（${reason}），请重试。`;
-}
+/** Which auth surface the page is showing — see the header's table. */
+type Phase = "loading" | "login" | "failed" | "expired" | "ready";
 
 /** Page-level layout styles only (component chrome is hikari's). The
  *  fill chain hands the shell's definite viewport height down to the
@@ -75,8 +95,7 @@ const ERP_STYLES = `
 .erp-section-title { font-size: var(--text-md, 0.9375rem); font-weight: 600; margin: 0 0 var(--space-8, 8px); }
 .erp-modal-actions { display: flex; justify-content: flex-end; gap: var(--space-8, 8px); }
 .erp-form-col { display: flex; flex-direction: column; gap: var(--space-12, 12px); }
-.erp-login-wrap { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: var(--space-20, 20px); }
-.erp-login-col { width: min(92vw, 26rem); display: flex; flex-direction: column; gap: var(--space-12, 12px); }
+.erp-auth-stack { display: inline-flex; flex-direction: column; gap: var(--space-12, 12px); min-width: 0; max-width: 100%; }
 .erp-side { display: flex; flex-direction: column; height: 100%; padding: var(--space-16, 16px) var(--space-12, 12px); gap: var(--space-12, 12px); }
 .erp-brand { font-size: var(--text-lg, 1.0625rem); font-weight: 700; margin: 0; padding: 0 var(--space-8, 8px); }
 .erp-side-nav { display: flex; flex-direction: column; gap: var(--space-4, 4px); }
@@ -124,11 +143,21 @@ const SafeAvatar = defineComponent({
 export default defineComponent({
   name: "ErpApp",
   setup() {
-    const phase = ref<"loading" | "login" | "ready">("loading");
+    const phase = ref<Phase>("loading");
     const session = ref<ErpSession | null>(null);
-    const loginError = ref("");
+    /** The ?login=failed&reason=… code, normalized; "" when the visit is a
+     *  plain unauthenticated one. */
+    const loginReason = ref("");
     const view = ref<ViewKey>("feedback");
     const loggingOut = ref(false);
+    // The console's locale — resolved once, before the first surface is
+    // chosen, so no surface can paint English and then flip. Hikari's
+    // own chrome strings follow it through setLocale (in main-erp.ts).
+    // The copy resolves THROUGH the shipped table (not a module-level
+    // binding), so the surfaces cannot disagree with the entry point.
+    const locale = resolveConsoleLocale();
+
+    const copy = computed(() => erpCopyFor(locale));
 
     // Both per-view filters ride the header's centre group, so their
     // state must live HERE (the header and each table both bind it).
@@ -140,9 +169,8 @@ export default defineComponent({
     const { state: confirmState, confirm, onConfirm, onCancel } = useConfirm();
 
     onMounted(async () => {
-      // hikari's own chrome strings (drawer title, menus, tooltips) in
-      // Chinese; the page text below is Chinese by construction.
-      void setLocale("zh-Hans");
+      /** The session probe did not ANSWER at all (vs. answering `ok:false`). */
+      let probeRefused = false;
       try {
         const s = await getErpSession();
         if (s.ok) {
@@ -151,18 +179,49 @@ export default defineComponent({
           return;
         }
       } catch {
-        /* network failure — same landing as an anonymous session */
+        // Not the same thing as an anonymous session: remember that the
+        // probe failed so the card can say so (see the landing note below).
+        probeRefused = true;
       }
+      // THE LANDING IS ONE OF TWO SURFACES (see the header table): a
+      // failure a retry cannot fix (allowlist verdict) is a terminal
+      // hand-off with retry/back; everything else keeps the form and puts
+      // the reason above it.
+      //
+      // A REJECTED probe is itself a reason: the browser reached the app but
+      // the session check did not answer (the worker 4xx/5xx'd or the edge
+      // refused). Landing on a blank card would tell the user nothing — the
+      // same "your account is broken?" silence the census set out to kill —
+      // so the neutral probe sentence rides the SAME alert rail (and, being
+      // a transient verdict, stays on the card with its way forward).
       const params = new URLSearchParams(window.location.search);
-      loginError.value =
-        params.get("login") === "failed" ? loginFailureText(params.get("reason") || "unknown") : "";
-      phase.value = "login";
+      const fromUrl =
+        params.get("login") === "failed" ? normalizeReason(params.get("reason")) || "unknown" : "";
+      loginReason.value = fromUrl || (probeRefused ? PROBE_REFUSED_REASON : "");
+      phase.value = loginReason.value && landsOnFailedScreen(loginReason.value) ? "failed" : "login";
     });
 
+    /** Back to a plain sign-in landing (the form, no leftover reason). */
+    function showLogin(): void {
+      loginReason.value = "";
+      phase.value = "login";
+    }
+
+    /** The session is gone (a 401 anywhere, or the console ended it): the
+     *  card comes back and asks for a fresh sign-in — no reason code, the
+     *  user did not fail anything. */
     function loseSession(): void {
       session.value = null;
-      loginError.value = "";
-      phase.value = "login";
+      showLogin();
+    }
+
+    /** The console closed the session itself (the logout button): the
+     *  "expired" terminal screen tells the user why they are back here
+     *  instead of landing them on a form that looks like a first visit. */
+    function endSession(): void {
+      session.value = null;
+      loginReason.value = "";
+      phase.value = "expired";
     }
 
     function askLogout(): void {
@@ -178,7 +237,7 @@ export default defineComponent({
             await erpLogout();
           } finally {
             loggingOut.value = false;
-            loseSession();
+            endSession();
           }
         },
       );
@@ -371,36 +430,74 @@ export default defineComponent({
       ),
     };
 
-    const loginSlots = {
-      footer: () => (
-        <HButton variant="primary" block loading={loggingOut.value} onClick={() => erpLogin()}>
-          使用飞书登录
-        </HButton>
-      ),
-    };
-
-    return () => (
-      <div class="erp-root">
-        <style>{ERP_STYLES}</style>
-        <HkLoadingVeil active={phase.value === "loading"} label="正在检查登录状态…" />
-        {phase.value === "login" ? (
-          <div class="erp-login-wrap">
-            <div class="erp-login-col">
-              <HkAuthCard title="WoWSP 反馈台" subtitle="使用飞书账号登录后即可查看与处理反馈。">
+    // The sign-in panel: hikari's shell (structural centering, no dvh
+    // arithmetic here) around one auth card. HkAuthCard has NO error slot
+    // and no `top` slot either (its whole body is `default`; `footer` is a
+    // helper-row area), so the reason CANNOT ride the card without
+    // becoming its form body — the exact S0 the census caught. It rides
+    // the SCREEN's stage instead, as the family's icon-led alert stacked
+    // directly above the card: one auth surface, error above the form, and
+    // no hand-built geometry (the stack is `inline-flex` + the shared
+    // spacing token; hikari owns the centering).
+    const loginPanel = () => (
+      <HkAuthScreen>
+        {{
+          default: () => (
+            <div class="erp-auth-stack">
+              {loginReason.value ? (
+                <HAlert variant="error" message={authErrorText(loginReason.value, locale)} />
+              ) : null}
+              <HkAuthCard title={copy.value.loginTitle} subtitle={copy.value.loginSubtitle}>
                 {{
-                  default: () =>
-                    loginError.value ? <HAlert variant="error" message={loginError.value} /> : null,
-                  footer: loginSlots.footer,
+                  footer: () => (
+                    <HButton
+                      variant="primary"
+                      block
+                      loading={loggingOut.value}
+                      onClick={() => erpLogin()}
+                    >
+                      {copy.value.loginAction}
+                    </HButton>
+                  ),
                 }}
               </HkAuthCard>
             </div>
-          </div>
+          ),
+        }}
+      </HkAuthScreen>
+    );
+
+    return () => (
+      <div class={phase.value === "ready" ? "erp-root" : undefined}>
+        <style>{ERP_STYLES}</style>
+        <HkLoadingVeil active={phase.value === "loading"} label="正在检查登录状态…" />
+        {phase.value === "login" ? (
+          loginPanel()
+        ) : phase.value === "failed" ? (
+          // A failed sign-in that retrying cannot fix: the terminal
+          // screen, with BOTH ways out — upstream's failed default is
+          // ["back"] only, so retry is passed explicitly (family ruling).
+          <HkAuthHandoff
+            status="failed"
+            title={copy.value.failedTitle}
+            description={authErrorText(loginReason.value, locale)}
+            actions={["retry", "back"]}
+            onRetry={() => erpLogin()}
+            onBack={showLogin}
+          />
+        ) : phase.value === "expired" ? (
+          <HkAuthHandoff
+            status="expired"
+            title={copy.value.expiredTitle}
+            description={copy.value.expiredDescription}
+            onBack={showLogin}
+          />
         ) : phase.value === "ready" ? (
           // No footerHeight override: the shell's band is
           // injection-driven upstream (a filled footer slot reserves it;
           // this console mounts no status bar), so the default already
           // reserves nothing.
-          <HkAdminShell navTitle="导航">{shellSlots}</HkAdminShell>
+          <HkAdminShell navTitle={copy.value.navTitle}>{shellSlots}</HkAdminShell>
         ) : null}
       </div>
     );
