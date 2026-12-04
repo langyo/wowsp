@@ -402,13 +402,19 @@ describe("the upstream RFC table is what words a provider's code", () => {
   it("an RFC sentence follows the CONSOLE locale, not hikari's default", () => {
     const code = "invalid_scope";
     // The mapping is the whole truth about WHICH dialect a console locale
-    // reads (hikari has 11; `de-DE` / `ar-SA` / `pt-BR` legitimately fall
-    // to its English).
+    // reads. hikari ships ELEVEN directories — `en`, `es`, `fr`, `ja`,
+    // `ko`, `ru`, `zh-Hans`, `zh-Hant`, `de`, `ar`, `pt` — so every console
+    // locale except an unknown tag has real copy upstream, and a mapping
+    // that dropped `de`/`ar`/`pt` silently sent three languages to English.
     expect(hikariLocaleOf("zh-CN")).toBe("zh-Hans");
     expect(hikariLocaleOf("zh-TW")).toBe("zh-Hant");
     expect(hikariLocaleOf("ja-JP")).toBe("ja");
     expect(hikariLocaleOf("ru-RU")).toBe("ru");
-    expect(hikariLocaleOf("de-DE")).toBe("en");
+    expect(hikariLocaleOf("de-DE")).toBe("de");
+    expect(hikariLocaleOf("ar-SA")).toBe("ar");
+    expect(hikariLocaleOf("pt-BR")).toBe("pt");
+    // …and the fallback is reserved for a tag hikari has no directory for.
+    expect(hikariLocaleOf("xx-YY")).toBe("en");
 
     // The English answer is the one computable without asking hikari: the
     // table constant. A branch that forgot to reach the upstream table (or
@@ -436,6 +442,39 @@ describe("the upstream RFC table is what words a provider's code", () => {
     // zh script pin holds for both console spellings.
     expect(zhTw).toMatch(/[\u4e00-\u9fff]/);
     expect(zhTw).not.toBe(zh);
+  });
+
+  it("the mapping covers every directory the installed hikari actually ships", () => {
+    // The whitelist in `shared/hikariLocale.ts` is a hand-kept list, and it
+    // was ALREADY one language short three times over (`de`, `ar`, `pt`
+    // shipped and were mapped to `en`). Read the release's own locale
+    // directory set and require a mapping for each — a new hikari language
+    // must show up here as a missing mapping, never as silent English.
+    const localesDir = join(
+      PKG_DIR,
+      "node_modules",
+      "@celestia-island",
+      "hikari",
+      "src",
+      "i18n",
+      "locales",
+    );
+    const shipped = readdirSync(localesDir, { withFileTypes: true })
+      .filter((entry: { isDirectory(): boolean }) => entry.isDirectory())
+      .map((entry: { name: string }) => entry.name);
+    expect(shipped.length, `hikari ships ${shipped.join(", ")}`).toBeGreaterThanOrEqual(11);
+    // `en` is the fallback of the mapping and has no console locale of its
+    // own to translate; `zh-Hans` / `zh-Hant` are reached through the zh
+    // region rule. Everything else must be a directory the mapping names.
+    const viaConsoleTag: Record<string, string> = {
+      "zh-Hans": "zh-CN",
+      "zh-Hant": "zh-TW",
+    };
+    for (const dir of shipped) {
+      if (dir === "en") continue;
+      const consoleLocale = viaConsoleTag[dir] ?? `${dir}-XX`;
+      expect(hikariLocaleOf(consoleLocale), `hikari dir "${dir}" has no mapping`).toBe(dir);
+    }
   });
 
   it("every console locale words the whole upstream table without a raw code", () => {

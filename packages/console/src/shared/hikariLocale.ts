@@ -8,14 +8,24 @@
  * the stylesheet, so a module that only needs the mapping must not drag the
  * bootstrap in.
  *
- * Hikari carries copy for these eleven languages; everything else falls
- * back to English.
+ * The directory names are HIKARI's ACTUAL eleven, not a remembered subset:
+ * `en`, `es`, `fr`, `ja`, `ko`, `ru`, `zh-Hans`, `zh-Hant` and — the three
+ * this mapping used to drop — `de`, `ar`, `pt`. All three ship real copy in
+ * hikari (each directory carries hundreds of keys that differ from `en`),
+ * so sending them to `en` left German / Arabic / Portuguese users reading
+ * English through a mapping that looked complete.
+ *
+ * Verified against the release's own `src/i18n/locales/` (0.55.543).
  */
+const HIKARI_DIRS = ["ja", "ko", "ru", "fr", "es", "de", "ar", "pt"] as const;
+
 export function hikariLocaleOf(locale: string): string {
   const tag = locale.toLowerCase();
   if (tag.startsWith("zh")) {
     return /(^|[-_])(tw|hk|mo|hant)\b/.test(tag) ? "zh-Hant" : "zh-Hans";
   }
   const primary = tag.split(/[-_]/)[0];
-  return ["ja", "ko", "ru", "fr", "es"].includes(primary) ? primary : "en";
+  const dir = HIKARI_DIRS.find((candidate) => candidate === primary);
+  // Everything else — a locale hikari has no directory for — reads English.
+  return dir ?? "en";
 }
