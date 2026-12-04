@@ -46,7 +46,10 @@
     "resetDone": "{count} entrées de plantage réinitialisées.",
     "markViewed": "Marquer comme consulté",
     "summary": "Résumé",
-    "highlights": "Points clés"
+    "highlights": "Points clés",
+    "statusReading": "Analyse des plantages · lecture de l'historique",
+    "statusFresh": "Analyse des plantages · {n} enregistrements",
+    "statusStale": "Analyse des plantages · {n} enregistrements, dernière lecture en échec"
   },
   "findings": {
     "exceptionAccessViolation": "Violation d'accès — le client a lu ou écrit une mémoire qui ne lui appartient pas",

@@ -654,5 +654,7 @@
     "advancedParams": "Parámetros avanzados",
     "advancedHint": "Solo ajústalos si tu proveedor lo pide."
   },
-  "sectionCrashed": "Esta sección de ajustes ha fallado; el resto de ajustes sigue funcionando."
+  "sectionCrashed": "Esta sección de ajustes ha fallado; el resto de ajustes sigue funcionando.",
+  "overlayCalibrationStatus": "Calibración de superposición · {n} clientes leídos",
+  "overlayCalibrationStatusStale": "Calibración de superposición · {n} clientes leídos, la última lectura falló: {error}"
 }

@@ -7,12 +7,13 @@
     "uploaders": "업로드한 계정",
     "consentRecorded": "약관 동의함(v{version})",
     "consentMissing": "공유 약관에 아직 동의하지 않았습니다",
-    "credits": "수집된 수",
+    "credits": "리플레이 공유 · 수록 {n}건, 추출 대기 {staged}건",
     "staged": "추출 대기 용량",
     "lastSync": "마지막 동기화: {time}",
     "neverSynced": "동기화 없음",
     "refresh": "동기화",
-    "syncDone": "동기화했습니다"
+    "syncDone": "동기화했습니다",
+    "statusStale": "리플레이 공유 · 수록 {n}건, 추출 대기 {staged}건, 마지막 읽기 실패"
   },
   "consent": {
     "contains": "리플레이 파일에는 해당 전투의 모든 플레이어 닉네임, 계정 ID, 전체 채팅 기록이 포함됩니다.",
@@ -66,7 +67,8 @@
     "manual": "파일 직접 선택…",
     "manualBadge": "직접 선택",
     "capRule": "{n} 점령",
-    "epicenter": "중앙 점령"
+    "epicenter": "중앙 점령",
+    "resultsLane": "리플레이 공유 · 리플레이 {n}개 표시"
   },
   "upload": {
     "stage": {

@@ -21,11 +21,12 @@ import {
   type HLogTab,
   PAGE_POLL_INTERVAL_MS,
   useAutoRefresh,
+  useStatusMessage,
 } from "@celestia-island/hikari";
 import { BellOff, CheckCheck, FileDown, ShieldAlert, Trash2 } from "@lucide/vue";
 
 import { api, type CrashFinding, type GameCrashRecord, type SuspectMod } from "@/api";
-import { t } from "@/i18n";
+import { currentLocale, t } from "@/i18n";
 import { formatLocalStamp } from "@/utils/format";
 import { useConfigStore } from "@/stores/config";
 import { useCrashStore } from "@/stores/crash";
@@ -263,8 +264,50 @@ export default defineComponent({
       intervalMs: PAGE_POLL_INTERVAL_MS,
       visible: crashSectionVisible,
       loading: () => crash.historyLoading,
+      // `refreshAll` is a chain of reads that keep their last good state on
+      // a failure, so a settled promise does not mean the history arrived:
+      // the store's flag turns the lane stale and the light amber instead.
+      error: () => crash.lastReadFailed,
       label: () => t("crash.section.title"),
     });
+
+    /** The pane's last read, in words, in the bottom-left light's popover
+     *  (hikari's status-message channel, 0.55.539).
+     *
+     *  WHY a message and not just the yellow dot: the dot already turns
+     *  yellow through hikari's freshness store the moment this lane falls
+     *  behind, and clicking it re-runs the lane — neither is re-derived
+     *  here. What the dot cannot say is WHEN the pane last read and how
+     *  many crashes it is sitting on, which is the first question the
+     *  operator asks of a stale readout. The row is that sentence.
+     *
+     *  WHERE it is evaluated: at POST time, not render time. The channel
+     *  renders the text it was handed and never re-translates, so a row must
+     *  be re-posted on a locale switch or it would keep speaking the old
+     *  language. The row is rewritten after every read (success or failure)
+     *  and on every locale change — the two moments its words can move.
+     *
+     *  WHAT it is not: a verdict. hikari never lets a message paint the
+     *  light (a failed crash read is not a broken link), and nothing here
+     *  touches the lane's own freshness state. `error` is the row's own dot
+     *  (this pane's read failed); the light stays whatever the lane says. */
+    const crashStatus = useStatusMessage("settings.crash");
+    const postCrashStatus = (): void => {
+      crashStatus.set(
+        crash.lastReadFailed
+          ? { state: "error", text: t("crash.section.statusStale", { n: crash.history.length }) }
+          : { state: "info", text: t("crash.section.statusFresh", { n: crash.history.length }) },
+      );
+    };
+    postCrashStatus();
+    // ONE getter, re-read on every change that can move the words: the read
+    // verdict, the count it reports, and the UI locale (`currentLocale` is a
+    // plain function, so it is called inside the getter rather than listed
+    // as a source of its own).
+    watch(
+      () => [crash.lastReadFailed, crash.history.length, currentLocale()] as const,
+      postCrashStatus,
+    );
 
     watch(selectedRecord, (record, previous) => {
       if (record?.id === previous?.id) return;

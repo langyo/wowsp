@@ -838,5 +838,7 @@
   },
   "shipStatus": {
     "fighterCover": "Fighter cover"
-  }
+  },
+  "railRescanned": "Replay list rescanned · {n} replays",
+  "railRescanFailed": "Replay list could not be rescanned: {error}"
 }

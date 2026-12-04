@@ -46,7 +46,10 @@
     "resetDone": "{count} 件のクラッシュ記録をリセットしました",
     "markViewed": "既読にする",
     "summary": "概要",
-    "highlights": "ハイライト"
+    "highlights": "ハイライト",
+    "statusReading": "クラッシュ分析 · 履歴を読み込み中",
+    "statusFresh": "クラッシュ分析 · {n} 件の記録",
+    "statusStale": "クラッシュ分析 · {n} 件の記録、直近の読み込みに失敗"
   },
   "findings": {
     "exceptionAccessViolation": "アクセス違反 —— クライアントが権限のないメモリーに読み書きしました",

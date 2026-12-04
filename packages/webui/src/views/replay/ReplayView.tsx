@@ -54,7 +54,7 @@ import type {
   WeatherNotification,
   WeatherTransition,
 } from "@/api";
-import { t } from "@/i18n";
+import { currentLocale, t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { isMobileApp } from "@/utils/platform";
 import { parsePostBattle, type PostBattleRibbon } from "@/features/replay/postBattle";
@@ -97,6 +97,7 @@ import {
   HkScrollPin,
   HkSpinner,
   useBreakpoint,
+  useStatusMessage,
   useToast,
 } from "@celestia-island/hikari";
 import BattleIcon from "@/components/base/BattleIcon";
@@ -2100,6 +2101,47 @@ export default defineComponent({
     );
     const listFilter = useReplayListFilter(scannedReplays, parser.external);
 
+    // ── rail status message (before the functions that post it) ─────────
+    /** The rail's own words in the bottom-left light's popover (hikari's
+     *  status-message channel, 0.55.539). Hoisted here, above `reload` and
+     *  `scannedReplays`' first reader, so a tick that fires before the
+     *  setup body finishes can never read a binding still in its temporal
+     *  dead zone: the row is composed before anything else runs.
+     *
+     *  THIS is what keeps the rail's 刷新 button worth keeping. #2162 left
+     *  that button in place because it is the only "I just copied a replay
+     *  in" path — the rail does not poll, and every other refresh
+     *  affordance on this host was retired in favour of a lane. A press now
+     *  also says so where the retired pages say their state: the rescan is
+     *  asynchronous and usually finishes before the operator looks back at
+     *  the rail, so a press with no words reads as a press that did
+     *  nothing.
+     *
+     *  `null` = the rescan landed (the row names how many the rail shows);
+     *  a string = it failed (the row carries the backend's own refusal).
+     *  Composed at POST time — the channel never re-translates — so it is
+     *  re-posted after every rescan AND on a locale switch. It never paints
+     *  the light: a failed rescan is not a broken link. */
+    const railStatus = useStatusMessage("replay.rail");
+    function postRailMessage(failure: string | null): void {
+      // Every row is a full SENTENCE, in both directions: the success row
+      // names the count it rescanned, the failure row says what went wrong.
+      //
+      // (The failure row originally prefixed the backend's cause with the
+      // button's own label — "Refresh · <error>" — which read as a caption
+      // for a verb rather than a statement of what happened, and which in
+      // Chinese came out as "刷新 · …". The row's own dot carries the state.)
+      railStatus.set(
+        failure
+          ? { state: "error", text: t("replay.railRescanFailed", { error: failure }) }
+          : { state: "info", text: t("replay.railRescanned", { n: scannedReplays.value.length }) },
+      );
+    }
+    postRailMessage(null);
+    // `currentLocale` is a plain function: re-post the row through it so a
+    // language switch does not leave the previous language standing.
+    watch(currentLocale, () => postRailMessage(null));
+
     // ── rail paging ─────────────────────────────────────────────────────
     // Only the first REPLAY_CARD_PAGE cards are built; scrolling to the
     // rail's end appends one more page (see the tail sentinel in the render).
@@ -2297,10 +2339,13 @@ export default defineComponent({
     async function reload() {
       try {
         await parser.refreshAll();
-      } catch {
+        postRailMessage(null);
+      } catch (e) {
         // surfaced via store.error; list stays empty
+        postRailMessage(e instanceof Error ? e.message : String(e));
       }
     }
+
 
     const route = useRoute();
     /** One-shot deep-link seek (?t=seconds) forwarded to the map. */

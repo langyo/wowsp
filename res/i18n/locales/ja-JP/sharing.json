@@ -7,12 +7,13 @@
     "uploaders": "アップロード名義",
     "consentRecorded": "規約に同意済み（v{version}）",
     "consentMissing": "共有規約にまだ同意していません",
-    "credits": "受理された数",
+    "credits": "リプレイ共有 · 収録 {n} 件、抽出待ち {staged} 件",
     "staged": "抽出待ち容量",
     "lastSync": "最終同期：{time}",
     "neverSynced": "未同期",
     "refresh": "同期",
-    "syncDone": "同期しました"
+    "syncDone": "同期しました",
+    "statusStale": "リプレイ共有 · 収録 {n} 件、抽出待ち {staged} 件、直近の読み取りに失敗"
   },
   "consent": {
     "contains": "リプレイファイルには、その戦闘の全プレイヤーのニックネーム・アカウント ID・チャットログが含まれます。",
@@ -66,7 +67,8 @@
     "manual": "ファイルを手動選択…",
     "manualBadge": "手動選択",
     "capRule": "{n} 拠点",
-    "epicenter": "エピセンター"
+    "epicenter": "エピセンター",
+    "resultsLane": "リプレイ共有 · {n} 件のリプレイを一覧表示"
   },
   "upload": {
     "stage": {

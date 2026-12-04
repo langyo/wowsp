@@ -46,7 +46,10 @@
     "resetDone": "크래시 기록 {count}건을 초기화했습니다",
     "markViewed": "읽음으로 표시",
     "summary": "요약",
-    "highlights": "하이라이트"
+    "highlights": "하이라이트",
+    "statusReading": "충돌 분석 · 기록을 읽는 중",
+    "statusFresh": "충돌 분석 · 기록 {n}건",
+    "statusStale": "충돌 분석 · 기록 {n}건, 마지막 읽기 실패"
   },
   "findings": {
     "exceptionAccessViolation": "액세스 위반 —— 클라이언트가 권한 없는 메모리에 읽기/쓰기를 했습니다",

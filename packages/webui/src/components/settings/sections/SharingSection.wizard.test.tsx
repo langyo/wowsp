@@ -64,6 +64,8 @@ vi.mock("@celestia-island/hikari", async (importOriginal) => {
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
+import { useStatusMessages } from "@celestia-island/hikari";
+
 import SharingSection from "./SharingSection";
 import { useSettingsUiStore } from "@/stores/settingsUi";
 
@@ -774,5 +776,44 @@ describe("SharingSection wizard", () => {
         typeof gate === "function" ? (gate as () => boolean) : () => (gate as { value: boolean }).value;
       expect(read(), "at rest the gate is open").toBe(false);
     }
+  });
+
+  it("posts both lane readouts into the status-message channel (MUT:sharing-message-lost)", async () => {
+    // The section's own words in the bottom-left corner (#2162 left every
+    // lane silent there). The rows are READ from hikari's public message
+    // view; what is pinned is that the section posts them at all, from two
+    // DISTINCT sources, and that the results row counts what the scan
+    // listed.
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(SharingSection, {
+      attachTo: document.body,
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+
+    const { messages } = useStatusMessages();
+    const bySource = new Map(messages.value.map((m) => [m.source, m]));
+    expect([...bySource.keys()]).toEqual(
+      expect.arrayContaining(["settings.sharing-status", "settings.sharing-results"]),
+    );
+    // Credits legitimately read 0 on a fresh machine; the row still speaks
+    // both numbers rather than staying blank.
+    expect(bySource.get("settings.sharing-status")!.text).toContain("0");
+    expect(bySource.get("settings.sharing-results")!.text).toContain("0");
+
+    // Fire the list lane: its row re-reads and counts.
+    const listLane = mocks.lanes[mocks.lanes.length - 1];
+    await listLane();
+    await flushPromises();
+    const after = useStatusMessages().messages.value.find(
+      (m) => m.source === "settings.sharing-results",
+    );
+    expect(after, "the results row survived the re-read").toBeTruthy();
+
+    // A message is words, never a verdict, and it dies with the section.
+    wrapper.unmount();
+    await flushPromises();
+    expect(useStatusMessages().messages.value.length).toBe(0);
   });
 });

@@ -654,5 +654,7 @@
     "advancedParams": "Paramètres avancés",
     "advancedHint": "À modifier uniquement si votre fournisseur l'exige."
   },
-  "sectionCrashed": "Cette section des réglages a échoué ; le reste des réglages fonctionne toujours."
+  "sectionCrashed": "Cette section des réglages a échoué ; le reste des réglages fonctionne toujours.",
+  "overlayCalibrationStatus": "Calibrage de l'overlay · {n} clients lus",
+  "overlayCalibrationStatusStale": "Calibrage de l'overlay · {n} clients lus, dernière lecture en échec : {error}"
 }

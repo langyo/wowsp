@@ -654,5 +654,7 @@
     "advancedParams": "高级参数",
     "advancedHint": "除非服务商要求，否则无需调整。"
   },
-  "sectionCrashed": "此设置区域出现错误——其余设置仍然可用，可点击重试。"
+  "sectionCrashed": "此设置区域出现错误——其余设置仍然可用，可点击重试。",
+  "overlayCalibrationStatus": "覆盖层校准 · 已读取 {n} 个客户端",
+  "overlayCalibrationStatusStale": "覆盖层校准 · 已读取 {n} 个客户端，最近一次读取失败：{error}"
 }

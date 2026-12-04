@@ -7,12 +7,13 @@
     "uploaders": "上传人",
     "consentRecorded": "已同意条款（v{version}）",
     "consentMissing": "尚未同意共享条款",
-    "credits": "已收录份数",
+    "credits": "录像共享 · 已收录 {n} 份，待提取 {staged}",
     "staged": "待提取体积",
     "lastSync": "上次同步：{time}",
     "neverSynced": "从未同步",
     "refresh": "同步",
-    "syncDone": "已同步"
+    "syncDone": "已同步",
+    "statusStale": "录像共享 · 已收录 {n} 份，待提取 {staged}，最近一次读取失败"
   },
   "consent": {
     "contains": "一份录像文件包含本局所有玩家的昵称、账号 ID 与全部聊天记录。",
@@ -66,7 +67,8 @@
     "manual": "手动选择文件…",
     "manualBadge": "手动选择",
     "capRule": "{n} 点制",
-    "epicenter": "中心争夺"
+    "epicenter": "中心争夺",
+    "resultsLane": "录像共享 · 已列出 {n} 份录像"
   },
   "upload": {
     "stage": {

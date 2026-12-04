@@ -46,7 +46,10 @@
     "resetDone": "Se restablecieron {count} registros de fallos.",
     "markViewed": "Marcar como vista",
     "summary": "Resumen",
-    "highlights": "Puntos clave"
+    "highlights": "Puntos clave",
+    "statusReading": "Análisis de fallos · leyendo el historial",
+    "statusFresh": "Análisis de fallos · {n} registros",
+    "statusStale": "Análisis de fallos · {n} registros, la última lectura falló"
   },
   "findings": {
     "exceptionAccessViolation": "Infracción de acceso — el cliente leyó o escribió memoria que no le pertenece",

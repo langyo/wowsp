@@ -7,12 +7,13 @@
     "uploaders": "Subido como",
     "consentRecorded": "Términos aceptados (v{version})",
     "consentMissing": "Términos de uso compartido aún no aceptados",
-    "credits": "Repeticiones aceptadas",
+    "credits": "Uso compartido de repeticiones · {n} contabilizadas, {staged} pendientes",
     "staged": "Volumen pendiente",
     "lastSync": "Última sincronización: {time}",
     "neverSynced": "Nunca sincronizado",
     "refresh": "Sincronizar",
-    "syncDone": "Sincronizado"
+    "syncDone": "Sincronizado",
+    "statusStale": "Uso compartido de repeticiones · {n} contabilizadas, {staged} pendientes, la última lectura falló"
   },
   "consent": {
     "contains": "Un archivo de repetición contiene el apodo y el ID de cuenta de todos los jugadores de esa batalla, además de todo el chat.",
@@ -66,7 +67,8 @@
     "manual": "Elegir archivos…",
     "manualBadge": "Elección manual",
     "capRule": "{n} zonas",
-    "epicenter": "Epicentro"
+    "epicenter": "Epicentro",
+    "resultsLane": "Uso compartido de repeticiones · {n} repeticiones en la lista"
   },
   "upload": {
     "stage": {

@@ -654,5 +654,7 @@
     "advancedParams": "詳細パラメーター",
     "advancedHint": "プロバイダーの指定がない限り変更する必要はありません。"
   },
-  "sectionCrashed": "この設定セクションでエラーが発生しました。他の設定は引き続き使用できます。"
+  "sectionCrashed": "この設定セクションでエラーが発生しました。他の設定は引き続き使用できます。",
+  "overlayCalibrationStatus": "オーバーレイ調整 · {n} 件のクライアントを読み取り済み",
+  "overlayCalibrationStatusStale": "オーバーレイ調整 · {n} 件のクライアントを読み取り済み、直近の読み取りに失敗: {error}"
 }

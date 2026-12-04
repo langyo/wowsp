@@ -46,7 +46,10 @@
     "resetDone": "已复位 {count} 条崩溃记录",
     "markViewed": "标记已查看",
     "summary": "概要",
-    "highlights": "重点"
+    "highlights": "重点",
+    "statusReading": "崩溃分析 · 正在读取历史",
+    "statusFresh": "崩溃分析 · 共 {n} 条记录",
+    "statusStale": "崩溃分析 · 共 {n} 条记录，最近一次读取失败"
   },
   "findings": {
     "exceptionAccessViolation": "访问违例 —— 客户端读写了自己无权访问的内存",
