@@ -41,11 +41,15 @@ const h = vi.hoisted(() => ({
   LOGOUT: { count: 0 },
   LOGIN: { count: 0 },
   LOCALE: "zh-CN",
+  /** Set by a test to make the session probe REFUSE (4xx/5xx) instead of
+   *  answering `ok:false`. */
+  SESSION_REJECT: false,
 }));
 
 vi.mock("@/shared/api", () => ({
   getErpSession: async () => {
     h.SESSION_CALLS.count += 1;
+    if (h.SESSION_REJECT) throw new Error("HTTP 500");
     return { ...h.SESSION };
   },
   erpLogout: async () => {
@@ -121,6 +125,7 @@ async function bindShippedCopy(): Promise<void> {
 
 beforeEach(() => {
   h.SESSION = { ok: false };
+  h.SESSION_REJECT = false;
   h.SESSION_CALLS.count = 0;
   h.LOGOUT.count = 0;
   h.LOGIN.count = 0;
@@ -242,6 +247,61 @@ describe("the terminal screen's actions move the real state machine (MUT:back-lo
     expect(wrapper.element.querySelector(".s-auth-card")).not.toBeNull();
     // The login card the user lands on carries no stale failure alert.
     expect(wrapper.element.querySelector(".hk-alert")).toBeNull();
+  });
+});
+
+describe("the relay's whole failure vocabulary on the mounted surface (MUT:worker-verb-not-mapped)", () => {
+  // Probes every reason the relay worker actually mints, so a new one cannot
+  // ship as a raw token on the card. Mirrors `copyContract`'s worker-derived
+  // list; here it is the RENDERED sentence that is checked.
+  const WORKER = ["state", "config", "code", "token", "profile-net", "profile-shape", "unconfigured", "denied"];
+
+  it.each(WORKER)("renders a readable sentence for reason=%s", async (reason) => {
+    at(`?login=failed&reason=${reason}&lang=en-US`);
+    wrapper = await mountApp("en-US");
+    const els = [...(wrapper.element as HTMLElement).querySelectorAll("h1, .hk-alert-text, button")]
+      .map((el) => el.textContent?.trim() ?? "");
+    const shown = els.join("\n");
+    // Never the bare token, never the unknown-wrapped token.
+    expect(shown).not.toContain(`(${reason})`);
+    const copy = readCopy("en-US");
+    const expected = {
+      state: copy.errorState,
+      config: copy.errorConfig,
+      code: copy.errorCode,
+      token: copy.errorToken,
+      "profile-net": copy.errorProfileNet,
+      "profile-shape": copy.errorProfileShape,
+    } as Record<string, string>;
+    if (expected[reason]) expect(shown).toContain(expected[reason]);
+    // The allowlist verdicts are the terminal screen (both ways out).
+    if (reason === "denied" || reason === "unconfigured") {
+      expect(wrapper.element.querySelector(".hk-auth-handoff--failed")).not.toBeNull();
+    }
+  });
+
+  it("renders the profile<N> family with the provider's number as detail", async () => {
+    at("?login=failed&reason=profile10005&lang=en-US");
+    wrapper = await mountApp("en-US");
+    const shown = [...(wrapper.element as HTMLElement).querySelectorAll("h1, .hk-alert-text")]
+      .map((el) => el.textContent?.trim() ?? "")
+      .join("\n");
+    expect(shown).toContain(readCopy("en-US").errorProfileCode.replace("{code}", "10005"));
+  });
+
+  it("a REFUSED session probe says so instead of showing a blank card (MUT:probe-refusal-silent)", async () => {
+    // The session call does not ANSWER (the worker 4xx/5xx'd) — before this
+    // piece the card rendered with no alert at all, which reads as "your
+    // account is broken" with no words for it.
+    h.SESSION_REJECT = true;
+    at("?lang=en-US");
+    wrapper = await mountApp("en-US");
+    const alert = (wrapper.element as HTMLElement).querySelector(".erp-auth-stack > .hk-alert");
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toContain(readCopy("en-US").errorProbe);
+    // A probe refusal is transient: the form (and its way forward) stays.
+    expect((wrapper.element as HTMLElement).querySelector(".hk-auth-handoff")).toBeNull();
+    expect((wrapper.element as HTMLElement).textContent).toContain(readCopy("en-US").loginAction);
   });
 });
 

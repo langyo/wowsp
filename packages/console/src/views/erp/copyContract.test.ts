@@ -33,6 +33,7 @@ import {
   landsOnFailedScreen,
   normalizeReason,
   pickConsoleLocale,
+  PROBE_REFUSED_REASON,
   type ErpAuthCopy,
 } from "./authCopy";
 
@@ -164,6 +165,87 @@ describe("reason codes become sentences (MUT:unknown-code-raw)", () => {
   it("en and zh-Hans word the same code differently (both are real translations)", () => {
     for (const reason of ["denied", "unconfigured", "state", "access_denied", "zzz"]) {
       expect(authErrorText(reason, "zh-CN"), reason).not.toBe(authErrorText(reason, "en-US"));
+    }
+  });
+});
+
+describe("the worker's whole mint vocabulary is worded (MUT:worker-verb-not-mapped)", () => {
+  // The literals here are read from the worker's own source, so a reason the
+  // relay starts minting tomorrow shows up as a RED here rather than as a raw
+  // token on someone's screen. Source of truth:
+  // packages/pairing-relay/crates/relay-worker/src/erp.rs `login_failed` calls.
+  // `PKG_DIR` is `packages/console`; the relay worker crate is its SIBLING
+  // under `packages/`, so this is `../pairing-relay/…` — i.e. two hops back
+  // from `src/views/erp`.
+  const WORKER_SRC = join(PKG_DIR, "..", "..", "pairing-relay", "crates", "relay-worker", "src", "erp.rs");
+
+  /** Every `login_failed(&origin, "<lit>")` literal, plus the one format! family. */
+  function mintedReasons(): { literals: string[]; profileFamily: boolean } {
+    const src = readFileSync(WORKER_SRC, "utf8");
+    const literals = [...src.matchAll(/login_failed\(&origin, "([a-z-]+)"\)/g)].map((m) => m[1]);
+    const profileFamily = /format!\("profile\{api_code\}"\)/.test(src);
+    return { literals, profileFamily };
+  }
+
+  it("every login_failed literal in the worker resolves to copy, not to errorUnknown", () => {
+    const { literals, profileFamily } = mintedReasons();
+    // Guard the extractor itself: an empty set would make the loop vacuous.
+    expect(literals.length).toBeGreaterThanOrEqual(8);
+    expect(profileFamily).toBe(true);
+    const unknown = fallbackCopy("en-US").errorUnknown;
+    // One copy property that holds for EVERY key: none of the sentences
+    // interpolates anything — the only `{code}` slots are `errorUnknown`
+    // (unnamed) and `errorProfileCode` (reached through the family arm).
+    const plain = Object.entries(fallbackCopy("en-US"))
+      .filter(([, value]) => !value.includes("{code}"))
+      .map(([, value]) => value);
+    for (const reason of literals) {
+      const text = authErrorText(reason, "en-US");
+      expect(text, `mint "${reason}" falls through to errorUnknown`).not.toBe(
+        unknown.replace("{code}", reason),
+      );
+      // An echo test on the substring is useless — "config" lives inside
+      // "configured". What matters is WHERE it came from: a named key, or
+      // the unknown fallback carrying it in the {code} slot.
+      expect(text, `mint "${reason}" appears outside a {code} slot`).not.toContain(
+        `(${reason})`,
+      );
+      expect(plain, `mint "${reason}" is not a shipped sentence`).toContain(text);
+    }
+  });
+
+  it("the profile<N> family keeps the sentence and only the number rides {code}", () => {
+    const code = fallbackCopy("en-US").errorProfileCode;
+    expect(authErrorText("profile10005", "en-US")).toBe(code.replace("{code}", "10005"));
+    expect(authErrorText("profile10005", "en-US").startsWith("10005")).toBe(false);
+    // The two dash-suffixed reasons are NAMED members, not this family.
+    expect(authErrorText("profile-net", "en-US")).toBe(fallbackCopy("en-US").errorProfileNet);
+    expect(authErrorText("profile-shape", "en-US")).toBe(fallbackCopy("en-US").errorProfileShape);
+    expect(authErrorText("profile-net", "en-US")).not.toBe(
+      code.replace("{code}", "-net"),
+    );
+  });
+
+  it("a rejected session probe has its own neutral sentence", () => {
+    const text = authErrorText(PROBE_REFUSED_REASON, "en-US");
+    expect(text).toBe(fallbackCopy("en-US").errorProbe);
+    // …and it is NOT the terminal screen: a probe refusal is transient.
+    expect(landsOnFailedScreen(PROBE_REFUSED_REASON)).toBe(false);
+  });
+
+  it("every locale words every minted reason in its own language", () => {
+    const { literals } = mintedReasons();
+    const reasons = [...literals, "profile10005", PROBE_REFUSED_REASON];
+    for (const locale of ERP_LOCALES) {
+      for (const reason of reasons) {
+        const text = authErrorText(reason, locale);
+        expect(text.trim().length, `${locale}/${reason}`).toBeGreaterThan(0);
+        expect(text, `${locale}/${reason}`).not.toContain("{code}");
+      }
+    }
+    for (const reason of reasons) {
+      expect(authErrorText(reason, "zh-CN"), reason).not.toBe(authErrorText(reason, "en-US"));
+      expect(authErrorText(reason, "ja-JP"), reason).not.toBe(authErrorText(reason, "en-US"));
     }
   });
 });

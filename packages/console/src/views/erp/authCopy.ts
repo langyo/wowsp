@@ -9,21 +9,35 @@
  * failed hand-off, PeopleView's 403 landing) only pick WHICH surface to
  * show, never how to word it.
  *
- * Two families of input reach this module:
+ * The input vocabulary comes from the RELAY WORKER, not from a guess at
+ * it: `packages/pairing-relay/crates/relay-worker/src/erp.rs` mints exactly
+ * ten reasons on the callback leg (`login_failed` call sites), and
+ * `authErrorText` words every one of them:
  *
- * - **The relay's own `?login=failed&reason=…` codes** (server-minted,
- *   see the worker's `erpLoginFailureReason`): `denied` (the Feishu
- *   account is not on the allowlist), `unconfigured` (the allowlist itself
- *   is empty, so the console is closed), `state` (the OAuth state
- *   round-trip failed), plus whatever a future server adds — an unknown
- *   reason must still render a readable sentence, never the raw token.
- * - **RFC 6749 §4.1.2.1 error codes** (`access_denied` and friends) that a
- *   provider hands back on the authorize leg. The family rule is that the
- *   standard code table, not the raw provider string, is what a user
- *   reads; hikari now ships that table (`oauthErrorCodes`), and this host
- *   consumes it when the installed package carries it — see
- *   `authErrorText`. Until then the two codes a wowsp login can actually
- *   produce are spelled out locally (Residual in the PR).
+ *   | reason           | minted when                                          |
+ *   |------------------|------------------------------------------------------|
+ *   | `state`          | the OAuth state does not match its cookie (CSRF leg)  |
+ *   | `config`         | `FEISHU_APP_SECRET` is missing                        |
+ *   | `code`           | the provider sent no usable `code`                    |
+ *   | `token`          | the code→token exchange was rejected                  |
+ *   | `profile-net`    | the profile read never reached Feishu                 |
+ *   | `profile<N>`     | the profile read answered Feishu API code N           |
+ *   | `profile-shape`  | the profile carried no `open_id`                      |
+ *   | `unconfigured`   | the allowlist is empty (console closed, fail-closed)  |
+ *   | `denied`         | the account is not admitted                           |
+ *
+ * (One more answer never reaches this module: `/api/erp/login` can 429 with
+ * `rate_limited` before any redirect, which stays an HTTP error page.)
+ *
+ * A provider's RFC 6749 §4.1.2.1 code (`access_denied` and friends) is the
+ * other family: the standard code table, not the raw provider string, is
+ * what a user reads (family ruling). A `profile<N>` code carries the
+ * provider's numeric suffix — the console keeps that number in the typed
+ * detail, and the SENTENCE stays readable for it.
+ *
+ * An unknown reason must still render a readable sentence (never a bare
+ * token) — that is `errorUnknown`, the last line of defence for a server
+ * that grew a reason this table has not met yet.
  *
  * Locales: the console's own table is `res/i18n/locales/<locale>/erp.json`
  * (11 locales, parity enforced by scripts/check_i18n.py). The English copy
@@ -98,6 +112,13 @@ export interface ErpAuthCopy {
   errorDenied: string;
   errorUnconfigured: string;
   errorState: string;
+  errorConfig: string;
+  errorCode: string;
+  errorToken: string;
+  errorProfileNet: string;
+  errorProfileCode: string;
+  errorProfileShape: string;
+  errorProbe: string;
   errorAccessDenied: string;
   errorUnknown: string;
   failedTitle: string;
@@ -119,6 +140,21 @@ const EN: ErpAuthCopy = {
     "The allowlist is not configured, so the console is closed by default. " +
     "A maintainer must set ERP_ALLOWED_OPEN_IDS, then try again.",
   errorState: "The sign-in round-trip could not be verified, so no session was created. Try again.",
+  errorConfig:
+    "The console's Feishu app secret is not configured, so sign-in cannot run. " +
+    "A maintainer must set FEISHU_APP_SECRET, then try again.",
+  errorCode: "Feishu sent the sign-in back without an authorization code. Try again.",
+  errorToken:
+    "Feishu rejected the sign-in exchange, so no session was created. " +
+    "Try again; a maintainer can read the reason in the console's logs.",
+  errorProfileNet: "The Feishu profile read did not reach Feishu. Try again in a moment.",
+  errorProfileCode: "Feishu rejected the profile read (code {code}), so no session was created.",
+  errorProfileShape:
+    "Feishu returned a profile without an account id, so no session could be created. " +
+    "Ask a maintainer to check the app's permissions.",
+  errorProbe:
+    "The console could not reach its own backend to check the session. " +
+    "Signing in may still work; if it does not, try again in a moment.",
   errorAccessDenied: "The sign-in was cancelled, or the Feishu app was not authorized.",
   errorUnknown: "Sign-in failed ({code}). Try again.",
   failedTitle: "Sign-in could not be completed",
@@ -145,6 +181,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "后台允许名单未配置，控制台已默认关闭。把维护者 open_id 写入 ERP_ALLOWED_OPEN_IDS 后重试。",
     errorState: "登录回跳校验未通过，本次没有建立会话，请重试。",
+    errorConfig: "控制台的飞书应用密钥未配置，登录无法进行。需要维护者设置 FEISHU_APP_SECRET 后重试。",
+    errorCode: "飞书回跳时没有带授权码，本次没有建立会话，请重试。",
+    errorToken: "飞书拒绝了登录凭据交换，本次没有建立会话。请重试；维护者可在后台日志里看到原因。",
+    errorProfileNet: "读取飞书个人资料时没能连上飞书，请稍后重试。",
+    errorProfileCode: "飞书拒绝了个人资料读取（错误码 {code}），本次没有建立会话。",
+    errorProfileShape: "飞书返回的资料里没有账号标识，无法建立会话。请维护者检查应用的权限配置。",
+    errorProbe: "控制台没能连到自己的后端来确认登录状态。登录本身可能仍然可用；如果不行，请稍后重试。",
     errorAccessDenied: "登录已被取消，或飞书应用未获授权。",
     errorUnknown: "登录失败（{code}），请重试。",
     failedTitle: "登录未能完成",
@@ -166,6 +209,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "後台允許名單未設定，控制台預設關閉。把維護者的 open_id 寫入 ERP_ALLOWED_OPEN_IDS 後重試。",
     errorState: "登入回跳驗證未通過，本次沒有建立工作階段，請重試。",
+    errorConfig: "控制台的飛書應用程式密鑰未設定，登入無法進行。需要維護者設定 FEISHU_APP_SECRET 後重試。",
+    errorCode: "飛書回跳時沒有帶授權碼，本次沒有建立工作階段，請重試。",
+    errorToken: "飛書拒絕了登入憑證交換，本次沒有建立工作階段。請重試；維護者可在後台日誌看到原因。",
+    errorProfileNet: "讀取飛書個人資料時沒能連上飛書，請稍後重試。",
+    errorProfileCode: "飛書拒絕了個人資料讀取（錯誤碼 {code}），本次沒有建立工作階段。",
+    errorProfileShape: "飛書回傳的資料裡沒有帳號識別，無法建立工作階段。請維護者檢查應用程式的權限設定。",
+    errorProbe: "控制台沒能連到自己的後端來確認登入狀態。登入本身可能仍可使用；若不行，請稍後重試。",
     errorAccessDenied: "登入已取消，或飛書應用程式未獲授權。",
     errorUnknown: "登入失敗（{code}），請重試。",
     failedTitle: "登入未能完成",
@@ -187,6 +237,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "許可リストが未設定のため、コンソールは既定で閉じています。管理者が ERP_ALLOWED_OPEN_IDS を設定してから再試行してください。",
     errorState: "サインインの往復を検証できず、セッションは作成されませんでした。もう一度お試しください。",
+    errorConfig: "コンソールの Feishu アプリシークレットが未設定のため、サインインを実行できません。管理者が FEISHU_APP_SECRET を設定してから再試行してください。",
+    errorCode: "Feishu からサインインが認可コードなしで戻りました。もう一度お試しください。",
+    errorToken: "Feishu がサインインの交換を拒否したため、セッションは作成されませんでした。もう一度お試しください。理由は管理者がコンソールのログで確認できます。",
+    errorProfileNet: "Feishu のプロフィール取得が Feishu に到達しませんでした。しばらくしてからもう一度お試しください。",
+    errorProfileCode: "Feishu がプロフィール取得を拒否しました（コード {code}）。セッションは作成されませんでした。",
+    errorProfileShape: "Feishu のプロフィールにアカウント ID が含まれておらず、セッションを作成できませんでした。管理者にアプリの権限を確認してもらってください。",
+    errorProbe: "コンソールがセッション確認のために自らのバックエンドへ到達できませんでした。サインイン自体は可能かもしれません。だめな場合はしばらくしてからもう一度お試しください。",
     errorAccessDenied: "サインインが取り消されたか、Feishu アプリが許可されていません。",
     errorUnknown: "サインインに失敗しました（{code}）。もう一度お試しください。",
     failedTitle: "サインインを完了できませんでした",
@@ -208,6 +265,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "허용 목록이 설정되지 않아 콘솔이 기본적으로 닫혀 있습니다. 관리자가 ERP_ALLOWED_OPEN_IDS를 설정한 뒤 다시 시도하세요.",
     errorState: "로그인 왕복을 검증하지 못해 세션이 만들어지지 않았습니다. 다시 시도하세요.",
+    errorConfig: "콘솔의 Feishu 앱 시크릿이 설정되지 않아 로그인을 진행할 수 없습니다. 관리자가 FEISHU_APP_SECRET를 설정한 뒤 다시 시도하세요.",
+    errorCode: "Feishu가 인가 코드 없이 로그인을 돌려보냈습니다. 다시 시도하세요.",
+    errorToken: "Feishu가 로그인 교환을 거부해 세션이 만들어지지 않았습니다. 다시 시도하세요. 관리자는 콘솔 로그에서 원인을 확인할 수 있습니다.",
+    errorProfileNet: "Feishu 프로필을 읽을 때 Feishu에 닿지 못했습니다. 잠시 후 다시 시도하세요.",
+    errorProfileCode: "Feishu가 프로필 읽기를 거부했습니다(코드 {code}). 세션이 만들어지지 않았습니다.",
+    errorProfileShape: "Feishu가 계정 식별자가 없는 프로필을 반환해 세션을 만들 수 없었습니다. 관리자에게 앱 권한을 확인해 달라고 요청하세요.",
+    errorProbe: "콘솔이 세션을 확인하려고 자체 백엔드에 닿지 못했습니다. 로그인 자체는 될 수도 있습니다. 안 되면 잠시 후 다시 시도하세요.",
     errorAccessDenied: "로그인이 취소되었거나 Feishu 앱이 승인되지 않았습니다.",
     errorUnknown: "로그인에 실패했습니다({code}). 다시 시도하세요.",
     failedTitle: "로그인을 완료하지 못했습니다",
@@ -229,6 +293,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "Список допуска не настроен, поэтому консоль по умолчанию закрыта. Сопровождающий должен задать ERP_ALLOWED_OPEN_IDS, после чего повторите попытку.",
     errorState: "Не удалось проверить обратный переход при входе, сеанс не создан. Повторите попытку.",
+    errorConfig: "Секрет приложения Feishu для консоли не задан, поэтому вход невозможен. Сопровождающий должен задать FEISHU_APP_SECRET, после чего повторите попытку.",
+    errorCode: "Feishu вернул вход без кода авторизации, сеанс не создан. Повторите попытку.",
+    errorToken: "Feishu отклонил обмен учётных данных, сеанс не создан. Повторите попытку; причину сопровождающий может найти в журналах консоли.",
+    errorProfileNet: "Запрос профиля Feishu не дошёл до Feishu. Повторите попытку через минуту.",
+    errorProfileCode: "Feishu отклонил чтение профиля (код {code}), сеанс не создан.",
+    errorProfileShape: "Feishu вернул профиль без идентификатора учётной записи, поэтому сеанс создать не удалось. Попросите сопровождающего проверить права приложения.",
+    errorProbe: "Консоль не смогла связаться со своим бэкендом, чтобы проверить сеанс. Вход может всё ещё работать; если нет, повторите попытку через минуту.",
     errorAccessDenied: "Вход отменён или приложению Feishu не выдано разрешение.",
     errorUnknown: "Не удалось войти ({code}). Повторите попытку.",
     failedTitle: "Вход не удалось завершить",
@@ -250,6 +321,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "La liste d'autorisation n'est pas configurée, la console est donc fermée par défaut. Un mainteneur doit renseigner ERP_ALLOWED_OPEN_IDS, puis réessayez.",
     errorState: "L'aller-retour de connexion n'a pas pu être vérifié, aucune session n'a été créée. Réessayez.",
+    errorConfig: "Le secret de l'application Feishu de la console n'est pas configuré, la connexion ne peut donc pas avoir lieu. Un mainteneur doit renseigner FEISHU_APP_SECRET, puis réessayez.",
+    errorCode: "Feishu a renvoyé la connexion sans code d'autorisation, aucune session n'a été créée. Réessayez.",
+    errorToken: "Feishu a refusé l'échange de connexion, aucune session n'a été créée. Réessayez ; un mainteneur peut en lire la raison dans les journaux de la console.",
+    errorProfileNet: "La lecture du profil Feishu n'a pas atteint Feishu. Réessayez dans un instant.",
+    errorProfileCode: "Feishu a refusé la lecture du profil (code {code}), aucune session n'a été créée.",
+    errorProfileShape: "Feishu a renvoyé un profil sans identifiant de compte, la session n'a donc pas pu être créée. Demandez à un mainteneur de vérifier les permissions de l'application.",
+    errorProbe: "La console n'a pas pu joindre son propre backend pour vérifier la session. La connexion peut encore fonctionner ; sinon, réessayez dans un instant.",
     errorAccessDenied: "La connexion a été annulée, ou l'application Feishu n'a pas été autorisée.",
     errorUnknown: "Échec de la connexion ({code}). Réessayez.",
     failedTitle: "La connexion n'a pas pu aboutir",
@@ -271,6 +349,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "La lista de permitidos no está configurada, así que la consola está cerrada por defecto. Un mantenedor debe definir ERP_ALLOWED_OPEN_IDS y luego reintentar.",
     errorState: "No se pudo verificar el retorno del inicio de sesión, así que no se creó ninguna sesión. Inténtalo de nuevo.",
+    errorConfig: "El secreto de la aplicación de Feishu de la consola no está configurado, así que no se puede iniciar sesión. Un mantenedor debe definir FEISHU_APP_SECRET y luego reintentar.",
+    errorCode: "Feishu devolvió el inicio de sesión sin código de autorización, no se creó ninguna sesión. Inténtalo de nuevo.",
+    errorToken: "Feishu rechazó el intercambio del inicio de sesión, no se creó ninguna sesión. Inténtalo de nuevo; un mantenedor puede ver el motivo en los registros de la consola.",
+    errorProfileNet: "La lectura del perfil de Feishu no llegó a Feishu. Inténtalo de nuevo en un momento.",
+    errorProfileCode: "Feishu rechazó la lectura del perfil (código {code}), no se creó ninguna sesión.",
+    errorProfileShape: "Feishu devolvió un perfil sin identificador de cuenta, por lo que no se pudo crear la sesión. Pide a un mantenedor que revise los permisos de la aplicación.",
+    errorProbe: "La consola no pudo contactar con su propio backend para comprobar la sesión. Puede que el inicio de sesión siga funcionando; si no, inténtalo de nuevo en un momento.",
     errorAccessDenied: "El inicio de sesión se canceló, o la aplicación de Feishu no quedó autorizada.",
     errorUnknown: "El inicio de sesión falló ({code}). Inténtalo de nuevo.",
     failedTitle: "No se pudo completar el inicio de sesión",
@@ -292,6 +377,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "قائمة المسموح لهم غير مهيّأة، لذا الطرفية مغلقة افتراضيًا. على المشرف تعيين ERP_ALLOWED_OPEN_IDS ثم إعادة المحاولة.",
     errorState: "تعذّر التحقق من رحلة تسجيل الدخول العائدة، ولم تُنشأ جلسة. أعد المحاولة.",
+    errorConfig: "سر تطبيق Feishu الخاص بالطرفية غير مهيّأ، لذا لا يمكن تسجيل الدخول. على أحد المشرفين تعيين FEISHU_APP_SECRET ثم إعادة المحاولة.",
+    errorCode: "أعاد Feishu تسجيل الدخول دون رمز تفويض، ولم تُنشأ جلسة. أعد المحاولة.",
+    errorToken: "رفض Feishu مبادلة تسجيل الدخول، ولم تُنشأ جلسة. أعد المحاولة؛ ويمكن للمشرف قراءة السبب في سجلات الطرفية.",
+    errorProfileNet: "لم يصل طلب قراءة الملف الشخصي إلى Feishu. أعد المحاولة بعد قليل.",
+    errorProfileCode: "رفض Feishu قراءة الملف الشخصي (الرمز {code})، ولم تُنشأ جلسة.",
+    errorProfileShape: "أعاد Feishu ملفًا شخصيًا دون معرّف حساب، لذا تعذّر إنشاء الجلسة. اطلب من أحد المشرفين مراجعة أذونات التطبيق.",
+    errorProbe: "تعذّر على الطرفية الوصول إلى خادمها الخلفي للتحقق من الجلسة. قد يظل تسجيل الدخول ممكنًا؛ وإلا فأعد المحاولة بعد قليل.",
     errorAccessDenied: "أُلغي تسجيل الدخول، أو لم يُصرَّح لتطبيق Feishu.",
     errorUnknown: "فشل تسجيل الدخول ({code}). أعد المحاولة.",
     failedTitle: "لم يكتمل تسجيل الدخول",
@@ -313,6 +405,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "A lista de permissões não está configurada, então o console fica fechado por padrão. Um mantenedor precisa definir ERP_ALLOWED_OPEN_IDS e tentar de novo.",
     errorState: "Não foi possível verificar o retorno do login, então nenhuma sessão foi criada. Tente de novo.",
+    errorConfig: "O segredo do aplicativo Feishu do console não está configurado, então não é possível entrar. Um mantenedor precisa definir FEISHU_APP_SECRET e tentar de novo.",
+    errorCode: "O Feishu devolveu o login sem código de autorização, então nenhuma sessão foi criada. Tente de novo.",
+    errorToken: "O Feishu recusou a troca do login, então nenhuma sessão foi criada. Tente de novo; um mantenedor pode ver o motivo nos registros do console.",
+    errorProfileNet: "A leitura do perfil do Feishu não chegou ao Feishu. Tente de novo em instantes.",
+    errorProfileCode: "O Feishu recusou a leitura do perfil (código {code}), então nenhuma sessão foi criada.",
+    errorProfileShape: "O Feishu devolveu um perfil sem identificador de conta, então não foi possível criar a sessão. Peça a um mantenedor para revisar as permissões do aplicativo.",
+    errorProbe: "O console não conseguiu alcançar o próprio backend para verificar a sessão. O login pode continuar funcionando; se não, tente de novo em instantes.",
     errorAccessDenied: "O login foi cancelado, ou o aplicativo Feishu não foi autorizado.",
     errorUnknown: "Falha no login ({code}). Tente de novo.",
     failedTitle: "Não foi possível concluir o login",
@@ -334,6 +433,13 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
     errorUnconfigured:
       "Die Zulassungsliste ist nicht konfiguriert, deshalb ist die Konsole standardmäßig geschlossen. Ein Maintainer muss ERP_ALLOWED_OPEN_IDS setzen, danach erneut versuchen.",
     errorState: "Der Rückweg der Anmeldung konnte nicht geprüft werden, es wurde keine Sitzung angelegt. Bitte erneut versuchen.",
+    errorConfig: "Das Feishu-App-Secret der Konsole ist nicht konfiguriert, deshalb ist keine Anmeldung möglich. Ein Maintainer muss FEISHU_APP_SECRET setzen, danach erneut versuchen.",
+    errorCode: "Feishu hat die Anmeldung ohne Autorisierungscode zurückgeschickt, es wurde keine Sitzung angelegt. Bitte erneut versuchen.",
+    errorToken: "Feishu hat den Anmelde-Austausch abgelehnt, es wurde keine Sitzung angelegt. Bitte erneut versuchen; ein Maintainer kann den Grund in den Konsolen-Logs nachlesen.",
+    errorProfileNet: "Der Profilabruf bei Feishu hat Feishu nicht erreicht. Bitte gleich erneut versuchen.",
+    errorProfileCode: "Feishu hat den Profilabruf abgelehnt (Code {code}), es wurde keine Sitzung angelegt.",
+    errorProfileShape: "Feishu hat ein Profil ohne Konto-ID zurückgegeben, deshalb konnte keine Sitzung angelegt werden. Bitte einen Maintainer, die App-Berechtigungen zu prüfen.",
+    errorProbe: "Die Konsole konnte ihr eigenes Backend nicht erreichen, um die Sitzung zu prüfen. Die Anmeldung funktioniert möglicherweise trotzdem; wenn nicht, bitte gleich erneut versuchen.",
     errorAccessDenied: "Die Anmeldung wurde abgebrochen oder die Feishu-App wurde nicht autorisiert.",
     errorUnknown: "Anmeldung fehlgeschlagen ({code}). Bitte erneut versuchen.",
     failedTitle: "Anmeldung konnte nicht abgeschlossen werden",
@@ -359,8 +465,53 @@ export function fallbackCopy(locale: ErpLocale): ErpAuthCopy {
  *  regex, or a provider's free text would land in a user-facing sentence. */
 const RFC6749_MAPPED = new Set(["access_denied"]);
 
-/** The relay's own failure reasons the console words itself. */
-const RELAY_REASONS = new Set(["denied", "unconfigured", "state"]);
+/**
+ * The relay worker's OWN failure reasons → the copy key that words each.
+ * Keyed by the LITERALS the worker mints (`relay-worker/src/erp.rs`
+ * `login_failed` call sites); `profile<N>` is the one family — the worker
+ * interpolates Feishu's numeric API code into it (`format!("profile{api_code}")`),
+ * so it is matched by prefix and the number rides `errorProfileCode`'s
+ * `{code}` slot as typed detail.
+ */
+type SentenceKey =
+  | "errorState"
+  | "errorConfig"
+  | "errorCode"
+  | "errorToken"
+  | "errorProfileNet"
+  | "errorProfileCode"
+  | "errorProfileShape"
+  | "errorUnconfigured"
+  | "errorDenied"
+  | "errorAccessDenied"
+  | "errorProbe"
+  | "errorUnknown";
+
+const RELAY_REASON_KEYS: Record<string, SentenceKey> = {
+  state: "errorState",
+  config: "errorConfig",
+  code: "errorCode",
+  token: "errorToken",
+  "profile-net": "errorProfileNet",
+  "profile-shape": "errorProfileShape",
+  unconfigured: "errorUnconfigured",
+  denied: "errorDenied",
+};
+
+/** `profile10005` → true. Deliberately NOT a bare `profile*` prefix: the
+ *  two dash-suffixed reasons above are named members, not this family. */
+function isProfileCodeReason(code: string): boolean {
+  return /^profile\d+$/.test(code);
+}
+
+/**
+ * The synthetic reason the console feeds through the SAME rail when the
+ * session probe itself was refused (the worker answered 4xx/5xx instead of
+ * `{ok:false}`). It is not a server code — hence the `console-` prefix, which
+ * no relay literal uses — so the two vocabularies stay distinguishable in
+ * logs and in `errorUnknown`'s `{code}` slot.
+ */
+export const PROBE_REFUSED_REASON = "console-probe-refused";
 
 /** `<locale> → copy` for every locale the console resolves. Injected by
  *  the i18n instance at boot (`bindErpAuthCopy`); the module keeps working
@@ -425,12 +576,15 @@ export function normalizeReason(reason: string | null | undefined): string {
 export function authErrorText(reason: string | null | undefined, locale: string): string {
   const copy = copyFor(locale);
   const code = normalizeReason(reason);
-  if (RELAY_REASONS.has(code)) {
-    if (code === "denied") return copy.errorDenied;
-    if (code === "unconfigured") return copy.errorUnconfigured;
-    return copy.errorState;
+  const key = RELAY_REASON_KEYS[code];
+  if (key) return copy[key];
+  if (isProfileCodeReason(code)) {
+    // The sentence is readable; the provider's numeric code stays as the
+    // typed detail inside it (never the leading token).
+    return copy.errorProfileCode.replace("{code}", code.slice("profile".length));
   }
   if (RFC6749_MAPPED.has(code)) return copy.errorAccessDenied;
+  if (code === PROBE_REFUSED_REASON) return copy.errorProbe;
   return copy.errorUnknown.replace("{code}", code || "unknown");
 }
 

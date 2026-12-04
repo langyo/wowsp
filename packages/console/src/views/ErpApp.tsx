@@ -60,7 +60,12 @@ import CreditsView from "./erp/CreditsView";
 import FeedbackView, { FEEDBACK_STATUS_TABS } from "./erp/FeedbackView";
 import ReplayAdminView, { REPLAY_SCOPE_TABS, type ReplayScope } from "./erp/ReplayAdminView";
 import PeopleView from "./erp/PeopleView";
-import { authErrorText, landsOnFailedScreen, normalizeReason } from "./erp/authCopy";
+import {
+  authErrorText,
+  landsOnFailedScreen,
+  normalizeReason,
+  PROBE_REFUSED_REASON,
+} from "./erp/authCopy";
 import { useConfirm } from "./erp/confirm";
 
 type ViewKey = "feedback" | "replays" | "credits" | "people";
@@ -164,6 +169,8 @@ export default defineComponent({
     const { state: confirmState, confirm, onConfirm, onCancel } = useConfirm();
 
     onMounted(async () => {
+      /** The session probe did not ANSWER at all (vs. answering `ok:false`). */
+      let probeRefused = false;
       try {
         const s = await getErpSession();
         if (s.ok) {
@@ -172,16 +179,25 @@ export default defineComponent({
           return;
         }
       } catch {
-        /* network failure — same landing as an anonymous session */
+        // Not the same thing as an anonymous session: remember that the
+        // probe failed so the card can say so (see the landing note below).
+        probeRefused = true;
       }
       // THE LANDING IS ONE OF TWO SURFACES (see the header table): a
       // failure a retry cannot fix (allowlist verdict) is a terminal
       // hand-off with retry/back; everything else keeps the form and puts
       // the reason above it.
+      //
+      // A REJECTED probe is itself a reason: the browser reached the app but
+      // the session check did not answer (the worker 4xx/5xx'd or the edge
+      // refused). Landing on a blank card would tell the user nothing — the
+      // same "your account is broken?" silence the census set out to kill —
+      // so the neutral probe sentence rides the SAME alert rail (and, being
+      // a transient verdict, stays on the card with its way forward).
       const params = new URLSearchParams(window.location.search);
-      loginReason.value = normalizeReason(
-        params.get("login") === "failed" ? params.get("reason") || "unknown" : "",
-      );
+      const fromUrl =
+        params.get("login") === "failed" ? normalizeReason(params.get("reason")) || "unknown" : "";
+      loginReason.value = fromUrl || (probeRefused ? PROBE_REFUSED_REASON : "");
       phase.value = loginReason.value && landsOnFailedScreen(loginReason.value) ? "failed" : "login";
     });
 
