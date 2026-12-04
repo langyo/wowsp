@@ -159,6 +159,23 @@ export default defineComponent({
 
     const copy = computed(() => erpCopyFor(locale));
 
+    // The sentence for the current reason. `authErrorText` is async because
+    // an RFC code is worded from hikari's own catalog, whose locale bundle
+    // loads on demand — the render reads this ref, and the reason (never
+    // the whole app) re-words when the code or the dialect changes.
+    const reasonText = ref("");
+    watch(
+      loginReason,
+      (reason) => {
+        const want = reason;
+        void authErrorText(reason, locale).then((text) => {
+          // A newer reason already claimed the ref: this answer is stale.
+          if (loginReason.value === want) reasonText.value = text;
+        });
+      },
+      { immediate: true },
+    );
+
     // Both per-view filters ride the header's centre group, so their
     // state must live HERE (the header and each table both bind it).
     const statusFilter = ref("");
@@ -444,9 +461,7 @@ export default defineComponent({
         {{
           default: () => (
             <div class="erp-auth-stack">
-              {loginReason.value ? (
-                <HAlert variant="error" message={authErrorText(loginReason.value, locale)} />
-              ) : null}
+              {loginReason.value ? <HAlert variant="error" message={reasonText.value} /> : null}
               <HkAuthCard title={copy.value.loginTitle} subtitle={copy.value.loginSubtitle}>
                 {{
                   footer: () => (
@@ -480,7 +495,7 @@ export default defineComponent({
           <HkAuthHandoff
             status="failed"
             title={copy.value.failedTitle}
-            description={authErrorText(loginReason.value, locale)}
+            description={reasonText.value}
             actions={["retry", "back"]}
             onRetry={() => erpLogin()}
             onBack={showLogin}

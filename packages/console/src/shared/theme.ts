@@ -13,18 +13,10 @@ import {
 
 import "@/styles/hikari.scss";
 
-/** Console locale (wowsp BCP 47) → hikari i18n dir. Hikari carries its
- *  own component copy (error-landing labels, …) for these languages;
- *  everything else falls back to English. Without this seeding the
- *  error card's built-in micro-labels would stay English in the zh UI. */
-function hikariLocaleOf(locale: string): string {
-  const t = locale.toLowerCase();
-  if (t.startsWith("zh")) {
-    return /(^|[-_])(tw|hk|mo|hant)\b/.test(t) ? "zh-Hant" : "zh-Hans";
-  }
-  const primary = t.split(/[-_]/)[0];
-  return ["ja", "ko", "ru", "fr", "es"].includes(primary) ? primary : "en";
-}
+// The console locale → hikari dir mapping. Without this seeding the error
+// card's built-in micro-labels would stay English in the zh UI, and an RFC
+// error code (erp/authCopy.ts) would be worded in English under it.
+import { hikariLocaleOf } from "./hikariLocale";
 
 export function bootHikari(locale: string): void {
   document.documentElement.lang = locale;
