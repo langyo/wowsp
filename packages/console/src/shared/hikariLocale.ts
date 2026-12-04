@@ -20,7 +20,11 @@
 const HIKARI_DIRS = ["ja", "ko", "ru", "fr", "es", "de", "ar", "pt"] as const;
 
 export function hikariLocaleOf(locale: string): string {
-  const tag = locale.toLowerCase();
+  // `undefined` is not reachable from either caller today (the console's
+  // locale resolver always answers a string), but the function is exported:
+  // a future caller passing nothing must land on the English fallback, not on
+  // a TypeError. An empty tag already falls through to "en" below.
+  const tag = (locale ?? "").toLowerCase();
   if (tag.startsWith("zh")) {
     return /(^|[-_])(tw|hk|mo|hant)\b/.test(tag) ? "zh-Hant" : "zh-Hans";
   }
