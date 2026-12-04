@@ -2,7 +2,9 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     // "node" for the *.test.ts files that read res/i18n fixtures off disk,
-    // with the same pairing the webui's tests use (vite/client + node).
+    // with the same pairing the webui's tests use (vite/client + node). The
+    // lib is a devDependency of THIS package — both test files import it,
+    // which is the convention here (no ambient global reliance).
     "types": ["vite/client", "node"],
     "paths": {
       "@/*": ["./src/*"],
