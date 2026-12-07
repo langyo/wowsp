@@ -363,7 +363,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
-    uses: celestia-island/celestia-devtools/.github/workflows/release-notes.yml@c45f1881e00cb55d0a2a1fcf57b28734ece119bb
+    uses: celestia-island/celestia-devtools/.github/workflows/release-notes.yml@26011fe6efd9b8f76df7a0456c69b48868ef364c
 
   publish:
     # The draft's tag association is the fragile part. GitHub files — or
