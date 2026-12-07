@@ -3,8 +3,9 @@
 // shows up in place with zero extra state — and the preview button IS the
 // whole control (click to customize / click again to remove); there is no
 // button column beside it. Tier 2's control is the tag face itself: the
-// StampTag renders at the description's text size and clicking it opens the
-// small label-editor bubble (input + save / reset) anchored beneath it.
+// StampTag renders at the description's text size and clicking it opens
+// the label editor on hikari's HkPopover (standard chrome — input +
+// save / reset, mobile bottom sheet).
 
 .seal-customizer {
   display: flex;
@@ -55,17 +56,20 @@
   }
 
   &__preview {
-    /* The click target: the stamp itself plus a veil that grows a touch
-       past it, so the pointer lands on the control before it lands on the
-       neighboring text. Fixed width keeps the stamps column-aligned. */
+    /* The click target: the stamp itself plus an even veil plate around
+       it. Fixed width keeps the stamps column-aligned; the padding is
+       symmetric on both axes and NOT offset by negative margins — the old
+       −0.3rem trick made adjacent rows' hover plates overlap (a hovered
+       plate touched the stamp above it, user feedback), so the plate now
+       stays inside the row's own box and the tier gap provides the
+       breathing room to the neighbors. */
     position: relative;
     flex: none;
     width: 3.6rem;
     display: flex;
     justify-content: center;
     align-items: center;
-    padding: 0.3rem;
-    margin: -0.3rem 0;
+    padding: 0.45rem;
     border: none;
     border-radius: 0.5rem;
     background: transparent;
@@ -132,7 +136,13 @@
 
   /* The tier-2 control: the tag face itself, clickable. The StampTag
      inside inherits this font-size, so the seal previews at exactly the
-     description's text size (its em-based plate scales along). */
+     description's text size (its em-based plate scales along). The
+     padded-plate/negative-margin pair keeps the hit box a touch past the
+     tag; the tag's own roster nudge is neutralized inside it so the hover
+     plate centers on the tag (the 0.2em paint-only shift exists for the
+     roster's baseline alignment and, left intact here, left a 6.6px band
+     above the tag against a 1.4px one below — measured off a repro build,
+     user feedback: the highlight must center on the content). */
   &__label-wrap {
     position: relative;
     flex: none;
@@ -155,75 +165,27 @@
     &:focus-visible {
       background: rgb(var(--color-border) / 18%);
     }
+
+    .stamp-tag {
+      translate: none;
+    }
   }
 
-  /* The label-editor bubble: a tooltip-styled plate anchored under the tag
-     (no app-wide hover tooltip on the stamps any more — this click-open
-     bubble is the tier-2 affordance instead). */
+  /* The label editor rides hikari's HkPopover (standard chrome, teleported
+     panel, mobile bottom sheet) — this is only the slot content's column:
+     the field and the button pair (the field's .hk-input-wrapper is
+     width: 100% on its own). */
   &__editor {
-    position: absolute;
-    top: calc(100% + 0.4rem);
-    left: -0.35rem;
-    z-index: 30;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.5rem;
-    border: 1px solid rgb(var(--color-border) / 60%);
-    border-radius: 0.6rem;
-    background: rgb(var(--color-bg));
-    box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
-  }
-
-  &__editor-input {
-    width: 11rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid rgb(var(--color-border) / 80%);
-    border-radius: 0.4rem;
-    background: transparent;
-    color: rgb(var(--color-text));
-    font-size: var(--text-sm);
-
-    &:focus {
-      outline: none;
-      border-color: rgb(var(--color-accent));
-    }
-
-    &::placeholder {
-      color: rgb(var(--color-muted));
-    }
+    gap: 0.55rem;
+    width: 11.5rem;
   }
 
   &__editor-actions {
     display: flex;
     justify-content: flex-end;
     gap: 0.4rem;
-  }
-
-  &__editor-btn {
-    padding: 0.22rem 0.6rem;
-    border: 1px solid rgb(var(--color-border) / 80%);
-    border-radius: 0.4rem;
-    background: transparent;
-    color: rgb(var(--color-text));
-    font-size: var(--text-xs);
-    cursor: pointer;
-    transition: background 0.12s ease;
-
-    &:hover,
-    &:focus-visible {
-      background: rgb(var(--color-border) / 18%);
-    }
-
-    &--primary {
-      border-color: rgb(var(--color-accent) / 60%);
-      color: rgb(var(--color-accent));
-
-      &:hover,
-      &:focus-visible {
-        background: rgb(var(--color-accent) / 12%);
-      }
-    }
   }
 
   &__desc {
@@ -239,9 +201,9 @@
 /* Phone widths: the row is stamp + criteria text + switch (the button pair
    is gone, so nothing needs its own line any more); the criteria copy wraps
    inside the flexible text column exactly as before. The tier-2 tag face
-   and the editor bubble's 保存/重置 buttons are the rows' other tap
-   controls — desktop-sized they land ~30px/26px tall, so both grow a
-   touch band here (the tier-1 preview stamp is already 40px+padding). */
+   stays the row's tap control and keeps its touch band; the editor's
+   保存/重置 buttons are hikari HkButtons on the standard mobile sheet,
+   which owns their sizing. */
 @media (max-width: 767px) {
   .seal-customizer__row {
     gap: 0.6rem;
@@ -253,9 +215,5 @@
 
   .seal-customizer__label {
     min-height: 2.25rem;
-  }
-
-  .seal-customizer__editor-btn {
-    min-height: 36px;
   }
 }

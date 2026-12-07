@@ -1,5 +1,11 @@
 import { defineComponent, nextTick, ref, watch } from "vue";
-import { HkSwitch, useToast } from "@celestia-island/hikari";
+import {
+  HkButton,
+  HkInput,
+  HkPopover,
+  HkSwitch,
+  useToast,
+} from "@celestia-island/hikari";
 import { ImagePlus, RotateCcw } from "@lucide/vue";
 
 import { t } from "@/i18n";
@@ -60,9 +66,10 @@ const SEAL_TIERS: Array<{ tier: 1 | 2; kinds: Array<{ kind: StampKind; descKey: 
  *  - Tier 2 (the horizontal StampTag faces): no icon capability at all —
  *    the tag's identity IS its wording, so the row renders the tag itself
  *    at the description's text size and clicking it opens the label
- *    editor bubble: an input plus 保存 / 重置, persisting through
- *    statsPrefs sealLabels (every face — rosters, overlay chips, aim
- *    card, share shots — reads the same map).
+ *    editor on hikari's HkPopover (standard chrome — the hand-drawn
+ *    bubble is retired): an HkInput plus 保存 / 重置 HkButtons,
+ *    persisting through statsPrefs sealLabels (every face — rosters,
+ *    overlay chips, aim card, share shots — reads the same map).
  *
  * Each row keeps its show/hide switch (statsPrefs sealDisabled). The whole
  * block renders only while seals can show at all — zh UI locale AND the PR
@@ -81,13 +88,19 @@ export default defineComponent({
     // ImageSquareCropModal instance rendered below the rows (tier-1 only:
     // the secondary tier has no icon capability).
     const dialogKind = ref<StampKind | null>(null);
-    // The tier-2 kind whose label editor bubble is open, and the draft the
+    // The tier-2 kind whose label editor popover is open, and the draft the
     // input edits ("" = no custom label — the placeholder shows the default
-    // wording that an empty value restores).
+    // wording that an empty value restores). The anchor is the tag button
+    // the editor was opened from — one open editor at a time, so one shared
+    // anchor ref carries it; HkPopover owns placement, the outside-close,
+    // Escape and the mobile sheet, so the bubble needs no listeners here.
     const editingKind = ref<StampKind | null>(null);
     const draft = ref("");
-    const editorWrap = ref<HTMLElement | null>(null);
-    const editorInput = ref<HTMLInputElement | null>(null);
+    const anchorEl = ref<HTMLElement | null>(null);
+    // The open editor's slot root — the hook that puts the caret into the
+    // field once the teleported panel has landed (HkPopover does not
+    // auto-focus desktop panels).
+    const editorBody = ref<HTMLElement | null>(null);
 
     const visible = () =>
       uiLocale.value.startsWith("zh") && prefs.prefs.prEnabled && prefs.prefs.sealsEnabled;
@@ -103,9 +116,11 @@ export default defineComponent({
       else dialogKind.value = kind;
     }
 
-    /** The tier-2 label click: open the editor bubble seeded with the
-     *  kind's current custom label (empty while on the default wording). */
-    function openLabelEditor(kind: StampKind) {
+    /** The tier-2 label click: open the editor popover anchored to the
+     *  clicked tag, seeded with the kind's current custom label (empty
+     *  while on the default wording). */
+    function openLabelEditor(kind: StampKind, e: MouseEvent) {
+      anchorEl.value = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
       editingKind.value = kind;
       draft.value = prefs.prefs.sealLabels[kind] ?? "";
     }
@@ -132,30 +147,15 @@ export default defineComponent({
       closeLabelEditor();
     }
 
-    // One open editor at a time: a pointerdown outside the bubble (or
-    // Escape) closes it without saving — the two buttons are the commit
-    // paths. The listeners live exactly as long as the bubble does.
+    // The caret into the field once the teleported panel has mounted.
+    // Dismissal needs nothing here: closeOnBackdrop (the document-level
+    // outside-click shield, backdrop-free) and closeOnEscape are
+    // HkPopover defaults, and the two buttons remain the commit paths.
     watch(editingKind, (kind) => {
       if (kind == null) return;
-      void nextTick(() => editorInput.value?.focus());
-      const onPointerDown = (e: PointerEvent) => {
-        if (editorWrap.value && !editorWrap.value.contains(e.target as Node)) {
-          closeLabelEditor();
-        }
-      };
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") closeLabelEditor();
-      };
-      document.addEventListener("pointerdown", onPointerDown, true);
-      document.addEventListener("keydown", onKeyDown, true);
-      watch(
-        editingKind,
-        () => {
-          document.removeEventListener("pointerdown", onPointerDown, true);
-          document.removeEventListener("keydown", onKeyDown, true);
-        },
-        { once: true },
-      );
+      void nextTick(() => {
+        editorBody.value?.querySelector<HTMLInputElement>("input")?.focus();
+      });
     });
 
     async function onCropConfirm({ bytes, ext }: ImageCropResult) {
@@ -227,60 +227,76 @@ export default defineComponent({
                       })()
                     ) : (
                       // ── Tier 2: the tag face, clicked to edit its wording ──
-                      <div
-                        class="seal-customizer__label-wrap"
-                        ref={(el) => {
-                          if (editingKind.value === kind) {
-                            editorWrap.value = el instanceof HTMLElement ? el : null;
-                          }
-                        }}
-                      >
+                      <div class="seal-customizer__label-wrap">
                         <button
                           type="button"
                           class="seal-customizer__label"
                           aria-label={t("settings.sealCustomizer.labelEdit")}
-                          onClick={() => openLabelEditor(kind)}
+                          onClick={(e: MouseEvent) => openLabelEditor(kind, e)}
                         >
                           <StampTag kind={kind} />
                         </button>
-                        {editingKind.value === kind && (
-                          <div class="seal-customizer__editor" role="group">
-                            <input
-                              ref={(el) => {
-                                editorInput.value =
-                                  el instanceof HTMLInputElement ? el : null;
+                        {/* title leads so the native-title policy scanner
+                            can recover the <HkPopover> tag (HEADING_PROPS)
+                            across the long prop block. */}
+                        <HkPopover
+                          title={t("settings.sealCustomizer.labelInput")}
+                          modelValue={editingKind.value === kind}
+                          onUpdate:modelValue={(v: boolean) => {
+                            if (!v) closeLabelEditor();
+                          }}
+                          anchorRef={anchorEl.value}
+                          placement="bottom-start"
+                          offset={8}
+                          backdrop={false}
+                          sheetOnMobile
+                          padding="md"
+                        >
+                          <div
+                            class="seal-customizer__editor"
+                            role="group"
+                            ref={(el) => {
+                              if (editingKind.value === kind) {
+                                editorBody.value =
+                                  el instanceof HTMLElement ? el : null;
+                              }
+                            }}
+                          >
+                            <HkInput
+                              modelValue={draft.value}
+                              onUpdate:modelValue={(v: string) => {
+                                draft.value = v;
                               }}
-                              class="seal-customizer__editor-input"
-                              type="text"
-                              maxlength={8}
-                              value={draft.value}
-                              onInput={(e: Event) => {
-                                draft.value = (e.target as HTMLInputElement).value;
-                              }}
+                              // maxlength is not a declared HkInput prop: it
+                              // reaches the DOM field through the documented
+                              // undeclared-attrs pass-through (the channel
+                              // min/max/step ride), and the spread bypasses
+                              // tsc's JSX excess-property check for it. The
+                              // store caps the saved label at 8 regardless.
+                              {...{ maxlength: 8 }}
+                              size="sm"
                               placeholder={stampWording(kind)}
                               aria-label={t("settings.sealCustomizer.labelInput")}
-                              onKeydown={(e: KeyboardEvent) => {
-                                if (e.key === "Enter") saveLabel();
-                              }}
+                              submitOnEnter={saveLabel}
                             />
                             <div class="seal-customizer__editor-actions">
-                              <button
-                                type="button"
-                                class="seal-customizer__editor-btn seal-customizer__editor-btn--primary"
-                                onClick={saveLabel}
-                              >
-                                {t("settings.sealCustomizer.labelSave")}
-                              </button>
-                              <button
-                                type="button"
-                                class="seal-customizer__editor-btn"
+                              <HkButton
+                                variant="secondary"
+                                size="sm"
                                 onClick={resetLabel}
                               >
                                 {t("settings.sealCustomizer.labelReset")}
-                              </button>
+                              </HkButton>
+                              <HkButton
+                                variant="primary"
+                                size="sm"
+                                onClick={saveLabel}
+                              >
+                                {t("settings.sealCustomizer.labelSave")}
+                              </HkButton>
                             </div>
                           </div>
-                        )}
+                        </HkPopover>
                       </div>
                     )}
                     <span class="seal-customizer__desc">{t(`stats.${descKey}`)}</span>
