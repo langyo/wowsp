@@ -2,16 +2,7 @@ import { computed, defineComponent, onMounted, ref } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 import { Copy, ExternalLink, FolderSearch, History, PackageOpen, ShieldAlert } from "@lucide/vue";
 
-import {
-  HkButton,
-  HkIconButton,
-  HkModal,
-  HkSettingsGroup,
-  HkSettingsHint,
-  HkSpinner,
-  HkSwitch,
-  useToast,
-} from "@celestia-island/hikari";
+import { HkButton, HkIconButton, HkModal, HkSectionHeader, HkSettingsGroup, HkSettingsHint, HkSpinner, HkSwitch, useToast } from "@celestia-island/hikari";
 
 import { api, type LogsOverview } from "@/api";
 import { useAccountStore } from "@/stores/account";
@@ -204,17 +195,22 @@ export default defineComponent({
     return () => (
       <>
       <HkSettingsGroup>
-        <div class="settings-modal__packs-head">
-          <h2 class="hk-settings-group-title">{t("settings.feedback")}</h2>
-          <HkButton
-            size="sm"
-            loading={loading.value}
-            disabled={loading.value}
-            onClick={() => void refresh()}
-          >
-            {t("settings.feedbackRefresh")}
-          </HkButton>
-        </div>
+        {/* The head row is hikari's HkSectionHeader (level h2 keeps the
+            group-title rung; the actions lane carries the refresh). */}
+        <HkSectionHeader level="h2" title={t("settings.feedback")}>
+          {{
+            actions: () => (
+              <HkButton
+                size="sm"
+                loading={loading.value}
+                disabled={loading.value}
+                onClick={() => void refresh()}
+              >
+                {t("settings.feedbackRefresh")}
+              </HkButton>
+            ),
+          }}
+        </HkSectionHeader>
         <HkSettingsHint>{t("settings.feedbackHint")}</HkSettingsHint>
 
         {loading.value && !overview.value ? (

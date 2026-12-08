@@ -5,20 +5,7 @@
  *  preview, and the self-deploy hint card. Same pane on desktop and
  *  phone — the phone's Rust commands run the same transport hook. */
 import { defineComponent, type PropType } from "vue";
-import {
-  HkButton,
-  HkCardList,
-  HkDraggableList,
-  HkIconButton,
-  HkInput,
-  HkListRow,
-  HkSettingsGroup,
-  HkSettingsHint,
-  HkSettingsSub,
-  HkStatusPill,
-  HkSwitch,
-  HkTag,
-} from "@celestia-island/hikari";
+import { HkButton, HkCardList, HkDraggableList, HkIconButton, HkInput, HkListRow, HkSectionHeader, HkSettingsGroup, HkSettingsHint, HkSettingsSub, HkStatusPill, HkSwitch, HkTag } from "@celestia-island/hikari";
 import { Check, ExternalLink, Radar, X } from "@lucide/vue";
 
 import { t } from "@/i18n";
@@ -118,17 +105,21 @@ export default defineComponent({
 
     return () => (
       <HkSettingsGroup>
-        <div class="settings-modal__packs-head">
-          <h2 class="hk-settings-group-title">{t("cacheServers.title")}</h2>
-          <HkButton
-            size="sm"
-            loading={cs.probing.value}
-            disabled={!cs.enabled.value}
-            onClick={() => void cs.testAll()}
-          >
-            {t("cacheServers.testAll")}
-          </HkButton>
-        </div>
+        {/* HkSectionHeader head row (level h2 = the group-title rung). */}
+        <HkSectionHeader level="h2" title={t("cacheServers.title")}>
+          {{
+            actions: () => (
+              <HkButton
+                size="sm"
+                loading={cs.probing.value}
+                disabled={!cs.enabled.value}
+                onClick={() => void cs.testAll()}
+              >
+                {t("cacheServers.testAll")}
+              </HkButton>
+            ),
+          }}
+        </HkSectionHeader>
         {/* master switch — stats lookups try the mesh before the direct
             chain (a miss falls through unchanged, §6.2) */}
         <div class="stats-prefs">

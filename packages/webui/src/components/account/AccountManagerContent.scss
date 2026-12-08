@@ -82,36 +82,8 @@
     }
   }
 
-  /* Dashed add-player placeholder — the last row of the list; opens the
-     bind dialog. Mirrors the settings running-row dashed style. */
-  &__add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    width: 100%;
-    padding: 0.55rem 0.75rem;
-    background: transparent;
-    border: 1px dashed rgb(var(--color-primary) / 40%);
-    border-radius: var(--radius-md);
-    color: rgb(var(--color-primary));
-    font-family: inherit;
-    font-size: var(--text-sm);
-    cursor: pointer;
-    transition:
-      border-color var(--duration-short) var(--ease-standard),
-      background var(--duration-short) var(--ease-standard);
-
-    &:hover {
-      border-color: rgb(var(--color-primary) / 70%);
-      background: rgb(var(--color-primary) / 5%);
-    }
-
-    &:focus-visible {
-      outline: 2px solid rgb(var(--color-primary));
-      outline-offset: 1px;
-    }
-  }
+  /* The list-end add affordance is hikari's HkAddTile (compact) — its
+     dashed tile look ships with the component. */
 
   /* Confirm-bind row at the bottom of the add dialog. */
   &__confirm {

@@ -6,23 +6,7 @@
  *  toast from the store (shared stack with every other toast). */
 import { computed, defineComponent, onMounted, ref, watch } from "vue";
 
-import {
-  HkAlert,
-  HkButton,
-  HkConfirmDialog,
-  HkLogWindow,
-  HkModal,
-  HkScrollContainer,
-  HkSettingsGroup,
-  HkSpinner,
-  HkSwitch,
-  HkTag,
-  useToast,
-  type HLogTab,
-  PAGE_POLL_INTERVAL_MS,
-  useAutoRefresh,
-  useStatusMessage,
-} from "@celestia-island/hikari";
+import { HkAlert, HkButton, HkConfirmDialog, HkLogWindow, HkModal, HkScrollContainer, HkSectionHeader, HkSettingsGroup, HkSpinner, HkSwitch, HkTag, PAGE_POLL_INTERVAL_MS, type HLogTab, useAutoRefresh, useStatusMessage, useToast } from "@celestia-island/hikari";
 import { BellOff, CheckCheck, FileDown, ShieldAlert, Trash2 } from "@lucide/vue";
 
 import { api, type CrashFinding, type GameCrashRecord, type SuspectMod } from "@/api";
@@ -488,9 +472,8 @@ export default defineComponent({
                 readout follows the polling lane started in setup, so a
                 crash that lands while the pane is open shows up on its
                 own (the page-chrome ruling retires the button). */}
-            <div class="settings-modal__packs-head">
-              <h2 class="hk-settings-group-title">{t("crash.section.title")}</h2>
-            </div>
+            {/* HkSectionHeader head row (level h2 = the group-title rung). */}
+            <HkSectionHeader level="h2" title={t("crash.section.title")} />
 
             <div class="crash-section__safeguard">
               <div class="crash-section__safeguard-text">

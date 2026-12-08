@@ -599,13 +599,6 @@
   /* ── game path install cards ───────────────────────────────────────────── */
   /* ── cache management ─────────────────────────────────────────────────── */
 
-  &__packs-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
   /* Update-available banner: the accent tint makes "an update is known"
      readable without demanding the danger color. */
   &__packs-banner {

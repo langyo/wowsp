@@ -1,7 +1,7 @@
 import { defineComponent, nextTick, onMounted, onUnmounted, ref, watch, type VNodeRef } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 
-import { HkButton, HkSettingsGroup, HkSettingsHint, HkSpinner } from "@celestia-island/hikari";
+import { HkButton, HkSectionHeader, HkSettingsGroup, HkSettingsHint, HkSpinner } from "@celestia-island/hikari";
 
 import { t, type Locale } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
@@ -252,17 +252,21 @@ export default defineComponent({
     return () => (
       <>
       <HkSettingsGroup class={changelog.error && !changelog.releases.length ? "changelog__error-fill" : undefined}>
-        <div class="settings-modal__packs-head">
-          <h2 class="hk-settings-group-title">{t("settings.changelog")}</h2>
-          <HkButton
-            size="sm"
-            loading={changelog.loading}
-            disabled={changelog.loading}
-            onClick={() => void changelog.refresh()}
-          >
-            {t("settings.changelogRefresh")}
-          </HkButton>
-        </div>
+        {/* HkSectionHeader head row (level h2 = the group-title rung). */}
+        <HkSectionHeader level="h2" title={t("settings.changelog")}>
+          {{
+            actions: () => (
+              <HkButton
+                size="sm"
+                loading={changelog.loading}
+                disabled={changelog.loading}
+                onClick={() => void changelog.refresh()}
+              >
+                {t("settings.changelogRefresh")}
+              </HkButton>
+            ),
+          }}
+        </HkSectionHeader>
         <HkSettingsHint>{t("settings.changelogHint")}</HkSettingsHint>
         {changelog.error && !changelog.releases.length ? (
           /* Feed-fetch failure — the standard error card, FILL-seated: the
