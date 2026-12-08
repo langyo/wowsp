@@ -199,6 +199,22 @@ describe("overlay sample frame", () => {
       }
     }
     expect(document.querySelectorAll(".overlay-scope")).toHaveLength(0);
+    // The PR-tier plate wash (default ON): every ranked row's plate carries
+    // its band's color pre-mixed into the neutral triplet, while the rows
+    // without a resolved rating — the hidden profile here — keep the
+    // neutral fill (no --overlay-chip-tint at all). The tints must also
+    // DIFFER between bands, which is the whole point of the wash.
+    const tintOf = (chip: HTMLElement) => chip.style.getPropertyValue("--overlay-chip-tint");
+    const tinted = rowChips().filter((c) => tintOf(c) !== "");
+    expect(tinted).toHaveLength(5);
+    for (const chip of tinted) {
+      expect(tintOf(chip)).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/);
+    }
+    const ratChip = rowChips().find((c) => c.classList.contains("overlay-chip--rat"))!;
+    expect(tintOf(ratChip)).toBe("");
+    // 1604 → tierGood (teal), 499 → tierBad (red): the two must not agree.
+    const byPr = (name: string) => rowChips().find((c) => c.textContent?.includes(name))!;
+    expect(tintOf(byPr("[HERO]wersskysks"))).not.toBe(tintOf(byPr("[GHOST]mkwp22")));
     // The per-side COLUMN HEAD rows: one per side, each a muted word per
     // column riding the same data-col cells as the figures — 胜率 / PR /
     // 单排胜率 / 场次 / 场均 (zh join is empty), the ENEMY head mirroring

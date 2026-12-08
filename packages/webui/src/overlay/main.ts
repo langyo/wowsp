@@ -76,6 +76,9 @@ import {
 // <html>, where the chips and the status card resolve it (applied at boot
 // and after every prefs broadcast — see below).
 import { applyOverlayBackdropPercent } from "./backdrop";
+// The PR-tier plate wash's triplet math (pure data-in/data-out) — the
+// overlay twin of the live roster's row tint.
+import { prTintTriplet } from "./prTint";
 // Display prefs (the configured stat columns + the battle-type scope),
 // read with the same tolerant contract as the store and re-read live when
 // the main window broadcasts a prefs write (see refreshPrefs below).
@@ -693,6 +696,24 @@ function columnStatView(name: string, scope: OverlayColumnScope): RosterModeNumb
     statsMode,
     PREFS.prAlgo ?? "winrate",
   );
+}
+
+/** The row plate's PR-tier wash triplet ("R G B", the value overlay.scss
+ *  slots into `rgb(var(--overlay-chip-tint) / …)`), or null while the
+ *  wash is off or the row has no resolved rating. The rating follows the
+ *  FIRST configured PR column's scope — the PR the user actually put on
+ *  screen — with the account career as the fallback when no PR column is
+ *  configured, exactly the rule the live roster's prTintVars keeps. Rows
+ *  without stats yet, hidden profiles and PR columns still owing their
+ *  per-ship list answer null (keep the neutral plate) instead of
+ *  guessing. PREFS.prTint is already AND-composed with the PR master
+ *  switch. */
+function rowTint(name: string): string | null {
+  if (!PREFS.prTint) return null;
+  const column = PREFS.columns.find((c) => c.metric === "pr");
+  const st = stats.get(cacheKey(name));
+  if (!st || st.hidden) return null;
+  return prTintTriplet(columnStatView(name, column?.scope ?? "global").pr);
 }
 
 function fmtDamage(avg: number): string {
@@ -1765,6 +1786,11 @@ function render() {
         (isSunk ? " overlay-chip--sunk" : "");
       el.style.top = `${top / dpr}px`;
       el.style.fontSize = `${fontSize.toFixed(1)}px`;
+      // The PR-tier plate wash (see rowTint): a custom property rather than
+      // an inline background, so the chip's own rules keep owning the fill
+      // and the dial's alpha still applies to the mixed triplet.
+      const tint = rowTint(name);
+      if (tint != null) el.style.setProperty("--overlay-chip-tint", tint);
       if (side === "ally") {
         // Right edge of the row just left of the table's left edge — the
         // stats column innermost (hugging the table), the fallback name

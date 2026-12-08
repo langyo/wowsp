@@ -24,10 +24,11 @@ import "./OverlayContentControls.scss";
  * current battle / fixed randoms / fixed ranked / the global merge), the
  * career seal stamps, and the overlay's per-team averages line (one
  * all-or-nothing switch; the consumable-intel line beside it renders
- * unconditionally and has no switch). One LOOK knob heads the card too:
- * the Tab overlay's plate-opacity dial — the only thing here that is not a
- * content selection, but it shapes exactly the plates the columns fill
- * (see the dial's own comment below). Everything reads / writes the
+ * unconditionally and has no switch). TWO LOOK knobs head the card too:
+ * the Tab overlay's plate-opacity dial and its PR-tier plate wash — the
+ * only things here that are not content selections, but they shape exactly
+ * the plates the columns fill (see each knob's own comment below).
+ * Everything reads / writes the
  * shared statsPrefs store, and every surface applies a flip immediately —
  * the panels through the store's reactivity, the overlay window through
  * the store's broadcast (it re-reads the blob live; see overlay/main.ts's
@@ -96,6 +97,19 @@ export default defineComponent({
             </span>
           </div>
         </div>
+
+        {/* The PR-tier plate wash — the plate LOOK knob beside the dial
+            above, and the Tab overlay's twin of the stats section's live
+            roster tint: every player row's dark plate mixes in its resolved
+            rating band's color (red band red, purple band purple), and a
+            row without a rating keeps the neutral plate. AND-composed with
+            the stats section's PR master switch — no rating, no wash. */}
+        {row(
+          t("settings.overlayContent.prTintToggle"),
+          t("settings.overlayContent.prTintToggleDesc"),
+          prefs.prefs.overlayPrTint,
+          (v) => prefs.setOverlayPrTint(v),
+        )}
 
         {/* The columns themselves — draggable cards + the add connector
             (scope × metric). The column list IS the per-row content on

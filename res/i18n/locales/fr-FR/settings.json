@@ -493,6 +493,8 @@
     "hint": "Choisissez les chiffres affichés par la fiche stats — sur l'overlay Tab et les panneaux de bataille ; les changements s'appliquent immédiatement partout.",
     "backdropOpacity": "Opacité du fond",
     "backdropOpacityDesc": "Opacité des plaques sombres derrière les chiffres de l'overlay Tab : de 50 % à 100 %, où 100 % est totalement opaque. La valeur par défaut est 80 %, un cran plus dense que le verre d'origine ; les modifications s'appliquent immédiatement.",
+    "prTintToggle": "Teinte du fond par palier PR",
+    "prTintToggleDesc": "Teinte le fond de chaque ligne de joueur de l'overlay Tab avec la couleur de son palier PR (palier rouge → rouge, violet → violet) ; les lignes sans PR gardent le fond sombre neutre. Nécessite l'évaluation PR des réglages Statistiques.",
     "battleScope": "Type de bataille",
     "battleScopeDesc": "Source des chiffres : suivre la bataille (classée en bataille classée, aléatoires sinon), ou figer aléatoires / classées / global (aléatoires + classées fusionnées).",
     "battleFollow": "Suivre la bataille",

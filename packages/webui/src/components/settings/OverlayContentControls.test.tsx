@@ -1,8 +1,9 @@
 /**
- * OverlayContentControls — the 游戏内水表 content card's backdrop-opacity dial
- * (settings ▸ 游戏内水表, first row of the card).
+ * OverlayContentControls — the 游戏内水表 content card's plate-look knobs
+ * and content pickers.
  *
- * Pinned here:
+ * Pinned here, for the backdrop-opacity dial (settings ▸ 游戏内水表, first
+ * row of the card):
  *  - the dial row is the FIRST stats-prefs row of the card and sits AHEAD of
  *    the columns editor in DOM order (the dial shapes the plates the columns
  *    fill, so it heads the card);
@@ -16,6 +17,10 @@
  *    MIN/MAX exports to 40/90 and the remounted slider follows them, which
  *    is what proves the component reads @/stores/statsPrefs rather than
  *    literals (the real 50/100 band is pinned by statsPrefs.test.ts).
+ *
+ * And for the PR-tier plate wash directly below it: the switch commits
+ * through its store action, follows the store reactively, and keeps its
+ * DOM slot between the dial and the columns editor.
  *
  * The i18n module is identity-mocked (keys render as text); the columns
  * editor — the sibling card and its HkDraggableList machinery — is stubbed
@@ -79,12 +84,14 @@ interface StoreStub {
     overlayBattleScope: string;
     sealsEnabled: boolean;
     teamAvgEnabled: boolean;
+    overlayPrTint: boolean;
     prEnabled: boolean;
   };
   setOverlayBackdropPct: Mock<(v: number) => void>;
   setOverlayBattleScope: Mock<(v: string) => void>;
   setSealsEnabled: Mock<(v: boolean) => void>;
   setTeamAvgEnabled: Mock<(v: boolean) => void>;
+  setOverlayPrTint: Mock<(v: boolean) => void>;
 }
 
 /** Reactive store stub: prefs is a real reactive object, so a test can nudge
@@ -95,6 +102,7 @@ function seedStore(pct = 80): StoreStub {
     overlayBattleScope: "follow",
     sealsEnabled: true,
     teamAvgEnabled: false,
+    overlayPrTint: true,
     prEnabled: true,
   });
   const stub: StoreStub = {
@@ -103,6 +111,7 @@ function seedStore(pct = 80): StoreStub {
     setOverlayBattleScope: vi.fn(),
     setSealsEnabled: vi.fn(),
     setTeamAvgEnabled: vi.fn(),
+    setOverlayPrTint: vi.fn(),
   };
   mocks.stores.statsPrefs = stub;
   return stub;
@@ -204,5 +213,44 @@ describe("OverlayContentControls backdrop dial", () => {
     expect(slider.attributes("aria-valuemin")).toBe("40");
     expect(slider.attributes("aria-valuemax")).toBe("90");
     expect(slider.attributes("aria-valuenow")).toBe("70");
+  });
+
+  it("exposes the PR-tier plate wash as a switch right under the dial", async () => {
+    const store = seedStore();
+    const wrapper = mountControls();
+
+    const tintRow = wrapper
+      .findAll(".stats-prefs__row")
+      .find((row) => row.text().includes("settings.overlayContent.prTintToggle"))!;
+    expect(tintRow.text()).toContain("settings.overlayContent.prTintToggleDesc");
+    // The wash is a plate LOOK knob: it sits directly after the dial row,
+    // ahead of the columns editor.
+    const elements = wrapper.findAll(".stats-prefs__row").map((r) => r.element);
+    expect(elements.indexOf(tintRow.element)).toBe(
+      elements.indexOf(dialRow(wrapper).element) + 1,
+    );
+    const editor = wrapper.findComponent(OverlayColumnsEditor);
+    expect(
+      tintRow.element.compareDocumentPosition(editor.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // A flip commits through the store action…
+    const toggle = wrapper.findAllComponents({ name: "HkSwitch" }).find(
+      (sw) => sw.element.closest(".stats-prefs__row") === tintRow.element,
+    )!;
+    toggle.vm.$emit("update:modelValue", false);
+    expect(store.setOverlayPrTint).toHaveBeenCalledTimes(1);
+    expect(store.setOverlayPrTint).toHaveBeenCalledWith(false);
+
+    // …and a store-side change moves the switch (reactive row).
+    store.prefs.overlayPrTint = false;
+    await nextTick();
+    expect(
+      wrapper
+        .findAllComponents({ name: "HkSwitch" })
+        .find((sw) => sw.element.closest(".stats-prefs__row") === tintRow.element)!
+        .props("modelValue"),
+    ).toBe(false);
   });
 });
