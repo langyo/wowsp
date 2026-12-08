@@ -19,7 +19,7 @@ import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } fro
 import { useRoute, useRouter } from "vue-router";
 import { getVersion } from "@tauri-apps/api/app";
 
-import { HkIconButton, HkPopover, HkTooltip, useToast } from "@celestia-island/hikari";
+import { HkIconButton, HkInput, HkPopover, HkTooltip, useToast } from "@celestia-island/hikari";
 import { Check, FileArchive, FolderOpen, Map as MapIcon, Save, Users } from "@lucide/vue";
 
 import { api } from "@/api";
@@ -597,12 +597,19 @@ const shipsUi = useShipsUiStore();
                 title={t("tactics.profile.rename")}
               >
                 <div class="tac-topbar__rename">
-                  <input
-                    class="tac-topbar__rename-input"
-                    value={renameText.value}
+                  {/* The field is hikari's HkInput (standard chrome);
+                      submitOnEnter owns the commit path. The keydown
+                      stopPropagation stays: Escape/Enter must not bubble
+                      into HkPopover's panel handler and slam the popover
+                      shut mid-rename. */}
+                  <HkInput
+                    size="sm"
+                    modelValue={renameText.value}
+                    onUpdate:modelValue={(v: string) => (renameText.value = v)}
                     placeholder={session.value.fileName ?? t("tactics.profile.namePlaceholder")}
-                    onInput={(e: Event) => {
-                      renameText.value = (e.target as HTMLInputElement).value;
+                    submitOnEnter={() => {
+                      setProfileName(renameText.value);
+                      renameOpen.value = false;
                     }}
                     onBlur={() => {
                       setProfileName(renameText.value);
@@ -610,13 +617,11 @@ const shipsUi = useShipsUiStore();
                     }}
                     onKeydown={(e: KeyboardEvent) => {
                       e.stopPropagation();
-                      if (e.key === "Enter") {
-                        setProfileName(renameText.value);
-                        renameOpen.value = false;
-                      } else if (e.key === "Escape") {
+                      if (e.key === "Escape") {
                         renameOpen.value = false;
                       }
                     }}
+                    aria-label={t("tactics.profile.rename")}
                   />
                   <HkIconButton
                     size={24}

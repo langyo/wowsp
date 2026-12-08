@@ -806,9 +806,13 @@ export default defineComponent({
               ) : null}
               {activeMoment.value ? (
                 <div
+                  /* A pointer-tracking annotation bubble, not a dialog: it
+                     has no focus of its own and never traps anything — the
+                     tooltip role matches what it is (the pointer-events:none
+                     card floats above the hovered keyframe). */
                   class="srp-tl__tip"
                   style={tipStyle.value}
-                  role="dialog"
+                  role="tooltip"
                   aria-label={t("replay.report.momentAria", {
                     n: (hoverIndex.value ?? 0) + 1,
                     t: formatClock(activeMoment.value.t),
