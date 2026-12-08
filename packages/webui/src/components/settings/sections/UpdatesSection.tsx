@@ -3,17 +3,7 @@
  *  caches moved to the dedicated Resources section so every on-disk asset
  *  is managed in one place. */
 import { defineComponent, type PropType } from "vue";
-import {
-  HkButton,
-  HkCardList,
-  HkIconButton,
-  HkInput,
-  HkListRow,
-  HkSettingsGroup,
-  HkSettingsHint,
-  HkStatusPill,
-  HkTag,
-} from "@celestia-island/hikari";
+import { HkButton, HkCardList, HkIconButton, HkInput, HkListRow, HkSectionHeader, HkSettingsGroup, HkSettingsHint, HkStatusPill, HkTag } from "@celestia-island/hikari";
 import { X } from "@lucide/vue";
 
 import { t } from "@/i18n";
@@ -113,17 +103,22 @@ export default defineComponent({
               (checks are also silenced at the shell). */}
           {!isMobileApp() ? (
           <HkSettingsGroup>
-            <div class="settings-modal__packs-head">
-              <h2 class="hk-settings-group-title">{t("settings.updatesAppTitle")}</h2>
-              <HkButton
-                size="sm"
-                loading={updater.checking}
-                disabled={updater.portable}
-                onClick={() => void updater.check()}
-              >
-                {t("settings.cacheCheckUpdates")}
-              </HkButton>
-            </div>
+            {/* HkSectionHeader head rows (level h2 = the group-title rung;
+                actions lane right). */}
+            <HkSectionHeader level="h2" title={t("settings.updatesAppTitle")}>
+              {{
+                actions: () => (
+                  <HkButton
+                    size="sm"
+                    loading={updater.checking}
+                    disabled={updater.portable}
+                    onClick={() => void updater.check()}
+                  >
+                    {t("settings.cacheCheckUpdates")}
+                  </HkButton>
+                ),
+              }}
+            </HkSectionHeader>
             <HkSettingsHint>{t("settings.updatesAppHint")}</HkSettingsHint>
             <div class="settings-modal__pack">
               <div class="settings-modal__pack-info">
@@ -164,16 +159,19 @@ export default defineComponent({
           </HkSettingsGroup>
           ) : null}
           <HkSettingsGroup>
-            <div class="settings-modal__packs-head">
-              <h2 class="hk-settings-group-title">{t("settings.cacheMirrorTitle")}</h2>
-              <HkButton
-                size="sm"
-                loading={updates.probing.value}
-                onClick={() => void updates.probeMirrors()}
-              >
-                {t("settings.mirrorTestAll")}
-              </HkButton>
-            </div>
+            <HkSectionHeader level="h2" title={t("settings.cacheMirrorTitle")}>
+              {{
+                actions: () => (
+                  <HkButton
+                    size="sm"
+                    loading={updates.probing.value}
+                    onClick={() => void updates.probeMirrors()}
+                  >
+                    {t("settings.mirrorTestAll")}
+                  </HkButton>
+                ),
+              }}
+            </HkSectionHeader>
             <HkSettingsHint>{t("settings.cacheMirrorHint")}</HkSettingsHint>
             <HkCardList>{updates.mirrorRows.value.map(renderRow)}</HkCardList>
             <div class="settings-modal__netmanual">

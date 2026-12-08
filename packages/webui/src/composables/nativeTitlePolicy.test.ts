@@ -59,6 +59,9 @@ const HEADING_PROPS = new Set([
   "HkMenu",
   "HkModal",
   "HkPopover",
+  // HkSectionHeader: the `title` is the section's visible heading text
+  // (level h2/h3 rendering) — never a tooltip attribute.
+  "HkSectionHeader",
   // HkSelectPanel: the select-family panel surface's title is the phone
   // sheet's heading band + the popout's a11y name (the ShipStage airframe
   // picker's custom-trigger panel), never a native tooltip attribute.

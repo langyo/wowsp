@@ -20,19 +20,7 @@
  * modal's centre: right of our column, left of theirs.
  */
 import { computed, defineComponent, ref, shallowRef, watch, type PropType } from "vue";
-import {
-  HkDraggableList,
-  HkIconButton,
-  HkIconButtonGroup,
-  HkMenu,
-  HkModal,
-  HkPopupSelect,
-  HkScrollContainer,
-  HkTooltip,
-  useToast,
-  type HkIconButtonGroupOption,
-  type HkMenuItem,
-} from "@celestia-island/hikari";
+import { HkAddTile, HkDraggableList, HkIconButton, HkIconButtonGroup, HkMenu, HkModal, HkPopupSelect, HkScrollContainer, HkTooltip, type HkIconButtonGroupOption, type HkMenuItem, useToast } from "@celestia-island/hikari";
 
 import AppTag from "@/components/base/AppTag";
 import {
@@ -553,16 +541,15 @@ export default defineComponent({
             class="lineup__add-tip"
             text={sideFull ? i18nT("tactics.lineup.full", { max: LINEUP_MAX_PER_SIDE }) : ""}
           >
-            <button
-              type="button"
-              class="lineup__add"
+            <HkAddTile
+              compact
               disabled={sideFull}
               onClick={() => {
                 pickerSide.value = side;
               }}
             >
-              + {i18nT("tactics.lineup.add")}
-            </button>
+              {i18nT("tactics.lineup.add")}
+            </HkAddTile>
           </HkTooltip>
         </div>
       );

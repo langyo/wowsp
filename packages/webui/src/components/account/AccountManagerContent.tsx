@@ -1,7 +1,7 @@
 import { defineComponent, ref, watch, type PropType } from "vue";
 import { X, Trophy, Swords, Star, Plus } from "@lucide/vue";
 
-import { HkButton, HkDraggableList, HkInput, HkModal, HkScrollContainer, HkSelect, HkTag } from "@celestia-island/hikari";
+import { HkAddTile, HkButton, HkDraggableList, HkInput, HkModal, HkScrollContainer, HkSelect, HkTag } from "@celestia-island/hikari";
 
 import ErrorCard from "@/components/base/ErrorCard";
 import PlayerBadge from "@/components/base/PlayerBadge";
@@ -341,11 +341,12 @@ export default defineComponent({
               }}
             </HkDraggableList>
           )}
-          {/* dashed add placeholder — the last row of the list; opens the
-              search → confirm-bind dialog instead of an inline search row. */}
-          <button type="button" class="acct-modal__add" onClick={openAdd}>
-            <Plus size={14} /> {t("account.addPlayer")}
-          </button>
+          {/* The list-end add affordance is hikari's HkAddTile (compact) —
+              the dashed row the SCSS used to restate; it opens the search →
+              confirm-bind dialog instead of an inline search row. */}
+          <HkAddTile compact icon={Plus} onClick={openAdd}>
+            {t("account.addPlayer")}
+          </HkAddTile>
           </div>
         </HkScrollContainer>
 

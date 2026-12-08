@@ -106,7 +106,7 @@ const searchIsBusy = () => {
 const previewCard = () => document.body.querySelector(".acct-card--preview");
 
 async function openAddDialog(wrapper: ReturnType<typeof mountContent>) {
-  await wrapper.find("button.acct-modal__add").trigger("click");
+  await wrapper.find("button.hk-add-tile").trigger("click");
   await flushPromises();
   if (!searchInput() || !searchButton()) {
     throw new Error("add dialog did not render its search row");
