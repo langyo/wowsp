@@ -59,6 +59,7 @@ describe("readOverlayDisplayPrefs", () => {
       backdropOpacityPct: 80,
       prAlgo: "winrate",
       prOn: true,
+      prTint: true,
     });
   });
 
@@ -127,6 +128,30 @@ describe("readOverlayDisplayPrefs", () => {
       JSON.stringify({ overlayBackdropPct: "wide" }),
     );
     expect(readOverlayDisplayPrefs().backdropOpacityPct).toBe(80);
+  });
+
+  it("reads the PR-tier plate wash, AND-composed with the PR master", () => {
+    // Stored opt-out sticks…
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ overlayPrTint: false }),
+    );
+    expect(readOverlayDisplayPrefs().prTint).toBe(false);
+    // …an explicit on stays on…
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ overlayPrTint: true }),
+    );
+    expect(readOverlayDisplayPrefs().prTint).toBe(true);
+    // …and the PR master switch double-gates it: no rating, no wash.
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ prEnabled: false, overlayPrTint: true }),
+    );
+    expect(readOverlayDisplayPrefs().prTint).toBe(false);
+    // A blob from before the switch (no key at all) answers the default.
+    localStorage.setItem("wowsp-stats-prefs", JSON.stringify({ prEnabled: true }));
+    expect(readOverlayDisplayPrefs().prTint).toBe(true);
   });
 
   it("migrates the retired team-average toggles in parity with the store", () => {

@@ -118,6 +118,11 @@ export interface OverlayDisplayPrefs {
   /** The PR master switch — the PR columns/averages double-gate on it,
    *  the same rule the roster panels' PR columns follow. */
   prOn: boolean;
+  /** The overlay's PR-tier plate wash (`overlayPrTint`, default ON): every
+   *  player row's plate mixes in its resolved PR band's color — the in-game
+   *  twin of the live roster's row wash. AND-composed with `prOn`; a row
+   *  without a resolved PR keeps the neutral plate. */
+  prTint: boolean;
   /** The dark glass plates' opacity as a whole percent (the statsPrefs
    *  `overlayBackdropPct`: 50–100, 100 fully opaque). overlay/main.ts hands
    *  this to backdrop.ts's CSS-property apply at boot and on every prefs
@@ -237,5 +242,8 @@ export function readOverlayDisplayPrefs(): OverlayDisplayPrefs {
     backdropOpacityPct: parseOverlayBackdropPct(j?.overlayBackdropPct),
     prAlgo,
     prOn: prEnabled,
+    // The plate wash double-gates on the PR master switch, the same
+    // AND-composition `sealsOn` keeps.
+    prTint: prEnabled && readFlag(j, "overlayPrTint", DEFAULT_STATS_PREFS.overlayPrTint),
   };
 }

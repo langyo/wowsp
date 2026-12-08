@@ -69,6 +69,7 @@ describe("loadStatsPrefs", () => {
       postbattleRosterFull: false,
       postbattleAiScore: true,
       teamAvgEnabled: false,
+      overlayPrTint: true,
       sealDisabled: {},
       sealLabels: {},
       overlayColumns: [
@@ -452,6 +453,7 @@ describe("statsPrefs store", () => {
     store.setPostbattleRosterFull(true);
     store.setPostbattleAiScore(false);
     store.setTeamAvgEnabled(true);
+    store.setOverlayPrTint(false);
     store.setOverlayColumns([
       { scope: "solo", metric: "winrate" },
       { scope: "ship", metric: "pr" },
@@ -475,6 +477,7 @@ describe("statsPrefs store", () => {
       postbattleRosterFull: true,
       postbattleAiScore: false,
       teamAvgEnabled: true,
+      overlayPrTint: false,
       sealDisabled: {},
       sealLabels: {},
       overlayColumns: [

@@ -80,17 +80,22 @@ describe("overlay.scss plate wiring", () => {
   }
 
   it("drives BOTH glass plates through the dial with the shipped default inline", () => {
-    const fill =
-      "background: rgb(10 14 20 / var(" +
+    // The status card keeps the neutral plate literal; the chip's fill
+    // reads the PR-tier wash's triplet variable with the SAME neutral base
+    // as its fallback (overlay/prTint.ts mixes into exactly this base), so
+    // an untinted row paints the identical plate it always did.
+    const alpha =
+      "/ var(" +
       OVERLAY_BACKDROP_CSS_VAR +
       ", " +
       DEFAULT_BACKDROP_OPACITY_PCT +
       "%));";
-    for (const selector of [".overlay-chip", ".overlay-status"]) {
-      const body = baseRuleBody(selector);
-      expect(body, selector + " base rule").not.toBeNull();
-      expect(body).toContain(fill);
-    }
+    expect(baseRuleBody(".overlay-chip")).toContain(
+      "background: rgb(var(--overlay-chip-tint, 10 14 20) " + alpha,
+    );
+    expect(baseRuleBody(".overlay-status")).toContain(
+      "background: rgb(10 14 20 " + alpha,
+    );
   });
 
   it("pins the public names the stylesheet contract depends on", () => {

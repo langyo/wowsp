@@ -152,6 +152,13 @@ export interface StatsPrefs {
    *  hydro / smoke + the longest radar range) renders unconditionally and
    *  has no switch. */
   teamAvgEnabled: boolean;
+  /** Tab-overlay row plates washed with the player's PR-tier color — the
+   *  in-game twin of `liveRosterPrTint`: a red band's plate leans red, a
+   *  purple band's plate leans purple, a missing rating keeps the neutral
+   *  dark plate. The overlay reads the PR its FIRST configured PR column
+   *  resolves (the rating the user actually put on screen); defaults ON.
+   *  AND-composed with `prEnabled` — no rating, no wash. */
+  overlayPrTint: boolean;
   /** Per-seal visibility toggles (settings' seal customizer). */
   sealDisabled: SealDisableMap;
   /** Per-seal custom wording for the secondary tier's tag faces (the
@@ -224,6 +231,10 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   postbattleRosterFull: false,
   postbattleAiScore: true,
   teamAvgEnabled: false,
+  // The Tab overlay's PR-tier plate wash ships ON, matching the live
+  // roster's row wash (`liveRosterPrTint`): both surfaces grade the same
+  // rating with the same bands.
+  overlayPrTint: true,
   sealDisabled: {},
   sealLabels: {},
   // The four shipped columns — global career winrate / PR / battles /
@@ -480,6 +491,10 @@ function parsePrefs(raw: string | null): StatsPrefs | null {
         typeof j.teamAvgEnabled === "boolean"
           ? j.teamAvgEnabled
           : legacyTeamAvgEnabledOf(j.overlayTeamAvg),
+      overlayPrTint:
+        typeof j.overlayPrTint === "boolean"
+          ? j.overlayPrTint
+          : DEFAULT_STATS_PREFS.overlayPrTint,
       sealDisabled: parseSealDisabled(j.sealDisabled),
       sealLabels: parseSealLabels(j.sealLabels),
       overlayColumns,
@@ -643,6 +658,12 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
+  /** The Tab overlay's PR-tier plate wash (see `overlayPrTint`). */
+  function setOverlayPrTint(v: boolean) {
+    prefs.value.overlayPrTint = v;
+    save();
+  }
+
   function setSealDisabled(kind: StampKind, disabled: boolean) {
     const next: SealDisableMap = { ...prefs.value.sealDisabled };
     if (disabled) next[kind] = true;
@@ -706,6 +727,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     setPostbattleRosterFull,
     setPostbattleAiScore,
     setTeamAvgEnabled,
+    setOverlayPrTint,
     setSealDisabled,
     setSealLabel,
     setOverlayColumns,
