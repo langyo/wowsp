@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     installs?: { path: string; kind?: string; realm?: string | null }[];
   },
   scan: vi.fn(), foreign: vi.fn(), stale: vi.fn(), treeVersion: vi.fn(), loader: vi.fn(), loaderHealth: vi.fn(), safe: vi.fn(), reconcile: vi.fn(),
+  versionBaseline: vi.fn(), setVersionBaseline: vi.fn(),
   bootInstaller: vi.fn(), disarm: vi.fn(),
   adopt: vi.fn(), uninstall: vi.fn(), cleanJunk: vi.fn(), error: vi.fn(),
   success: vi.fn(), warning: vi.fn(), info: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () =>
 vi.mock("@/api", () => ({ api: {
   modHubScanInstalled: mocks.scan, modHubForeignUnits: mocks.foreign, modHubStaleVersions: mocks.stale,
   modHubTreeVersion: mocks.treeVersion,
+  modHubVersionBaseline: mocks.versionBaseline, modHubSetVersionBaseline: mocks.setVersionBaseline,
   modHubPnfLoaderStatus: mocks.loader, modHubLoaderHealth: mocks.loaderHealth, modHubSafeMode: mocks.safe, modHubReconcile: mocks.reconcile,
   modHubBootInstaller: mocks.bootInstaller, modHubDisarmBootInstaller: mocks.disarm,
   modHubUninstallUnit: mocks.uninstall,
@@ -317,6 +319,13 @@ beforeEach(() => {
     stale: false,
     riskyPaths: [],
   });
+  mocks.versionBaseline.mockResolvedValue({
+    baselineBin: "100",
+    clientBin: "100",
+    clientVersion: "15.10.0",
+    pinnedMissing: false,
+    candidates: [{ binVersion: "100", hasMods: true }],
+  });
   mocks.loader.mockResolvedValue(null);
   mocks.loaderHealth.mockResolvedValue(null);
   mocks.bootInstaller.mockResolvedValue(null);
@@ -511,6 +520,83 @@ describe("mod inventory root ownership", () => {
       calls.some((c) => c[0] === "resources.treeStale"),
       "the count-bearing variant must not render with an empty list",
     ).toBe(false);
+  });
+  it("carries the version-baseline submenu with the live pick checked", async () => {
+    // The ⋯ menu's baseline entry mirrors the backend's VersionBaselineInfo:
+    // auto and latest first, then every numeric bin ascending with its tree
+    // stamp; the persisted pick carries the check (auto when no mode).
+    mocks.versionBaseline.mockResolvedValue({
+      mode: "13357822",
+      baselineBin: "13357822",
+      clientBin: "100",
+      clientVersion: "15.10.0",
+      baselineStamp: "15.10.0",
+      pinnedMissing: false,
+      candidates: [
+        { binVersion: "100", stamp: "15.9.0", hasMods: true },
+        { binVersion: "13357822", stamp: "15.10.0", hasMods: true },
+      ],
+    });
+    const view = await mountInstalled();
+    await flushPromises();
+    const menu = view.findComponent({ name: "HMenu" });
+    const items = menu.props("items") as {
+      key: string;
+      disabled?: boolean;
+      children?: { key: string; checked?: boolean }[];
+    }[];
+    const baseline = items.find((i) => i.key === "baseline");
+    expect(baseline, "the baseline entry sits in the tools menu").toBeTruthy();
+    expect(baseline!.disabled).toBe(false);
+    const keys = baseline!.children!.map((c) => c.key);
+    expect(keys).toEqual([
+      "baseline:auto",
+      "baseline:latest",
+      "baseline:bin:100",
+      "baseline:bin:13357822",
+    ]);
+    const byKey = (k: string) => baseline!.children!.find((c) => c.key === k)!;
+    expect(byKey("baseline:auto").checked).toBe(false);
+    expect(byKey("baseline:bin:13357822").checked, "the persisted pick is checked").toBe(true);
+  });
+
+  it("stages the confirm and applies a bin baseline through the hub", async () => {
+    localStorage.setItem("wowsp-modhub-disclaimer-acked", "1");
+    mocks.setVersionBaseline.mockResolvedValue({ baseline: "300", carriedFiles: 2, skippedFiles: 1 });
+    const view = await mountInstalled();
+    await flushPromises();
+    view.findComponent({ name: "HMenu" }).vm.$emit("select", "baseline:bin:300");
+    await flushPromises();
+    const dialog = view
+      .findAllComponents({ name: "HkConfirmDialog" })
+      .find((d) => d.props("open"));
+    expect(dialog, "the baseline confirm opens").toBeTruthy();
+    expect(dialog!.props("title")).toBe("resources.baselineConfirmTitle");
+    // The exact-bin branch picks its own message key (the mocked t()
+    // echoes keys verbatim).
+    expect(dialog!.props("message")).toBe("resources.baselineConfirmBin");
+    dialog!.vm.$emit("confirm");
+    await flushPromises();
+    expect(mocks.setVersionBaseline).toHaveBeenCalledWith("C:/TestGameA", "300");
+    expect(mocks.success).toHaveBeenCalled();
+    // A fresh scan republished from the new tree.
+    expect(mocks.versionBaseline).toHaveBeenCalled();
+  });
+
+  it("applies the auto baseline without naming a bin", async () => {
+    localStorage.setItem("wowsp-modhub-disclaimer-acked", "1");
+    mocks.setVersionBaseline.mockResolvedValue({ baseline: "100", carriedFiles: 0, skippedFiles: 0 });
+    const view = await mountInstalled();
+    await flushPromises();
+    view.findComponent({ name: "HMenu" }).vm.$emit("select", "baseline:auto");
+    await flushPromises();
+    const dialog = view
+      .findAllComponents({ name: "HkConfirmDialog" })
+      .find((d) => d.props("open"));
+    expect(dialog, "the auto confirm opens").toBeTruthy();
+    dialog!.vm.$emit("confirm");
+    await flushPromises();
+    expect(mocks.setVersionBaseline).toHaveBeenCalledWith("C:/TestGameA", "auto");
   });
   it("cannot reuse a delayed migration plan in another root's wizard", async () => {
     // The mutating-op gate resolves immediately once acknowledged; without

@@ -83,7 +83,7 @@ fn count_files(dir: &Path) -> usize {
 /// The on-disk half: move the whole res_mods tree aside and recreate an
 /// empty one. Returns (backup dir, live res_mods dir, moved file count).
 pub(crate) fn purge_res_mods_core(game_root: &str) -> anyhow::Result<(PathBuf, PathBuf, usize)> {
-    let (_, ver_dir) = super::latest_bin_version(game_root)
+    let (_, ver_dir) = super::managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let live = ver_dir.join("res_mods");
     if !live.is_dir() {
@@ -277,7 +277,7 @@ pub async fn mod_hub_purge_reinstall(
     // `purge_reinstall_set`).
     let ledger = mod_catalog::ledger::load_ledger();
     let mine: Vec<ModInstallRecord> = purge_reinstall_set(&ledger.installs, &game_root);
-    let (bin_version, _) = super::latest_bin_version(&game_root)
+    let (bin_version, _) = super::managed_bin_version(&game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
 
     let root_for_purge = game_root.clone();
@@ -530,7 +530,7 @@ pub async fn mod_hub_purge_backup_resume(
 
     let backup = purge_backups::resolve_backup(&game_root, &dir_name)?;
     let mut marker = purge_backups::read_marker(&backup)?;
-    let (bin_version, ver_dir) = super::latest_bin_version(&game_root)
+    let (bin_version, ver_dir) = super::managed_bin_version(&game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let live = ver_dir.join("res_mods");
     if !live.is_dir() {

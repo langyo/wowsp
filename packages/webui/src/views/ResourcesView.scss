@@ -968,6 +968,15 @@
   border-radius: var(--radius-sm);
   line-height: 1.45;
 
+  /* hikari's reset gives every svg `max-width: 100%`, which voids a flex
+     item's automatic minimum size: beside a message long enough to wrap,
+     the leading icon took its share of the row's shrink and collapsed to
+     a few pixels. Short messages never overflow, so only the wrapping
+     advisories (the tree-version banner, the longer locales) showed it. */
+  > svg {
+    flex: none;
+  }
+
   &--warn {
     color: rgb(var(--color-warning));
     background: rgb(var(--color-warning) / 12%);

@@ -48,7 +48,7 @@ use crate::commands::game_context::same_folder;
 use crate::commands::mod_catalog::ledger::{Ledger, load_ledger};
 
 use super::assets::{self, AssetFileInfo, AssetPayload};
-use super::latest_bin_version;
+use super::managed_bin_version;
 
 // ── constants ───────────────────────────────────────────────────────────────
 
@@ -389,7 +389,7 @@ fn migrate_stack(ledger: &Ledger, game_root: &str) -> StackState {
         layers,
         rendered: true,
         generation: 0,
-        bin_version: latest_bin_version(game_root)
+        bin_version: managed_bin_version(game_root)
             .map(|(version, _)| version)
             .unwrap_or_default(),
         rendered_paths: Vec::new(),
@@ -669,7 +669,7 @@ fn foreign_owners(
 fn build_view(data: &Path, ledger: &Ledger, game_root: &str, stack: &StackState) -> LayerStack {
     let layers = resolve_layers(data, ledger, game_root, stack);
     let winners = winner_index(&layers);
-    let current_bin = latest_bin_version(game_root).map(|(version, _)| version);
+    let current_bin = managed_bin_version(game_root).map(|(version, _)| version);
 
     let mut slot_claims: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut rendered_layers = Vec::with_capacity(layers.len());
@@ -1183,7 +1183,7 @@ fn store_copy_matches(data: &Path, layers: &[LayerData], key: &str, dest: &Path)
 fn render_in(data: &Path, ledger: &Ledger, game_root: &str) -> anyhow::Result<LayerRenderReport> {
     let mut state = load_state(data);
     let key = ensure_stack_key(data, &mut state, ledger, game_root)?;
-    let (bin_version, bin_dir) = latest_bin_version(game_root)
+    let (bin_version, bin_dir) = managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}\\bin"))?;
     let res_mods = bin_dir.join("res_mods");
     fs::create_dir_all(&res_mods).map_err(|e| anyhow!("create {}: {e}", res_mods.display()))?;
@@ -1347,7 +1347,7 @@ fn path_report(
         .ok_or_else(|| anyhow!("layer stack state lost its entry while reading"))?
         .clone();
     let layers = resolve_layers(data, ledger, game_root, &stack);
-    let bin = latest_bin_version(game_root);
+    let bin = managed_bin_version(game_root);
     let res_mods = bin.as_ref().map(|(_, dir)| dir.join("res_mods"));
     let owners = match bin.as_ref() {
         Some((bin_version, _)) => foreign_owners(data, ledger, game_root, bin_version),

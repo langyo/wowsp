@@ -76,6 +76,17 @@ pub(crate) fn latest_bin_version(game_root: &str) -> Option<(String, PathBuf)> {
         .map(|(n, p)| (n.to_string(), p))
 }
 
+/// The mod hub's MANAGED bin — [`latest_bin_version`] overridden by the
+/// install's persisted version baseline (see `baseline`: `latest` pins
+/// the newest staged bin ahead of the pin, a numeric value pins that
+/// exact bin, absent follows the client). Every hub surface (scan,
+/// install, toggle, purge, migrate, safe mode, layers, preview/reveal)
+/// targets this. Crash analysis and integrity must describe the tree the
+/// CLIENT loads — they keep calling [`latest_bin_version`].
+pub(crate) fn managed_bin_version(game_root: &str) -> Option<(String, PathBuf)> {
+    baseline::baseline_bin_version(game_root)
+}
+
 /// Extract `<Name>value</Name>` of the first such tag (ASCII-case-insensitive).
 fn first_xml_tag(body: &str, tag: &str) -> Option<String> {
     let lower = body.to_ascii_lowercase();
@@ -228,7 +239,7 @@ pub(crate) fn disabled_res_mods(ver_dir: &Path) -> PathBuf {
 /// that happened while safe mode was on? Either way the game is running
 /// without those mods and the UI must offer to bring them back.
 pub(crate) fn safe_mode_active(game_root: &str) -> bool {
-    latest_bin_version(game_root).is_some_and(|(_, ver_dir)| disabled_res_mods(&ver_dir).is_dir())
+    managed_bin_version(game_root).is_some_and(|(_, ver_dir)| disabled_res_mods(&ver_dir).is_dir())
         || !quarantined_twins(game_root).is_empty()
 }
 
@@ -285,7 +296,7 @@ pub(crate) fn tree_has_files(dir: &Path) -> bool {
 /// Safe-mode core (split from the command so tests drive it directly).
 /// Returns the new active state.
 pub(crate) fn set_safe_mode_core(game_root: &str, enabled: bool) -> anyhow::Result<bool> {
-    let (_, ver_dir) = latest_bin_version(game_root)
+    let (_, ver_dir) = managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let live = ver_dir.join("res_mods");
     let off = disabled_res_mods(&ver_dir);
@@ -797,6 +808,7 @@ fn is_junk_dest(journal: &InstallJournal, dest: &Path) -> bool {
 }
 
 pub(crate) mod assets;
+pub(crate) mod baseline;
 mod boot_installer;
 mod classify;
 mod custom_import;
@@ -840,6 +852,12 @@ pub use assets::{
     __tauri_command_name_mod_hub_asset_file_path, __tauri_command_name_mod_hub_list_assets,
     __tauri_command_name_mod_hub_read_asset, mod_hub_asset_file_path, mod_hub_list_assets,
     mod_hub_read_asset,
+};
+pub use baseline::{
+    __cmd__mod_hub_set_version_baseline, __cmd__mod_hub_version_baseline,
+    __tauri_command_name_mod_hub_set_version_baseline,
+    __tauri_command_name_mod_hub_version_baseline, mod_hub_set_version_baseline,
+    mod_hub_version_baseline,
 };
 pub use boot_installer::{
     __cmd__mod_hub_boot_installer, __cmd__mod_hub_disarm_boot_installer,

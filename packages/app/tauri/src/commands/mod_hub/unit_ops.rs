@@ -16,7 +16,7 @@ pub async fn mod_hub_set_unit_enabled(
     let _gate = super::mod_catalog::mod_hub_gate().await;
     ensure_game_closed(&game_root)?;
     ensure_res_mods_active(&game_root)?;
-    let (bin_version, ver_dir) = latest_bin_version(&game_root)
+    let (bin_version, ver_dir) = managed_bin_version(&game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let res_mods = ver_dir.join("res_mods");
     if !res_mods.is_dir() {
@@ -722,7 +722,7 @@ pub async fn mod_hub_uninstall_modstation_unit(
 ) -> CommandResult<()> {
     let _gate = super::mod_catalog::mod_hub_gate().await;
     ensure_game_closed(&game_root)?;
-    let (_, ver_dir) = latest_bin_version(&game_root)
+    let (_, ver_dir) = managed_bin_version(&game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let dir = super::foreign::modstation_dir_for_key(&ver_dir.join("mods"), &key)
         .ok_or_else(|| anyhow!("no ModStation unit keyed {key:?}"))?;

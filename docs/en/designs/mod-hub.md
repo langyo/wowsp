@@ -697,6 +697,34 @@ a missing field), and nothing is deleted, disabled or blocked — a
 legitimate skin may replace a client asset on purpose, so the banner only
 says which files to disable from the installed list.
 
+**Landed (version baseline + the stamp follows the client)**: the hub's mod
+tree follows the client by default (the `preferences.xml` pin first), and
+each install can remember a MANUAL version baseline (`mod-baseline.toml`,
+the mod hub's ⋯ menu): `latest` force-targets the newest `bin/` on disk
+(adapting to the staged next version before the pin flips), a numeric value
+pins that exact bin, absent follows the client. Switching baselines CARRIES
+the current tree into the target (missing-only copies — nothing is
+overwritten, nothing deleted), re-points the ledger, folds the manifests,
+brings the loader marker and reaches the pre-release twins; the source tree
+stays intact (the client may still be loading it). With a forced-forward
+baseline, the bin the client still loads is never misreported as stranded.
+
+The stamp's auto-adapt: when detection sees "auto mode + the managed tree IS
+the tree the client loads + a stamp strictly older than the pin", it
+re-stamps the tree with the pin's version — the mirror and migrations
+carried the files over, so the signal must not nag about a hand-off it
+already made (2026-12-07 field report: the 15.11 client flagged "installed
+for 15.10" forever). Never stamps DOWN (a newer stamp means the tree was
+written ahead of this client and stays), and an EMPTY stamp invents nothing
+(the no-claim rule, #1927). A `latest` baseline converges with auto once
+the client really switches and adopts the same way; a NUMERIC pin never
+adopts — that is the user's explicit verdict about WHICH client the tree
+serves. Safe mode quarantines the hub's baseline tree: under a
+forced-forward baseline the client keeps loading the old tree until the
+switch (the UI copy reads "takes effect when the client switches"); with a
+pinned-back baseline, stray bins between the baseline and the client stay
+off the stranded list (returning to auto heals them).
+
 **Planned (compatibility-graded migration wizard)**: after a game update
 (a new `bin/<version>/` directory appears), the migration wizard runs
 automatically:

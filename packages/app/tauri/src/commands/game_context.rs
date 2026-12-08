@@ -327,7 +327,7 @@ pub(crate) fn cached_scan() -> Vec<GameInstall> {
 // ── sub-path derivation ─────────────────────────────────────────────────────
 
 /// Numeric `bin/<build>` dirs of an install, ascending by build number.
-fn numeric_bin_dirs(root: &Path) -> Vec<(u64, PathBuf)> {
+pub(crate) fn numeric_bin_dirs(root: &Path) -> Vec<(u64, PathBuf)> {
     let mut dirs: Vec<(u64, PathBuf)> = std::fs::read_dir(root.join("bin"))
         .map(|rd| {
             rd.flatten()
@@ -374,7 +374,7 @@ struct PinCacheEntry {
 /// file exactly when the pin can move. `None` when the file is missing,
 /// unreadable mid-rewrite (never cached — retried on the next call) or
 /// carries no parseable tag.
-fn preferences_active_build(root: &Path) -> Option<u64> {
+pub(crate) fn preferences_active_build(root: &Path) -> Option<u64> {
     preferences_pin(root).0
 }
 
@@ -616,6 +616,21 @@ pub(crate) fn latest_bin_dir_with_idx(root: &Path) -> Option<(u32, PathBuf)> {
             let b = u32::try_from(*build).ok()?;
             dir.join("idx").is_dir().then_some((b, dir.clone()))
         })
+}
+
+/// The newest `bin/<build>/` WITHOUT consulting the pin: the newest
+/// idx-carrying dir, falling back to the plain newest numeric dir. The
+/// mod hub's forced-`latest` baseline resolves through this — "latest"
+/// means the newest STAGED build, ahead of the pin when Steam has
+/// pre-released the next version (the whole point of that override).
+/// Consumers: the version baseline (`mod_hub/baseline.rs`).
+pub(crate) fn newest_bin_dir(root: &Path) -> Option<(u64, PathBuf)> {
+    let dirs = numeric_bin_dirs(root);
+    dirs.iter()
+        .rev()
+        .find(|(_, dir)| dir.join("idx").is_dir())
+        .cloned()
+        .or_else(|| dirs.last().cloned())
 }
 
 /// The `bin/<build>` dir mods must target: the build the client itself

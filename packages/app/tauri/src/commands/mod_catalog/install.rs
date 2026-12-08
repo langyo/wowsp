@@ -829,7 +829,7 @@ pub async fn mod_catalog_preview_files(
     let bin_version = if game_root.is_empty() {
         String::new()
     } else {
-        mod_hub::latest_bin_version(&game_root)
+        mod_hub::managed_bin_version(&game_root)
             .map(|(v, _)| v)
             .unwrap_or_default()
     };
@@ -874,7 +874,7 @@ pub fn mod_hub_reveal_path(
     mod_hub::ensure_known_game_root(&game_root)?;
     let bin = match bin_version.as_deref().filter(|v| !v.is_empty()) {
         Some(v) => validate_path_segment(v)?.to_string(),
-        None => mod_hub::latest_bin_version(&game_root)
+        None => mod_hub::managed_bin_version(&game_root)
             .map(|(v, _)| v)
             .ok_or_else(|| anyhow!("no bin version found under {game_root}"))?,
     };

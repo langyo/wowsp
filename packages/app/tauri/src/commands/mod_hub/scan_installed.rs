@@ -105,7 +105,7 @@ pub fn mod_hub_scan_installed(game_root: String) -> CommandResult<Vec<InstalledM
         // own record (round-2 audit — a missing/corrupt cache must stay
         // QUIET, not noisy).
         if let (Some((bin_version, _)), Some(catalog_ref)) =
-            (latest_bin_version(&game_root), catalog.as_ref())
+            (managed_bin_version(&game_root), catalog.as_ref())
         {
             let ledger = super::mod_catalog::load_ledger();
             super::installed_units::mark_contested_units(
@@ -157,7 +157,7 @@ pub fn mod_hub_foreign_units(
     // record can claim them, so they stay uncontested by construction.
     let mut contested_by_name = std::collections::HashMap::new();
     if let (Some((bin_version, _)), Some(catalog_ref)) =
-        (latest_bin_version(&game_root), catalog.as_ref())
+        (managed_bin_version(&game_root), catalog.as_ref())
     {
         let mut units = classify_installed_root(&res_mods, Some(catalog_ref));
         let ledger = super::mod_catalog::load_ledger();
@@ -198,7 +198,7 @@ pub fn mod_hub_foreign_units(
 
 /// Resolve `bin/<latest>/res_mods` for a game install.
 pub(crate) fn scan_root(game_root: &str) -> anyhow::Result<PathBuf> {
-    let (_, ver_dir) = latest_bin_version(game_root)
+    let (_, ver_dir) = managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     Ok(ver_dir.join("res_mods"))
 }

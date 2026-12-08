@@ -100,6 +100,37 @@ import { kindLabel, localized } from "./resources/display";
  * render modules as plain functions over the shared context, so every vnode
  * below still renders in this component's own tree.
  */
+/** The version-baseline submenu's rows: follow-auto and force-latest,
+ *  then every numeric bin with its tree stamp (build ids are meaningless
+ *  to a human; the stamp maps them to game versions). The live pick
+ *  carries the check. */
+function baselineMenuChildren(
+  info: {
+    mode?: string;
+    candidates: { binVersion: string; stamp?: string }[];
+  } | null,
+): { key: string; label: string; checked?: boolean }[] {
+  if (!info) return [];
+  const rows: { key: string; label: string; checked?: boolean }[] = [
+    { key: "baseline:auto", label: t("resources.baselineAuto"), checked: !info.mode },
+    {
+      key: "baseline:latest",
+      label: t("resources.baselineLatest"),
+      checked: info.mode === "latest",
+    },
+  ];
+  for (const cand of info.candidates) {
+    rows.push({
+      key: "baseline:bin:" + cand.binVersion,
+      label: cand.stamp
+        ? "bin/" + cand.binVersion + " · " + cand.stamp
+        : "bin/" + cand.binVersion,
+      checked: info.mode === cand.binVersion,
+    });
+  }
+  return rows;
+}
+
 export default defineComponent({
   name: "ResourcesView",
   setup() {
@@ -376,6 +407,16 @@ export default defineComponent({
                           !hub.gameRoot.value || hub.staleBins.value.length === 0 || wizard.migrating.value,
                       },
                       {
+                        key: "baseline",
+                        label: t("resources.baselineMenu"),
+                        icon: ListTree,
+                        disabled:
+                          !hub.gameRoot.value ||
+                          hub.safeMode.value ||
+                          !hub.versionBaseline.value,
+                        children: baselineMenuChildren(hub.versionBaseline.value),
+                      },
+                      {
                         key: "sync-all",
                         label: t("resources.sync.action"),
                         icon: FolderSync,
@@ -394,6 +435,14 @@ export default defineComponent({
                       else if (key === "safe-exit") hub.safeModeAsk.value = "off";
                       else if (key === "purge-reinstall") hub.purgeAsk.value = hub.foreignUnits.value.length > 0 ? "choice" : "simple";
                       else if (key === "migrate") wizard.openMigrateWizard();
+                      else if (String(key).startsWith("baseline:")) {
+                        // "baseline:auto" | "baseline:latest" |
+                        // "baseline:bin:<version>" — stage it; the confirm
+                        // dialog below applies through the hub.
+                        hub.askVersionBaseline(
+                          String(key).slice("baseline:".length).replace(/^bin:/, ""),
+                        );
+                      }
                       else if (key === "sync-all") void hub.openSyncAll();
                     }}
                     onUpdate:open={(v: boolean) => (hub.toolsOpen.value = v)}
@@ -1011,6 +1060,35 @@ export default defineComponent({
             onConfirm={hub.doSafeMode}
             onUpdate:open={(v: boolean) => {
               if (!v) hub.safeModeAsk.value = null;
+            }}
+          />
+
+          {/* Version-baseline switch confirm: names the tree the hub will
+              manage and states the carry's keep-new rule (nothing is ever
+              overwritten or deleted; the switch is reversible by picking
+              another row). */}
+          <HkConfirmDialog
+            open={!!hub.baselineAsk.value}
+            title={t("resources.baselineConfirmTitle")}
+            message={t(
+              hub.baselineAsk.value === "latest"
+                ? "resources.baselineConfirmLatest"
+                : hub.baselineAsk.value === "auto"
+                  ? "resources.baselineConfirmAuto"
+                  : "resources.baselineConfirmBin",
+              // Only the exact-bin branch names a build; auto/latest have
+              // nothing to interpolate.
+              hub.baselineAsk.value &&
+                hub.baselineAsk.value !== "latest" &&
+                hub.baselineAsk.value !== "auto"
+                ? { bin: hub.baselineAsk.value }
+                : undefined,
+            )}
+            confirmLabel={t("resources.baselineConfirmApply")}
+            loading={hub.baselineBusy.value}
+            onConfirm={() => void hub.applyVersionBaseline()}
+            onUpdate:open={(v: boolean) => {
+              if (!v) hub.baselineAsk.value = null;
             }}
           />
 

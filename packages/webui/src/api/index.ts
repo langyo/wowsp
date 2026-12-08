@@ -120,6 +120,8 @@ export type {
   LoaderHealthReport,
   StaleBinInfo,
   TreeVersionInfo,
+  VersionBaselineInfo,
+  VersionBaselineSetReport,
   MigrateReport,
   PlanFile,
   MigrationPlan,
