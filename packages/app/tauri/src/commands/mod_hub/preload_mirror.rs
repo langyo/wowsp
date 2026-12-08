@@ -85,6 +85,16 @@ pub(crate) fn mirror_written(
         warnings: Vec::new(),
     };
     for (version, mirror) in preload_bins(game_root) {
+        // A forced version baseline can make the operation's own target a
+        // pre-release twin (the carry and installs write straight into the
+        // staged bin). Copying a tree onto itself is never meaningful —
+        // and CopyFile onto its own source fails — so the identity match
+        // skips the fan-out for that twin. Identity, not spelling.
+        if crate::commands::game_detect::install_path_key(&mirror.to_string_lossy())
+            == crate::commands::game_detect::install_path_key(&primary.to_string_lossy())
+        {
+            continue;
+        }
         let mut failed = 0usize;
         let mut copied = 0usize;
         for rel in rel_paths {

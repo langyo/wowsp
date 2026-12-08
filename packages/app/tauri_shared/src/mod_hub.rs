@@ -570,6 +570,71 @@ pub struct TreeVersionInfo {
     pub risky_paths: Vec<String>,
 }
 
+/// One `bin/<version>/` candidate of the mod hub's version-baseline
+/// picker (see `commands/mod_hub/baseline.rs`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaselineBinCandidate {
+    /// The numeric `bin/<version>/` directory name (a build id).
+    pub bin_version: String,
+    /// The client game version the tree's manifest was stamped with,
+    /// when it carries one (`15.10.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+    /// The bin keeps a `res_mods` tree (a candidate the baseline carry
+    /// can reclaim files from).
+    pub has_mods: bool,
+}
+
+/// The mod hub's version-baseline state for one install — the picker's
+/// GET. `mode` is the persisted pick (`None` = follow the client,
+/// `"latest"` = the newest staged bin, otherwise a pinned bin version);
+/// `baseline_bin` is the bin whose `res_mods` the hub manages right now,
+/// while `client_bin`/`client_version` describe what the client itself
+/// loads (they diverge exactly when the user pinned ahead of the pin
+/// flip or back behind it).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionBaselineInfo {
+    /// The persisted pick; absent when the install follows the client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The bin version whose `res_mods` the hub manages.
+    pub baseline_bin: String,
+    /// The bin the CLIENT loads (the `preferences.xml` pin), when
+    /// recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_bin: Option<String>,
+    /// The client's current game version (the pin's version tuple).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_version: Option<String>,
+    /// The managed tree's own stamp, when it carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_stamp: Option<String>,
+    /// The persisted bin pick names a directory that no longer exists;
+    /// the resolution fell back to the client default.
+    #[serde(default)]
+    pub pinned_missing: bool,
+    /// Every numeric bin, ascending.
+    #[serde(default)]
+    pub candidates: Vec<BaselineBinCandidate>,
+}
+
+/// What setting a version baseline did: the resolved baseline plus the
+/// carry's copy counts (both zero when only the mode changed).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionBaselineSetReport {
+    /// The bin version the hub manages after the switch.
+    pub baseline: String,
+    /// Files copied into the new baseline tree.
+    #[serde(default)]
+    pub carried_files: usize,
+    /// Files left in place (the destination already had them).
+    #[serde(default)]
+    pub skipped_files: usize,
+}
+
 /// A `bin/<version>/` older than the client's current one whose `res_mods`
 /// still carries files — stranded by a game update: invisible to the hub's
 /// installed list and not loaded by the client, but still on disk.

@@ -586,6 +586,44 @@ export interface TreeVersionInfo {
   riskyPaths: string[];
 }
 
+/** One candidate bin of the version-baseline picker. */
+export interface BaselineBinCandidate {
+  binVersion: string;
+  /** The client version the tree's manifest was stamped with, when one
+   *  exists. */
+  stamp?: string;
+  /** The bin keeps a res_mods tree the baseline carry can reclaim. */
+  hasMods: boolean;
+}
+
+/** The mod hub's version-baseline state for one install: which mode is
+ *  active (absent = follow the client), which bin the hub manages, which
+ *  bin the client loads, and every candidate bin's stamp. */
+export interface VersionBaselineInfo {
+  /** The persisted pick: absent = auto, "latest", or a bin version. */
+  mode?: string;
+  /** The bin whose res_mods the hub manages right now. */
+  baselineBin: string;
+  /** The bin the client loads (the preferences pin), when recorded. */
+  clientBin?: string;
+  /** The client's current game version (the pin's version tuple). */
+  clientVersion?: string;
+  /** The managed tree's own stamp, when it carries one. */
+  baselineStamp?: string;
+  /** The persisted bin pick names a directory that no longer exists. */
+  pinnedMissing: boolean;
+  /** Every numeric bin, ascending. */
+  candidates: BaselineBinCandidate[];
+}
+
+/** What setting a baseline did: the resolved baseline plus the carry's
+ *  copy counts (both zero when only the mode changed). */
+export interface VersionBaselineSetReport {
+  baseline: string;
+  carriedFiles: number;
+  skippedFiles: number;
+}
+
 export interface StaleBinInfo {
   binVersion: string;
   /** Unit names the scanner recognizes in the stranded tree. */
@@ -831,6 +869,18 @@ export const modHubApi = {
    *  glue overrides and gui/fonts). Read-only; never blocks or deletes. */
   modHubTreeVersion: (gameRoot: string) =>
     transport.invoke<TreeVersionInfo>(RPC.mod_hub_tree_version, { gameRoot }),
+  /** The hub's version-baseline state (the ⋯ menu's picker): which bin
+   *  the hub manages vs. which one the client loads. */
+  modHubVersionBaseline: (gameRoot: string) =>
+    transport.invoke<VersionBaselineInfo>(RPC.mod_hub_version_baseline, { gameRoot }),
+  /** Set the version baseline: "auto" (follow the client), "latest"
+   *  (force the newest staged bin) or a numeric bin version. Switching
+   *  carries the managed tree into the target (copy-missing only). */
+  modHubSetVersionBaseline: (gameRoot: string, baseline: string) =>
+    transport.invoke<VersionBaselineSetReport>(RPC.mod_hub_set_version_baseline, {
+      gameRoot,
+      baseline,
+    }),
   /** ModAPI loader-marker health: PnF content with a missing
    *  PnFModsLoader.py marker loads nothing in game. */
   modHubPnfLoaderStatus: (gameRoot: string) =>

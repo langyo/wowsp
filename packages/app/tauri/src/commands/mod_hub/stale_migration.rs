@@ -13,12 +13,22 @@ use super::*;
 /// them is the first step of the migration flow (mod-hub.md §4).
 #[tauri::command]
 pub fn mod_hub_stale_versions(game_root: String) -> CommandResult<Vec<StaleBinInfo>> {
-    let Some((latest, _)) = latest_bin_version(&game_root) else {
+    // Cutoff = the LOWER of the hub's managed bin and the client's own:
+    // a forced-forward baseline must not brand the bin the client STILL
+    // loads as stranded, and a pinned-back baseline must not brand its
+    // own managed tree either (both would offer to "reclaim" a live
+    // tree). In the default follow mode the two are the same bin.
+    let Some((managed, _)) = managed_bin_version(&game_root) else {
         return Ok(Vec::new());
     };
-    let Ok(latest_num) = latest.parse::<u64>() else {
+    let Ok(mut cutoff_num) = managed.parse::<u64>() else {
         return Ok(Vec::new());
     };
+    if let Some((client_bin, _)) = super::baseline::client_bin_version(&game_root)
+        && let Ok(client_num) = client_bin.parse::<u64>()
+    {
+        cutoff_num = cutoff_num.min(client_num);
+    }
     let bin = Path::new(&game_root).join("bin");
     let mut out = Vec::new();
     for ent in fs::read_dir(&bin)
@@ -29,7 +39,7 @@ pub fn mod_hub_stale_versions(game_root: String) -> CommandResult<Vec<StaleBinIn
         let Ok(num) = name.parse::<u64>() else {
             continue;
         };
-        if num >= latest_num {
+        if num >= cutoff_num {
             continue;
         }
         let res_mods = ent.path().join("res_mods");
@@ -86,7 +96,7 @@ pub fn mod_hub_stale_versions(game_root: String) -> CommandResult<Vec<StaleBinIn
 pub fn mod_hub_tree_version(game_root: String) -> CommandResult<TreeVersionInfo> {
     let root = Path::new(&game_root);
     let game_version = super::super::game_context::preferences_active_game_version(root);
-    let Some((_bin_version, ver_dir)) = latest_bin_version(&game_root) else {
+    let Some((_bin_version, ver_dir)) = managed_bin_version(&game_root) else {
         return Ok(TreeVersionInfo {
             tree_game_version: None,
             game_version,
@@ -95,7 +105,15 @@ pub fn mod_hub_tree_version(game_root: String) -> CommandResult<TreeVersionInfo>
         });
     };
     let res_mods = ver_dir.join("res_mods");
-    let tree_game_version = super::manifest::read_snapshot(&res_mods).tree.game_version;
+    let mut tree_game_version = super::manifest::read_snapshot(&res_mods).tree.game_version;
+    // The auto-adopt half of the version baseline (run BEFORE the verdict).
+    adopt_fresh_stamp(
+        &game_root,
+        root,
+        &res_mods,
+        &game_version,
+        &mut tree_game_version,
+    );
     let tree_game_version = (!tree_game_version.is_empty()).then_some(tree_game_version);
     let stale = matches!((&tree_game_version, &game_version),
         (Some(tree), Some(current)) if tree != current);
@@ -110,6 +128,67 @@ pub fn mod_hub_tree_version(game_root: String) -> CommandResult<TreeVersionInfo>
         stale,
         risky_paths,
     })
+}
+
+/// The auto-adopt half of the version baseline: when the baseline
+/// converges with the client (the follow mode, or a `latest` pin once the
+/// client reaches it) and manages exactly the tree the client loads, a
+/// stamp naming a STRICTLY OLDER game version adopts the pin's —
+/// the pre-release mirror carried these files across the client's version
+/// switch (and a migration carries them with the old stamp by design),
+/// so the signal must not nag about a hand-off it already made
+/// (2026-12-07 field report: the 15.11 client flagged "installed for
+/// 15.10" forever, because nothing re-stamped the carried tree). Never
+/// stamps DOWN (a newer stamp is a forced-ahead baseline and stays), and
+/// an EMPTY stamp invents nothing (the no-claim rule, #1927), and a
+/// NUMERIC baseline pin never adopts (it serves a deliberately different
+/// client). One recognition write per detection pass — the same class as
+/// the scan's foreign-row refresh — routed through the manifest hub so
+/// the pre-release twins adopt too. Best effort: a failed write just
+/// leaves the old stamp and the verdict stays as it was.
+fn adopt_fresh_stamp(
+    game_root: &str,
+    root: &Path,
+    res_mods: &Path,
+    game_version: &Option<String>,
+    stamp: &mut String,
+) {
+    let Some(pin) = game_version else {
+        return;
+    };
+    if stamp.is_empty() || !super::baseline::stamp_follows_client(game_root) {
+        return;
+    }
+    // The managed tree must BE the tree the client loads (identity, not
+    // spelling) — a pinned-back baseline serves a different client and
+    // keeps its own stamp (a forced-ahead `latest` converges here exactly
+    // when the pin reaches it, which is when this identity check passes).
+    let Ok(client_res_mods) = super::super::game_context::res_mods_dir(root) else {
+        return;
+    };
+    if super::super::game_detect::install_path_key(&client_res_mods.to_string_lossy())
+        != super::super::game_detect::install_path_key(&res_mods.to_string_lossy())
+    {
+        return;
+    }
+    let (Some(stamp_t), Some(pin_t)) = (version_tuple(stamp), version_tuple(pin)) else {
+        return;
+    };
+    if stamp_t >= pin_t {
+        return;
+    }
+    super::manifest::stamp_tree_for_game(game_root, res_mods);
+    *stamp = pin.clone();
+}
+
+/// "15.10.0" → [15, 10, 0]. Stamps and pins both come from the client
+/// pin's parser, so a plain tuple compare orders them safely.
+fn version_tuple(version: &str) -> Option<Vec<u32>> {
+    let fields: Vec<u32> = version
+        .split('.')
+        .map(|f| f.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    (!fields.is_empty()).then_some(fields)
 }
 
 /// `res_mods`-relative files whose staleness silently breaks a rendered
@@ -427,7 +506,10 @@ fn stale_migration_pair(
     let from_num = from_version
         .parse::<u64>()
         .map_err(|_| anyhow!("{from_version:?} is not a numeric bin version"))?;
-    let (latest, ver_dir) = latest_bin_version(game_root)
+    // The migration's destination is the MANAGED tree (the version
+    // baseline), not the raw pin — a forced-forward baseline reclaims
+    // strays into the tree the hub actually serves.
+    let (latest, ver_dir) = managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     if from_num >= latest.parse::<u64>().unwrap_or(u64::MAX) {
         return Err(anyhow!(
@@ -903,12 +985,15 @@ mod tree_version_tests {
         fs::remove_dir_all(&dir).ok();
     }
 
-    /// End-to-end: a tree stamped for an older client, next to a client pin
-    /// that moved on, reports `stale` with the whole-file overrides named —
-    /// the field report's exact shape (Arsenal page partially blank after a
-    /// game update with mods installed). Nothing is deleted or disabled.
+    /// End-to-end: a tree stamped for an older client next to a pin that
+    /// moved on is exactly the mirror hand-off's end state — the files
+    /// FOLLOWED the client (the stamp travelled with them), so the
+    /// detection pass adopts the pin's version instead of nagging about a
+    /// hand-off it already made (2026-12-07 field report: the 15.11
+    /// client flagged "installed for 15.10" forever). The tree on disk is
+    /// re-stamped through the manifest hub; nothing else moves.
     #[test]
-    fn a_tree_stamped_for_an_older_client_reports_stale() {
+    fn a_carried_stamp_adopts_the_client_version_on_detection() {
         let root = tmp("stale_signal");
         let bin = root.join("bin/13357822");
         let res_mods = bin.join("res_mods");
@@ -921,20 +1006,45 @@ mod tree_version_tests {
             "<preferences><last_server_version>15,10,0,13357822</last_server_version></preferences>",
         )
         .unwrap();
-        // The tree was written for the PREVIOUS game version.
+        // The tree was written for the PREVIOUS game version and carried
+        // over (the stamp travelled with the mirror).
         super::manifest::stamp_tree(&res_mods, "15.9.0");
         let out = mod_hub_tree_version(root.to_string_lossy().into_owned()).unwrap();
-        assert_eq!(out.tree_game_version.as_deref(), Some("15.9.0"));
+        // The stamp adopted the pin: fresh, no drift to report.
+        assert_eq!(out.tree_game_version.as_deref(), Some("15.10.0"));
         assert_eq!(out.game_version.as_deref(), Some("15.10.0"));
-        assert!(out.stale, "the stamp and the client must disagree");
+        assert!(!out.stale, "the carried tree follows the client now");
+        assert!(out.risky_paths.is_empty());
+        // The adoption persisted: a re-read agrees without rewriting.
+        let again = mod_hub_tree_version(root.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(again.tree_game_version.as_deref(), Some("15.10.0"));
+        assert!(!again.stale);
+        fs::remove_dir_all(&root).ok();
+    }
+
+    /// A stamp naming a NEWER game version than the pin is never stamped
+    /// DOWN — that is a forced-ahead baseline's tree, and the drift is
+    /// real (the tree was written for a client this pin does not run).
+    /// Detection stays honest through the same command.
+    #[test]
+    fn a_newer_stamp_is_never_stamped_down() {
+        let root = tmp("stamp_down");
+        let bin = root.join("bin/13357822");
+        let res_mods = bin.join("res_mods");
+        fs::create_dir_all(&res_mods).unwrap();
+        fs::write(
+            root.join("preferences.xml"),
+            "<preferences><last_server_version>15,10,0,13357822</last_server_version></preferences>",
+        )
+        .unwrap();
+        super::manifest::stamp_tree(&res_mods, "15.11.0");
+        let out = mod_hub_tree_version(root.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(out.tree_game_version.as_deref(), Some("15.11.0"));
+        assert_eq!(out.game_version.as_deref(), Some("15.10.0"));
         assert!(
-            out.risky_paths
-                .contains(&"gui/uss_settings.xml".to_string()),
-            "{:?}",
-            out.risky_paths
+            out.stale,
+            "a tree written ahead of the client is a real drift"
         );
-        // Advisory only: the files it names are still on disk.
-        assert!(res_mods.join("gui/uss_settings.xml").is_file());
         fs::remove_dir_all(&root).ok();
     }
 
@@ -1031,12 +1141,32 @@ mod tree_version_tests {
         let out = mod_hub_tree_version(root.to_string_lossy().into_owned()).unwrap();
         assert!(!out.stale, "matching versions are not a drift");
 
-        // Both known and different: stale, through the same entry point.
+        // Both known and different: stale — through the same entry point.
+        // A MANUAL baseline is the user's explicit verdict, so the
+        // freshness pass stands down and the drift reports as-is (the
+        // temp data seam pins this root to a bin it has, keeping the
+        // mode off auto; the real settings file is never read).
+        let _seat = super::baseline::lock_test_seam();
+        let data_dir = std::env::temp_dir().join(format!(
+            "wowsp_stale_manual_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&data_dir).unwrap();
+        super::baseline::test_data_dir(Some(data_dir.clone()));
+        super::baseline::test_set_mode_for_test(
+            &root.to_string_lossy(),
+            Some("13357822".to_string()),
+        );
         super::manifest::stamp_tree(&res_mods, "15.9.0");
         let out = mod_hub_tree_version(root.to_string_lossy().into_owned()).unwrap();
         assert!(out.stale, "a real disagreement must be reported");
         assert_eq!(out.tree_game_version.as_deref(), Some("15.9.0"));
         assert_eq!(out.game_version.as_deref(), Some("15.10.0"));
+        super::baseline::test_data_dir(None);
+        let _ = fs::remove_dir_all(&data_dir);
         fs::remove_dir_all(&root).ok();
     }
 }

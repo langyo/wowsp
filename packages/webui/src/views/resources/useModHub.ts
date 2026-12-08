@@ -24,6 +24,7 @@ import {
   type PnfLoaderStatus,
   type StaleBinInfo,
   type TreeVersionInfo,
+  type VersionBaselineInfo,
 } from "@/api";
 import {
   KIND_BIG,
@@ -199,6 +200,13 @@ export function useModHub() {
    *  files whose staleness breaks rendering and offers a one-click
    *  disable; it never blocks or deletes on its own. */
   const treeVersion = ref<TreeVersionInfo | null>(null);
+  // The version baseline (the Rust mod_hub baseline module): which
+  // bin the hub manages vs. which one the client loads, plus the
+  // candidate list the ⋯ menu's picker renders. The switch flow asks for
+  // confirmation in the view (baselineAsk), the action lives here.
+  const versionBaseline = ref<VersionBaselineInfo | null>(null);
+  const baselineAsk = ref<string | null>(null);
+  const baselineBusy = ref(false);
   // ModAPI marker health — PnF content with a missing marker is the
   // "everything silently dead" shape (banner + one-click heal).
   const loaderStatus = ref<PnfLoaderStatus | null>(null);
@@ -1199,6 +1207,11 @@ export function useModHub() {
         return null;
       });
       if (!isCurrent()) return;
+      versionBaseline.value = await api.modHubVersionBaseline(root).catch((e) => {
+        console.warn("version-baseline detection failed", e);
+        return null;
+      });
+      if (!isCurrent()) return;
       loaderStatus.value = loader;
       loaderHealth.value = health;
       bootInstaller.value = boot;
@@ -1240,6 +1253,43 @@ export function useModHub() {
       return true;
     }
     return false;
+  }
+
+  // ── version baseline (the ⋯ menu's picker) ──────────────────────────
+  /** Stage a baseline switch for confirmation ("auto" | "latest" | a bin
+   *  version). The view renders the confirm dialog off `baselineAsk`. */
+  function askVersionBaseline(target: string) {
+    baselineAsk.value = target;
+  }
+
+  /** Apply the staged baseline: the backend re-resolves, carries the
+   *  managed tree into the target bin when it differs (copy-missing
+   *  only), re-points the ledger and persists the pick; a fresh scan
+   *  republishes every signal from the new tree. */
+  async function applyVersionBaseline() {
+    const target = baselineAsk.value;
+    baselineAsk.value = null;
+    if (!target || !gameRoot.value || baselineBusy.value || gameRunning()) return;
+    // A mutating Mod Hub operation like the rest: the disclaimer gate
+    // fronts it (the carries rewrite trees, the ledger and the twins).
+    if (!(await requestModOpDisclaimer())) return;
+    baselineBusy.value = true;
+    try {
+      const report = await api.modHubSetVersionBaseline(gameRoot.value, target);
+      toast.success(
+        report.carriedFiles > 0
+          ? t("resources.baselineCarried", {
+              bin: report.baseline,
+              carried: report.carriedFiles,
+            })
+          : t("resources.baselineApplied", { bin: report.baseline }),
+      );
+      await scan();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      baselineBusy.value = false;
+    }
   }
 
   async function doSafeMode() {
@@ -2292,6 +2342,7 @@ export function useModHub() {
     foreignUnits.value = [];
     staleBins.value = [];
     treeVersion.value = null;
+    versionBaseline.value = null;
     loaderStatus.value = null;
     loaderHealth.value = null;
     bootInstaller.value = null;
@@ -2300,6 +2351,8 @@ export function useModHub() {
     selectedPreset.value = "";
     confirmTarget.value = null;
     unitTarget.value = null;
+    baselineAsk.value = null;
+    purgeAsk.value = null;
     foreignTarget.value = null;
     safeModeAsk.value = null;
     relatedOpen.value = true;
@@ -2370,6 +2423,11 @@ export function useModHub() {
     safeMode,
     safeModeAsk,
     safeModeBusy,
+    versionBaseline,
+    baselineAsk,
+    baselineBusy,
+    askVersionBaseline,
+    applyVersionBaseline,
     purgeAsk,
     purgeBusy,
     doPurgeReinstall,

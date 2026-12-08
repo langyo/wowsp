@@ -520,7 +520,7 @@ pub(crate) fn restore_backup(
             "this backup's purge never finished — resume it or mark it done before merging its files back"
         ));
     }
-    let (_, ver_dir) = super::latest_bin_version(game_root)
+    let (_, ver_dir) = super::managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let live = ver_dir.join("res_mods");
     fs::create_dir_all(&live).map_err(|e| anyhow!("create {}: {e}", live.display()))?;

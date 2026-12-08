@@ -322,7 +322,7 @@ fn install_plan_inner(
     if !src.is_dir() {
         return Err(anyhow!("package not found: {}", src.display()));
     }
-    let (bin_version, ver_dir) = latest_bin_version(game_root)
+    let (bin_version, ver_dir) = managed_bin_version(game_root)
         .ok_or_else(|| anyhow!("no numeric bin/<version> under {game_root}/bin"))?;
     let res_mods = ver_dir.join("res_mods");
 
