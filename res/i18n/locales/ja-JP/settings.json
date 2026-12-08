@@ -293,7 +293,8 @@
     "labelReset": "リセット",
     "pickFailed": "カスタム印章画像の読み込みに失敗しました",
     "resetFailed": "印章を既定に戻すのに失敗しました",
-    "dialogTitle": "カスタム印章画像"
+    "dialogTitle": "カスタム印章画像",
+    "themeRowActions": "行アクション"
   },
   "updates": "アップデート",
   "resourcesPage": "リソース",

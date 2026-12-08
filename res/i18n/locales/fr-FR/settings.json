@@ -293,7 +293,8 @@
     "labelReset": "Rétablir",
     "pickFailed": "Échec de l'import de l'image du sceau",
     "resetFailed": "Échec de la réinitialisation du sceau",
-    "dialogTitle": "Image de sceau personnalisée"
+    "dialogTitle": "Image de sceau personnalisée",
+    "themeRowActions": "Actions de ligne"
   },
   "updates": "Mises à jour",
   "resourcesPage": "Ressources",

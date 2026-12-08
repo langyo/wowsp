@@ -294,7 +294,8 @@
     "labelReset": "Reset",
     "pickFailed": "Failed to import the custom seal image",
     "resetFailed": "Failed to reset the seal to its default",
-    "dialogTitle": "Custom seal image"
+    "dialogTitle": "Custom seal image",
+    "themeRowActions": "Row actions"
   },
   "updates": "Updates",
   "resourcesPage": "Resources",

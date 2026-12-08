@@ -3,9 +3,10 @@
 import { computed, defineComponent, onUnmounted, ref, type PropType } from "vue";
 import { Check, ImagePlus, Monitor, MoonStar, Palette, SquarePen, Sun, Trash2 } from "@lucide/vue";
 import {
+  HkAddTile,
   HkButton,
   HkDivider,
-  HkIconButton,
+  HkListRow,
   HkScrollContainer,
   HkSettingsGroup,
   HkSettingsHint,
@@ -15,6 +16,7 @@ import {
   HkSpinner,
   HkTabs,
   useTheme,
+  type HkListRowAction,
 } from "@celestia-island/hikari";
 // The auto-altitude strip chrome (the merged cell rendered below) —
 // hikari's own component stylesheet, imported granularly so this
@@ -163,91 +165,97 @@ export default defineComponent({
               }}
             </HkTabs>
 
-            {/* color scheme — the live theme list in hikari's picker
-                grammar (what shittim-chest shows): builtin presets plus the
-                user's custom schemes, one tile per id (a custom shadowing a
-                builtin id dedupes to one tile flagged custom — its delete
-                doubles as "restore the factory preset"). A tile click
-                applies the theme live; the pencil raises the full scheme
-                editor window (ThemeSchemeDialog — host of the ship-type
-                pie palette too) prefilled with that tile; the dashed tile
-                at the end starts a blank custom scheme. Unlike the old
-                preset-card grid this list can never go stale against the
-                installed hikari: it reads the theme engine's own merged
-                view (allThemeList), not a local whitelist. */}
+            {/* color scheme — the live theme list on the STANDARD list row
+                (hikari's HkListRow, the substrate HkThemePanelContent's own
+                theme rows ride): one row per id in the theme engine's own
+                merged view — builtin presets plus the user's custom
+                schemes, a custom shadowing a builtin id dedupes to one row
+                flagged custom. The row's persistent action lane carries
+                edit / delete (the old always-visible icon pair — same
+                affordances, the standard lane; touch gets the named ⋯ menu
+                for free), the two-tone swatch rides the panel's
+                leading-cell markup, and selection is the row's
+                data-active wash (the tile's check mark retires with the
+                tile). The factory default is view-only — no edit action
+                (its name is fixed, and a save would only shadow it with a
+                same-id custom). A click applies the theme live; the
+                dashed tile at the end (HkAddTile compact) starts a blank
+                custom scheme in ThemeSchemeDialog. */}
             <HkSettingsSub title={t("settings.themePreset")}>
-              <div class="settings-modal__themes">
+              <div class="settings-modal__themes s-theme-item-list" role="list">
                 {theme.allThemeList.value.map((th) => {
                   const on = theme.currentTheme.value === th.id;
                   const colors = appearance.schemeSwatchColors(th.id);
+                  const actions: HkListRowAction[] = [];
+                  // The factory default is view-only — no edit affordance.
+                  if (th.id !== "default") {
+                    actions.push({
+                      name: t("settings.themeEdit"),
+                      icon: SquarePen,
+                      onSelect: () => appearance.openSchemeEditor(th.id),
+                    });
+                  }
+                  if (th.isCustom) {
+                    actions.push({
+                      name: t("settings.themeDelete"),
+                      icon: Trash2,
+                      danger: true,
+                      onSelect: () => appearance.removeScheme(th.id),
+                    });
+                  }
                   return (
-                    <div
+                    <HkListRow
                       key={th.id}
-                      class={["settings-modal__theme", on ? "settings-modal__theme--on" : ""]}
+                      class="s-theme-item-row settings-modal__theme-row"
+                      clickable
+                      data-active={on || undefined}
+                      aria-current={on ? "true" : undefined}
+                      actions={actions.length ? actions : undefined}
+                      actionsMode="persistent"
+                      actionsLabel={t("settings.themeRowActions")}
+                      onClick={() => {
+                        // The scheme pick persists through hikari's own
+                        // storage (useTheme.setTheme), so the flash is
+                        // raised here at the user-action call site.
+                        theme.setTheme(th.id);
+                        notifySettingsSaved();
+                      }}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        class="settings-modal__theme-pick"
-                        onClick={() => {
-                          // The scheme pick persists through hikari's own
-                          // storage (useTheme.setTheme), so the flash is
-                          // raised here at the user-action call site.
-                          theme.setTheme(th.id);
-                          notifySettingsSaved();
-                        }}
-                      >
-                        {colors ? (
-                          <span
-                            class="settings-modal__theme-swatch"
-                            style={{
-                              background:
-                                `linear-gradient(135deg, ${css(colors[0])} 0 50%, ${css(colors[1])} 50% 100%)`,
-                            }}
-                          />
-                        ) : null}
-                        <span class="settings-modal__theme-name">
-                          {th.id === "default" ? t("settings.schemeDefaultName") : th.name}
-                        </span>
-                        {on ? <Check size={12} class="settings-modal__theme-check" /> : null}
-                      </button>
-                      <span class="settings-modal__theme-actions">
-                        {/* The factory default is view-only — no edit
-                            affordance (its name is fixed, and a save would
-                            only shadow it with a same-id custom). */}
-                        {th.id !== "default" ? (
-                          <HkIconButton
-                            size={24}
-                            variant="ghost"
-                            aria-label={t("settings.themeEdit")}
-                            onClick={() => appearance.openSchemeEditor(th.id)}
-                          >
-                            <SquarePen size={14} />
-                          </HkIconButton>
-                        ) : null}
-                        {th.isCustom ? (
-                          <HkIconButton
-                            size={24}
-                            variant="ghost"
-                            aria-label={t("settings.themeDelete")}
-                            onClick={() => appearance.removeScheme(th.id)}
-                          >
-                            <Trash2 size={14} />
-                          </HkIconButton>
-                        ) : null}
-                      </span>
-                    </div>
+                      {{
+                        default: () => (
+                          <span class="s-theme-item-line">
+                            {colors ? (
+                              <span class="hk-menu-item-icon s-theme-item-lead">
+                                <span
+                                  class="settings-modal__theme-swatch"
+                                  style={{
+                                    background:
+                                      `linear-gradient(135deg, ${css(colors[0])} 0 50%, ${css(colors[1])} 50% 100%)`,
+                                  }}
+                                />
+                              </span>
+                            ) : null}
+                            <span class="s-theme-item-name">
+                              {th.id === "default" ? t("settings.schemeDefaultName") : th.name}
+                            </span>
+                          </span>
+                        ),
+                      }}
+                    </HkListRow>
                   );
                 })}
-                <button
-                  type="button"
-                  class="settings-modal__theme-add"
-                  onClick={() => appearance.openSchemeEditor(null)}
-                >
-                  <Palette size={14} />
-                  {t("settings.themeNew")}
-                </button>
               </div>
+              {/* The add entry sits OUTSIDE the role="list" wrapper: a
+                  button among listitem children breaks the list's content
+                  model (HkThemePanelContent closes its list the same way). */}
+              <HkAddTile
+                compact
+                class="settings-modal__theme-add"
+                icon={Palette}
+                onClick={() => appearance.openSchemeEditor(null)}
+              >
+                {t("settings.themeNew")}
+              </HkAddTile>
               <HkSettingsHint>{t("settings.themeSchemeHint")}</HkSettingsHint>
             </HkSettingsSub>
 
