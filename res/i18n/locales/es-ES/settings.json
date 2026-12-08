@@ -293,7 +293,8 @@
     "labelReset": "Restablecer",
     "pickFailed": "Error al importar la imagen del sello",
     "resetFailed": "Error al restaurar el sello",
-    "dialogTitle": "Imagen de sello personalizada"
+    "dialogTitle": "Imagen de sello personalizada",
+    "themeRowActions": "Acciones de fila"
   },
   "updates": "Actualizaciones",
   "resourcesPage": "Recursos",

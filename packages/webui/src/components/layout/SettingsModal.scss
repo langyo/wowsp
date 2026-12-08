@@ -100,129 +100,35 @@
   }
 
   /* ── color schemes ──────────────────────────────────────────────────────
-     A wrapping tile grid, one tile per theme — hikari's built-ins plus the
-     user's custom schemes, the same list the shittim-chest picker shows (a
-     custom shadowing a builtin id dedupes to ONE tile flagged custom, so
-     its delete doubles as "restore the factory preset"). Tiles select live;
-     the pencil affordance opens the full scheme-editor window; the dashed
-     tile starts a blank custom scheme. The swatch ball rides the tile's
-     leading cell (cut diagonally into the scheme's primary/secondary
-     halves, like chest's iconless theme rows). auto-fill columns keep one
-     scheme per row on a phone-width rail and pack four-plus across a wide
-     desktop modal — the old single-column list wasted the width. */
+     The theme list on hikari's standard list row — hikari's built-ins plus
+     the user's custom schemes, the same list the shittim-chest picker
+     shows (a custom shadowing a builtin id dedupes to ONE row flagged
+     custom, so its delete doubles as "restore the factory preset"). Rows
+     select live; the persistent action lane carries the pencil (full
+     scheme-editor window) and the delete; the dashed tile starts a blank
+     custom scheme. The swatch ball rides the row's leading cell (cut
+     diagonally into the scheme's primary/secondary halves, like chest's
+     iconless theme rows). */
 
+  /* The theme list rides HkListRow with the panel's own row grammar —
+     the .s-theme-item-list / .s-theme-item-row rules come from
+     HkThemeToggle.scss (imported above for the altitude strip) and the
+     persistent action lane carries edit / delete. This block keeps only
+     the list's stack layout, the two-tone swatch (the panel's rows have
+     no swatch; the leading-cell markup wraps this round gradient) and
+     the add tile's host hook. */
   &__themes {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
-    gap: 0.3rem;
-  }
-
-  &__theme {
     display: flex;
-    align-items: center;
-    background: rgb(var(--color-surface));
-    /* Reserved border — selection never shifts the list. */
-    border: 2px solid transparent;
-    border-radius: var(--radius-sm);
-    transition: border-color var(--duration-short) var(--ease-standard);
-
-    &:hover {
-      border-color: rgb(var(--color-border) / 30%);
-    }
-
-    &--on {
-      border-color: rgb(var(--color-primary));
-    }
-  }
-
-  &__theme-pick {
-    flex: 1;
+    flex-direction: column;
     min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.35rem 0.5rem;
-    background: none;
-    border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    color: inherit;
-    text-align: left;
-
-    &:focus-visible {
-      outline: 2px solid rgb(var(--color-primary));
-      outline-offset: 1px;
-    }
   }
 
   &__theme-swatch {
     flex: none;
-    width: 1.1rem;
-    height: 1.1rem;
+    width: 1rem;
+    height: 1rem;
     border-radius: 50%;
     border: 1px solid rgb(var(--color-border) / 25%);
-  }
-
-  &__theme-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: rgb(var(--color-text));
-  }
-
-  &__theme-check {
-    flex: none;
-    color: rgb(var(--color-primary));
-  }
-
-  /* Trailing affordance column — the standard hikari functional icon
-     buttons (ghost/24) for edit (every tile) and delete (custom tiles,
-     where "delete" on an overridden builtin restores the factory preset).
-     On a narrow tile the name truncates first; the row controls always
-     stay reachable. */
-  &__theme-actions {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 0.1rem;
-    padding-right: 0.25rem;
-  }
-
-  /* Dashed "new scheme" tile — the grid's last cell; opens the scheme
-     editor on a blank canvas (seeded from the stock default preset). */
-  &__theme-add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.45rem;
-    padding: 0.35rem 0.5rem;
-    background: none;
-    border: 1px dashed rgb(var(--color-primary) / 40%);
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    font-family: inherit;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    color: rgb(var(--color-muted));
-    transition:
-      border-color var(--duration-short) var(--ease-standard),
-      background var(--duration-short) var(--ease-standard);
-
-    &:hover,
-    &:focus-visible {
-      border-color: rgb(var(--color-primary) / 70%);
-      background: rgb(var(--color-primary) / 5%);
-      color: rgb(var(--color-primary));
-    }
-
-    &:focus-visible {
-      outline: 2px solid rgb(var(--color-primary));
-      outline-offset: 1px;
-    }
   }
 
   /* ── scheme editor window footnotes (ThemeSchemeDialog — teleported

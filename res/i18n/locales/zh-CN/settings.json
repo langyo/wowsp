@@ -293,7 +293,8 @@
     "labelReset": "重置",
     "pickFailed": "导入自定义印章图片失败",
     "resetFailed": "还原默认印章失败",
-    "dialogTitle": "自定义印章图片"
+    "dialogTitle": "自定义印章图片",
+    "themeRowActions": "行操作"
   },
   "updates": "更新",
   "resourcesPage": "资源",
