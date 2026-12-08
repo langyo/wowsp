@@ -613,26 +613,19 @@ export default defineComponent({
             <HkScrollContainer class="crash-section__records">
               <div class="crash-section__records-inner">
               {crash.history.map((r) => (
-                <div
+                /* A real <button>: keyboard focusability and Enter/Space
+                   activation are the element's own behaviour (the nested
+                   mark-viewed button keeps its own stopPropagation on the
+                   click path, so opening the record never double-fires). */
+                <button
+                  type="button"
                   key={r.id}
-                  role="button"
-                  tabindex={0}
                   class={{
                     "crash-section__record": true,
                     "is-selected": r.id === record?.id,
                     "is-dismissed": r.status === "dismissed",
                   }}
                   onClick={() => void openRecord(r.id)}
-                  onKeydown={(e: KeyboardEvent) => {
-                    // Only the card itself answers Enter/Space — a
-                    // keydown on the nested mark-viewed button must
-                    // activate THAT button, not open the record.
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      void openRecord(r.id);
-                    }
-                  }}
                 >
                   <span class="crash-section__record-head">
                     <span class="crash-section__record-time">
@@ -673,7 +666,7 @@ export default defineComponent({
                     {r.imageName} (pid {r.pid})
                     {" · " + sourceLabel(r.source)}
                   </span>
-                </div>
+                </button>
               ))}
               </div>
             </HkScrollContainer>
