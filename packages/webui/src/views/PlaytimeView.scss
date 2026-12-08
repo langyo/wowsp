@@ -235,9 +235,12 @@
    chips' popups). The plain menu root keeps the outside-close ref, so
    grabs on the scroll container's overlay bar still count as inside the
    menu. */
-.playtime-view__scope-menu {
+.hk-menu-list.playtime-view__scope-menu {
   display: flex;
   flex-direction: column;
+  /* HkMenuPanel paints its own card padding; the inner column below keeps
+     the menu's own geometry. */
+  padding: 0;
   min-width: 13rem;
   /* The menu is now one option per detected client, so it grows with the
      machine's install list — cap it and scroll (the nested hikari scroll
@@ -261,60 +264,10 @@
   padding: 8px;
 }
 
-.playtime-view__scope-opt {
-  /* The hikari menu-item row grammar, adopted literally (the pinned
-     hikari ships no .hk-menu-body / partial-export surface for this,
-     so the numbers are restated here): 34px / 6×12 desktop with the 1px
-     transparent border RESERVED (the hover wash + active face draw
-     inside it, exactly like the grammar rows), guarded hover, primary
-     wash + weight on [data-active]. The sheet-context widening keys on
-     the popover's own .hk-is-sheet class — the exact hook, no
-     breakpoint seam. */
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: rgb(var(--color-text) / 85%);
-  font-family: inherit;
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--duration-short) var(--ease-standard),
-    border-color var(--duration-short) var(--ease-standard);
-
-  &:hover {
-    background: rgb(var(--color-primary) / 8%);
-    border-color: rgb(var(--color-primary) / 25%);
-  }
-
-  &[data-active] {
-    color: rgb(var(--color-primary));
-    background: rgb(var(--color-primary) / 10%);
-    border-color: rgb(var(--color-primary) / 40%);
-    font-weight: 600;
-  }
-
-  /* The sheet geometry keys on the popover's OWN sheet class (exact,
-     no breakpoint seam — hikari's rule: sheet geometry arrives through
-     the sheet context, never a per-component media query). */
-  .hk-popover-panel.hk-is-sheet & {
-    min-height: 44px;
-    padding: 10px 16px;
-    font-size: var(--text-base);
-  }
-
-  &-label {
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
+/* The row anatomy is hikari's HkMenuActionItem (the unified menu-item
+   grammar — 34px/44px sheet rows, icon cell, hover wash, [data-active]
+   face); only the deltas stay here. */
+.playtime-view__scope-menu [data-all] .hk-menu-action-item__label {
   /* The all-clients sentinel row — an aggregate, not a client like the
      rows under it — wears italics. Italic final strokes lean past the
      last glyph's advance, and the ellipsis pair above clips at the
@@ -323,15 +276,13 @@
      fix hikari shipped for its own truncation boxes): fitting text
      never gains an ellipsis, and the sentinels' labels stay far short
      of the row edge anyway. */
-  &[data-all] &-label {
-    font-style: italic;
-    padding-inline-end: 0.2em;
-  }
+  font-style: italic;
+  padding-inline-end: 0.2em;
+}
 
-  &-check {
-    flex: none;
-    color: rgb(var(--color-primary));
-  }
+.playtime-view__scope-opt-check {
+  flex: none;
+  color: rgb(var(--color-primary));
 }
 
 .playtime-view__scope-hint {
@@ -378,9 +329,9 @@
 }
 
 .playtime-view__sources-row {
-  /* Same literal menu-item row adoption as .playtime-view__scope-opt
-     above — the view's two popover menus speak one grammar (the sweep's
-     follow-up: this sibling kept the old compact stock). */
+  /* This sibling panel is a management surface, not a menu — its rows are
+     display rows with their own actions, so it keeps its own compact
+     stock instead of the menu-item grammar. */
   display: flex;
   align-items: center;
   gap: 6px;

@@ -63,7 +63,8 @@
 
 /* The 全员/我的 view switcher — a segmented pair leading the toolbar
    (the roster matrix and the self report are two views of one battle, so
-   they read as tabs, not as toggles). Its segment face mirrors the
+   they read as one mutually exclusive view picker, not as toggles). Its
+   segment face mirrors the
    HkTag-sm rung AppTag presses everywhere else in this toolbar — 10px text
    on a 1.4 line plus 1px vertical padding inside the track's 1px border =
    18px total — so the switcher and every AppTag beside it land on ONE row

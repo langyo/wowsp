@@ -427,15 +427,21 @@ export const PostBattleShareBar = defineComponent({
       return (
       <div class="replay-view__postbattle-toolbar">
         {props.view ? (
-          <span class="replay-view__postbattle-viewswitch" role="tablist">
+          /* Radio grammar, not HkTabs: the track's 18px pill mirrors the
+             HkTag-sm rung the toolbar's AppTags press (one row height —
+             HkTabs ships no size prop and its chrome re-opens the old
+             20.5px "floating 2px proud" segment the SCSS rejected). The
+             hand-set buttons still speak the correct AT semantics: a
+             mutually exclusive view picker is a radiogroup of radios. */
+          <span class="replay-view__postbattle-viewswitch" role="radiogroup">
             <button
               class={[
                 "replay-view__postbattle-viewswitch-btn",
                 { "replay-view__postbattle-viewswitch-btn--on": !isSelf },
               ]}
               type="button"
-              role="tab"
-              aria-selected={!isSelf}
+              role="radio"
+              aria-checked={!isSelf}
               onClick={() => emit("setView", "roster")}
             >
               {t("replay.postbattle.viewAll")}
@@ -446,8 +452,8 @@ export const PostBattleShareBar = defineComponent({
                 { "replay-view__postbattle-viewswitch-btn--on": isSelf },
               ]}
               type="button"
-              role="tab"
-              aria-selected={isSelf}
+              role="radio"
+              aria-checked={isSelf}
               onClick={() => emit("setView", "self")}
             >
               {t("replay.postbattle.viewSelf")}

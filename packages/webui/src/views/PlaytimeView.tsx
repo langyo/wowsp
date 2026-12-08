@@ -9,18 +9,20 @@ import {
   type VNode,
 } from "vue";
 import {
-  HkButton,
-  HkConfirmDialog,
   HkBarChart,
+  HkButton,
   HkCalendarHeatmap,
+  HkConfirmDialog,
+  HkMenuActionItem,
+  HkMenuPanel,
   HkPopover,
   HkScrollContainer,
   HkSpinner,
   HkTabs,
-  useBreakpoint,
-  useToast,
   PAGE_POLL_INTERVAL_MS,
   useAutoRefresh,
+  useBreakpoint,
+  useToast,
 } from "@celestia-island/hikari";
 import { Check, ChevronDown, FolderOpen, FolderPlus, RefreshCw, Star, X } from "@lucide/vue";
 import { tierToRoman } from "@wowsp/holo";
@@ -650,44 +652,58 @@ export default defineComponent({
                 sheetOnMobile
                 title={t("playtime.battlesTitle")}
               >
-                <div ref={scopePanel} class="playtime-view__scope-menu" role="menu">
-                  {/* Menu scroll region: the hikari scroll container owns the
-                      scrollbar (auto-hiding overlay track) once the option
-                      list outgrows the cap; the outside-close ref stays on
-                      the plain menu root so grabs on the overlay bar count
-                      as inside. */}
-                  <HkScrollContainer class="playtime-view__scope-menu__scroll">
-                    <div class="playtime-view__scope-menu__inner">
-                      {scopeOptions.value.map((o) => (
-                        <button
-                          key={o.key}
-                          type="button"
-                          role="menuitem"
-                          class="playtime-view__scope-opt"
-                          data-active={isPickedScope(o.key) || undefined}
-                          // The all-clients sentinel is not a client like the
-                          // rows under it — italics set it apart as the
-                          // aggregate it is.
-                          data-all={o.key === SCOPE_ALL || undefined}
-                          onClick={() => pickScope(o.key)}
-                        >
-                          <span class="playtime-view__scope-opt-label">{o.label}</span>
-                          {isPickedScope(o.key) ? (
-                            <Check size={13} class="playtime-view__scope-opt-check" />
-                          ) : null}
-                        </button>
-                      ))}
-                      {/* No detected install = nothing but the all-clients
-                          option to pick; the hint points at where clients
-                          are chosen (same wording the old single-option menu
-                          used). */}
-                      {config.installs.length === 0 ? (
-                        <div class="playtime-view__scope-hint">
-                          {t("playtime.scopeUnavailable")}
-                        </div>
-                      ) : null}
-                    </div>
-                  </HkScrollContainer>
+                {/* The menu list is hikari's HkMenuPanel (the role="menu"
+                    list + inset) with HkMenuActionItem rows — the row
+                    anatomy the SCSS used to restate by hand is the shared
+                    grammar now. The outside-close ref stays on the panel
+                    (the scope-panel ref below) so grabs on the overlay
+                    scrollbar count as inside. */}
+                <div ref={scopePanel}>
+                  <HkMenuPanel class="playtime-view__scope-menu">
+                    <HkScrollContainer class="playtime-view__scope-menu__scroll">
+                      <div class="playtime-view__scope-menu__inner">
+                        {scopeOptions.value.map((o) => {
+                          const picked = isPickedScope(o.key);
+                          return (
+                            <HkMenuActionItem
+                              key={o.key}
+                              label={o.label}
+                              active={picked}
+                              // A single-select list is a radio group, and
+                              // hikari's row only maps `active` onto the
+                              // visual [data-active] face: the selection
+                              // would be paint-only for assistive tech.
+                              // The attrs land on the row's own <button>
+                              // (HoloSpeedMenu's same fallthrough).
+                              {...{ role: "menuitemradio", "aria-checked": picked ? "true" : "false" }}
+                              // The all-clients sentinel is not a client
+                              // like the rows under it — [data-all] lands
+                              // on the row button and the SCSS italicizes
+                              // its label as the aggregate it is.
+                              {...(o.key === SCOPE_ALL ? { "data-all": "" } : {})}
+                              onClick={() => pickScope(o.key)}
+                            >
+                              {{
+                                suffix: () =>
+                                  picked ? (
+                                    <Check size={13} class="playtime-view__scope-opt-check" />
+                                  ) : null,
+                              }}
+                            </HkMenuActionItem>
+                          );
+                        })}
+                        {/* No detected install = nothing but the all-clients
+                            option to pick; the hint points at where clients
+                            are chosen (same wording the old single-option menu
+                            used). */}
+                        {config.installs.length === 0 ? (
+                          <div class="playtime-view__scope-hint">
+                            {t("playtime.scopeUnavailable")}
+                          </div>
+                        ) : null}
+                      </div>
+                    </HkScrollContainer>
+                  </HkMenuPanel>
                 </div>
               </HkPopover>
               {/* ── Replay sources (录像来源): pins extra replay folders into

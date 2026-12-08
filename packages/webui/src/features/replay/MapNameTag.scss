@@ -7,20 +7,25 @@
    AppTag's own interactive hover already carries the affordance. The
    `.map-tag` / `.map-tag--plain` classes stay as the component's identity
    hooks (tests match them; hosts position the tag with their own class), and
-   `.map-tag` is the element the preview card measures. The preview card
-   lives at <body> level, teleported and fixed-positioned — placement rules
-   in MapNameTag.tsx. */
+   `.map-tag` is the element the preview card anchors against. The preview
+   card rides hikari's HkPopover — placement, flip/clamp and the popup z
+   band are the component's; this sheet keeps only the card's skin. */
 
-.map-tag__card {
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* The compound panel-seat selector out-ranks .hk-popover-panel's base
+   box rules wherever the bundle orders the sheets (the pinned-anchor
+   card family's same guard). */
+.hk-popover-panel.map-tag__card {
   padding: 6px;
   border-radius: 10px;
   border: 1px solid rgb(var(--color-text) / 15%);
   background: rgb(var(--color-surface));
   box-shadow: 0 10px 28px rgb(0 0 0 / 40%);
+}
+
+.map-tag__card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* The bundled minimap art is square by construction (the water+land

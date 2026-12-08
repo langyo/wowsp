@@ -1,27 +1,29 @@
 /**
- * Tests for the replay view's map-name tag hover card: the delayed
- * pointer show anchors the teleported fixed card below the tag, and — the
- * zoom regression — converts the tag's visual-space rect and the viewport
- * clamps into the card's zoomed local space (the root DPI zoom paints the
- * written left/top ×scale).
- *
- * happy-dom measures every box 0×0, so getBoundingClientRect is stubbed
- * per test on the HTMLElement prototype.
+ * Tests for the replay view's map-name tag hover card, now hosted by
+ * hikari HkPopover (issue #1736's hover-card family — the recipe
+ * PostBattleIdentityCard / LiveShipMeta / HoloShipTooltip share):
+ * placement, viewport flip/clamping and the root DPI zoom's local space
+ * are HkPopover's own business (covered by hikari's anchored/rootzoom
+ * suites), so these tests pin the HOST choreography (the 300ms arm delay,
+ * the post-click focus-flash suppression, the non-analysable tag never
+ * floating a card) and the card's content contract (minimap art + tactics
+ * foot) riding the teleported panel.
  *
  * The chip FACE contract rides here too: the tag is AppTag's (soft accent
- * while /tactics can board the map, quiet outline otherwise), which is
- * why the card's anchor comes from the triggering event's currentTarget
- * instead of a template ref to a button this component no longer owns.
+ * while /tactics can board the map, quiet outline otherwise), and the
+ * card's anchor is the triggering event's currentTarget — the chip face is
+ * a component, so a template ref must never reach into another component's
+ * internals.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 
 const mocks = vi.hoisted(() => ({ routerPush: vi.fn() }));
 
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: mocks.routerPush }) }));
 
-import { initLocaleMessages } from "@/i18n";
-import { resetAppliedDpiScaleForTest } from "@/theme/dpiPrefs";
+import { initLocaleMessages, setLocale } from "@/i18n";
 import { ANALYSABLE_SPACE_IDS } from "@/utils/tacticsMaps";
 import MapNameTag from "./MapNameTag";
 
@@ -29,13 +31,15 @@ enableAutoUnmount(afterEach);
 
 beforeAll(async () => {
   await initLocaleMessages();
+  await setLocale("en-US");
 });
 
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.routerPush.mockClear();
-  // happy-dom returns a zero rect; show() would treat it as a vanished
-  // anchor and never open the card.
+  // happy-dom returns a zero rect; the arm-time vanished-anchor guard
+  // would treat the mounted tag as detached and never open the card. The
+  // stub also lets HkPopover's placement math see a real anchor box.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     width: 120,
     height: 20,
@@ -52,19 +56,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  delete document.documentElement.dataset.dpiScale;
-  document.documentElement.style.removeProperty("zoom");
-  resetAppliedDpiScaleForTest();
   document.body.innerHTML = "";
 });
+
+/** The card panel: HkPopover teleports it into the overlay root under
+ *  <body>; the skin class lands on the panel itself. */
+function cardPanel(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>(".hk-popover-panel.map-tag__card");
+}
 
 async function openCard() {
   const wrapper = mount(MapNameTag, {
     props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
   });
   await wrapper.find(".map-tag").trigger("pointerenter");
-  vi.advanceTimersByTime(300); // the hover-show delay
-  await flushPromises(); // show() measures after its nextTick
+  await vi.advanceTimersByTimeAsync(320); // the hover-show delay + margin
+  await nextTick();
+  await nextTick();
   return wrapper;
 }
 
@@ -74,7 +82,8 @@ describe("MapNameTag faces", () => {
       props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
     });
     // The host class lands on AppTag's interactive button (the callers'
-    // layout hook, and the button the card measures), never the face span.
+    // layout hook, and the button the card anchors against), never the
+    // face span.
     const btn = wrapper.find("button.app-tag-btn.map-tag");
     expect(btn.exists()).toBe(true);
     const tag = btn.find("span.hk-tag");
@@ -124,28 +133,53 @@ describe("MapNameTag faces", () => {
   });
 });
 
-describe("MapNameTag placement", () => {
-  it("opens the preview card below the tag at scale 1 (Auto)", async () => {
+describe("MapNameTag hover card (HkPopover)", () => {
+  it("floats the preview card through the teleported panel after the arm delay", async () => {
     const wrapper = await openCard();
-    const card = document.body.querySelector<HTMLElement>(".map-tag__card");
+    const card = cardPanel();
     expect(card).not.toBeNull();
-    expect(card?.style.left).toBe("10px");
-    expect(card?.style.top).toBe("38px"); // bottom 30 + 8 gap
+    // The card content rides the panel: the bundled minimap art and the
+    // tactics foot (the jump itself stays on the tag click).
+    expect(card!.querySelector(".map-tag__card-img")).not.toBeNull();
+    expect(card!.querySelector(".map-tag__card-foot")).not.toBeNull();
     wrapper.unmount();
   });
 
-  it("places the card in the root zoom's local space", async () => {
-    // 125% interface scale: unconverted, the card drifted scale× right/
-    // down off its tag (the hint family's zoom report).
-    document.documentElement.dataset.dpiScale = "125";
-    resetAppliedDpiScaleForTest();
+  it("hides the card on pointerleave", async () => {
     const wrapper = await openCard();
-    const card = document.body.querySelector<HTMLElement>(".map-tag__card");
-    expect(card).not.toBeNull();
-    // Tag left 10 visual / 1.25 → 8 local; bottom 30 / 1.25 = 24 plus the
-    // 8px gap → 32.
-    expect(card?.style.left).toBe("8px");
-    expect(card?.style.top).toBe("32px");
+    expect(cardPanel()).not.toBeNull();
+    await wrapper.find(".map-tag").trigger("pointerleave");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cardPanel()).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("suppresses the focus-show flash a jump click would cause", async () => {
+    const wrapper = mount(MapNameTag, {
+      props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
+    });
+    const btn = wrapper.find("button.app-tag-btn.map-tag");
+    await btn.trigger("pointerdown");
+    // The click focuses the button — the focus-show must not flash the
+    // card right before the router leaves the view.
+    await btn.trigger("focus");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cardPanel()).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("re-opens cleanly after a scroll hide on a stationary pointer", async () => {
+    const wrapper = await openCard();
+    expect(cardPanel()).not.toBeNull();
+    // Any scroll closes (the family's drift guard)…
+    document.dispatchEvent(new Event("scroll", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cardPanel()).toBeNull();
+    // …and a fresh hover re-arms against the same anchor.
+    await wrapper.find(".map-tag").trigger("pointerenter");
+    await vi.advanceTimersByTimeAsync(320);
+    await nextTick();
+    expect(cardPanel()).not.toBeNull();
     wrapper.unmount();
   });
 });
