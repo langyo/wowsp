@@ -1,6 +1,15 @@
 import { computed, defineComponent, ref, watch, type PropType, type VNode } from "vue";
+import { Minus, Plus } from "@lucide/vue";
 
-import { HkButton, HkCheckbox, HkModal, HkScrollContainer, HkSearchInput, HkTag } from "@celestia-island/hikari";
+import {
+  HkButton,
+  HkCheckbox,
+  HkIconButton,
+  HkModal,
+  HkScrollContainer,
+  HkSearchInput,
+  HkTag,
+} from "@celestia-island/hikari";
 
 import NationFlag from "@/components/base/NationFlag";
 import FilterCategoryChip from "@/components/ships/FilterCategoryChip";
@@ -42,6 +51,16 @@ const RENDER_CAP = 150;
  * an "Added" tag with a checked + disabled checkbox and are excluded from
  * both add actions.
  *
+ * `allowDuplicates` switches the modal into the tactics-lineup grammar: a
+ * fleet may field the same hull several times, so already-present rows stay
+ * selectable and every row gains a +/- quantity stepper (hikari HkIconButtons
+ * around a numeric readout). `maxTotal` + `existingCount` carry the host's
+ * fleet budget (12 per side minus what is already arranged): the steppers
+ * clamp the batch against the free slots and a readout line above the list
+ * states what is left. The `add` payload then repeats a ShipInfo once per
+ * requested copy — the lineup editor materializes each into its own hull
+ * entry.
+ *
  * Clone hygiene is deliberately split in two: bracketed copy/event ships
  * ("[TS] Yamato") are hidden store-wide by the encyclopedia store's
  * `displayShips`, while "X2" WG data clones (蒙大拿2) whose base "X" also
@@ -56,6 +75,15 @@ export default defineComponent({
       type: Object as PropType<Set<number>>,
       default: () => new Set<number>(),
     },
+    /** Duplicate mode (the tactics lineup): already-present hulls stay
+     *  selectable and rows carry quantity steppers. */
+    allowDuplicates: { type: Boolean, default: false },
+    /** Entries already on the parent's list as a COUNT (duplicates counted);
+     *  omitted falls back to existingIds.size. Feeds the fleet budget. */
+    existingCount: { type: Number, default: undefined },
+    /** Hard ceiling for existing + selected ships (12 per lineup side).
+     *  Omitted = unbounded (the compare list never caps). */
+    maxTotal: { type: Number, default: undefined },
   },
   emits: {
     "update:modelValue": (_v: boolean) => true,
@@ -72,10 +100,57 @@ export default defineComponent({
     const selectedTypes = ref<Set<string>>(new Set());
     const selectedNations = ref<Set<string>>(new Set());
     const selectedSources = ref<Set<string>>(new Set());
-    const checked = ref<Set<number>>(new Set());
+    /** ShipId → requested copies. Duplicate mode steps this through the row
+     *  steppers; single-pick mode only ever stores 1. */
+    const picked = ref<Map<number, number>>(new Map());
     // Which category's popup is open — one at a time, owned here so opening
     // one chip closes the others (mirrors ShipFilterBar's single-open row).
     const openCat = ref<string | null>(null);
+
+    // ── fleet budget (duplicate mode) ───────────────────────────────────
+    // The host's free slots: maxTotal minus what is already arranged.
+    // Infinity when uncapped — every clamp below passes straight through.
+    const existingTotal = computed(() => props.existingCount ?? props.existingIds.size);
+    const budget = computed(() =>
+      props.maxTotal != null ? Math.max(0, props.maxTotal - existingTotal.value) : Infinity,
+    );
+
+    function qtyOf(shipId: number): number {
+      return picked.value.get(shipId) ?? 0;
+    }
+
+    const selectedTotal = computed(() => {
+      let total = 0;
+      for (const n of picked.value.values()) total += n;
+      return total;
+    });
+
+    /** Free slots left in the batch — drives every stepper's + guard. */
+    const roomLeft = computed(() => budget.value - selectedTotal.value);
+
+    /** Set one row's quantity (0 unpicks the row). Clamped against the
+     *  OTHER rows' share of the budget, so the batch as a whole never
+     *  exceeds the host's free slots. */
+    function setQty(shipId: number, qty: number): void {
+      const current = qtyOf(shipId);
+      const clamped = Math.max(0, Math.min(Math.floor(qty), current + roomLeft.value));
+      const next = new Map(picked.value);
+      if (clamped <= 0) next.delete(shipId);
+      else next.set(shipId, clamped);
+      picked.value = next;
+    }
+
+    /** Checked ships resolvable to ShipInfo — EXPANDED to one entry per
+     *  requested copy, so the `add` payload length IS the fleet delta. */
+    const checkedShips = computed(() => {
+      const out: ShipInfo[] = [];
+      for (const [id, n] of picked.value) {
+        const ship = encyclopedia.byId.get(id);
+        if (ship == null) continue;
+        for (let i = 0; i < n; i++) out.push(ship);
+      }
+      return out;
+    });
 
     function toggleSet<T>(set: Set<T>, value: T): Set<T> {
       const next = new Set(set);
@@ -156,20 +231,24 @@ export default defineComponent({
     const renderedShips = computed(() => filteredShips.value.slice(0, RENDER_CAP));
     const isTruncated = computed(() => filteredShips.value.length > RENDER_CAP);
 
-    /** Ships not already in the compare list — the "add all" payload. */
-    const addableShips = computed(() =>
-      filteredShips.value.filter((s) => !props.existingIds.has(s.shipId)),
-    );
-
-    /** Checked ships resolvable to ShipInfo (survives filter changes). */
-    const checkedShips = computed(() =>
-      [...checked.value]
-        .map((id) => encyclopedia.byId.get(id))
-        .filter((s): s is ShipInfo => s != null),
-    );
+    /** The "add all" / "fill free slots" payload. Compare mode keeps the
+     *  pre-duplicate semantics VERBATIM: every match not already in the
+     *  list, checked rows included (their picks ride along in the batch).
+     *  Duplicate mode: the steppers' batch FIRST (never silently
+     *  discarded), then one copy of each remaining match, the whole thing
+     *  clamped to the fleet budget so a fill can never overrun the side. */
+    const addableShips = computed(() => {
+      const notArranged = filteredShips.value.filter((s) => !props.existingIds.has(s.shipId));
+      if (!props.allowDuplicates) return notArranged;
+      const fill = notArranged.filter((s) => qtyOf(s.shipId) === 0);
+      const base = [...checkedShips.value, ...fill];
+      // The slice runs over the WHOLE budget (batch + fill together), not
+      // the post-batch remainder — the batch is already inside `base`.
+      return budget.value === Infinity ? base : base.slice(0, budget.value);
+    });
 
     function toggle(shipId: number) {
-      checked.value = toggleSet(checked.value, shipId);
+      setQty(shipId, qtyOf(shipId) > 0 ? 0 : 1);
     }
 
     // Fresh selection every time the modal opens.
@@ -177,19 +256,35 @@ export default defineComponent({
       () => props.modelValue,
       (open) => {
         if (open) {
-          checked.value = new Set();
+          picked.value = new Map();
           // No popup should survive a close/reopen either.
           openCat.value = null;
         }
       },
     );
 
+    /** The host's budget can shrink while the modal sits open (a parallel
+     *  add elsewhere, an import) — trim the batch to what still fits,
+     *  earliest picks surviving. */
+    watch(budget, () => {
+      if (selectedTotal.value <= budget.value) return;
+      let take = budget.value;
+      const next = new Map<number, number>();
+      for (const [id, n] of picked.value) {
+        if (take <= 0) break;
+        const keep = Math.min(n, take);
+        next.set(id, keep);
+        take -= keep;
+      }
+      picked.value = next;
+    });
+
     /** Emit the payload and clear the selection; leave the modal open so a
      *  batch can be built incrementally — the parent toasts the result. */
     function emitAdd(ships: ShipInfo[]) {
       if (ships.length === 0) return;
       emit("add", ships);
-      checked.value = new Set();
+      picked.value = new Map();
     }
 
     // Buttons live in HkModal's named footer slot (a right-aligned strip
@@ -281,6 +376,18 @@ export default defineComponent({
                 />
               </div>
 
+              {/* Fleet-budget readout (duplicate mode): what the host side
+                  still has room for, live against the batch being built. */}
+              {props.maxTotal != null ? (
+                <p class="ship-picker__cap">
+                  {t("ships.compare.capHint", {
+                    used: existingTotal.value,
+                    max: props.maxTotal,
+                    left: Math.max(0, roomLeft.value),
+                  })}
+                </p>
+              ) : null}
+
               {/* Result list scrolls through hikari's scroll container
                   (overlay thumb on the list's right edge). */}
               <HkScrollContainer class="ship-picker__list">
@@ -290,31 +397,74 @@ export default defineComponent({
                 ) : (
                   renderedShips.value.map((s) => {
                     const already = props.existingIds.has(s.shipId);
+                    const qty = qtyOf(s.shipId);
+                    // One display-name lookup per row (it feeds the name span
+                    // AND both stepper labels below).
+                    const displayName = encyclopedia.shipDisplayName(s);
+                    // Locked = the compare list's already-added row (its
+                    // checkbox pins on and the row stops reacting). Duplicate
+                    // mode NEVER locks: an arranged hull may field again.
+                    const locked = already && !props.allowDuplicates;
                     return (
                       <div
                         key={s.shipId}
-                        class={["ship-picker__row", already ? "ship-picker__row--added" : ""]}
-                        onClick={already ? undefined : (e) => {
+                        class={["ship-picker__row", locked ? "ship-picker__row--added" : ""]}
+                        onClick={locked ? undefined : (e) => {
                           // Clicks landing on the checkbox toggle via its own
-                          // emit; the row handler skips them so they never
-                          // cancel each other out.
-                          if ((e.target as HTMLElement).closest(".hk-checkbox")) return;
+                          // emit and on the stepper's own buttons; the row
+                          // handler skips both so they never cancel each
+                          // other out.
+                          if ((e.target as HTMLElement).closest(".hk-checkbox, .ship-picker__qty")) return;
                           toggle(s.shipId);
                         }}
                       >
                         <HkCheckbox
                           size="sm"
-                          modelValue={already || checked.value.has(s.shipId)}
-                          disabled={already}
+                          modelValue={locked || qty > 0}
+                          // Budget spent: an unpicked row can no longer take
+                          // even its first copy — grey the box instead of a
+                          // click that silently does nothing.
+                          disabled={locked || (props.allowDuplicates && qty <= 0 && roomLeft.value <= 0)}
                           onUpdate:modelValue={() => toggle(s.shipId)}
                         />
                         <HkTag variant="primary" size="sm">{tierLabel(s.tier)}</HkTag>
-                        <span class="ship-picker__name">{encyclopedia.shipDisplayName(s)}</span>
+                        <span class="ship-picker__name">{displayName}</span>
                         {already ? (
                           <HkTag variant="info" size="sm">{t("ships.compare.added")}</HkTag>
                         ) : null}
                         <HkTag variant="default" size="sm">{typeLabel(s.type)}</HkTag>
                         <NationFlag nation={s.nation} label={nationLabel(s.nation)} variant="flag" size="sm" />
+                        {props.allowDuplicates ? (
+                          // Quantity stepper — hikari icon buttons around a
+                          // numeric readout. − removes copies (0 unpicks the
+                          // row), + adds while the fleet budget holds.
+                          <div
+                            class={["ship-picker__qty", qty > 0 ? "ship-picker__qty--active" : ""]}
+                            onClick={(e: MouseEvent) => e.stopPropagation()}
+                          >
+                            <HkIconButton
+                              size={24}
+                              data-qty="dec"
+                              disabled={qty <= 0}
+                              aria-label={t("ships.compare.qtyLess", { name: displayName })}
+                              data-hint={t("ships.compare.qtyLess", { name: displayName })}
+                              onClick={() => setQty(s.shipId, qty - 1)}
+                            >
+                              <Minus size={13} />
+                            </HkIconButton>
+                            <span class="ship-picker__qty-value">{qty}</span>
+                            <HkIconButton
+                              size={24}
+                              data-qty="inc"
+                              disabled={roomLeft.value <= 0}
+                              aria-label={t("ships.compare.qtyMore", { name: displayName })}
+                              data-hint={t("ships.compare.qtyMore", { name: displayName })}
+                              onClick={() => setQty(s.shipId, qty + 1)}
+                            >
+                              <Plus size={13} />
+                            </HkIconButton>
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })
@@ -339,7 +489,7 @@ export default defineComponent({
                 disabled={addableShips.value.length === 0}
                 onClick={() => emitAdd(addableShips.value)}
               >
-                {t("ships.compare.addAll")}
+                {t(props.allowDuplicates ? "ships.compare.fillSlots" : "ships.compare.addAll")}
               </HkButton>
               <HkButton
                 size="sm"

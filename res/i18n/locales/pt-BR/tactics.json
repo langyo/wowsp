@@ -115,6 +115,8 @@
     "torpedo": "Torpedoes",
     "torpKm": "{km} km",
     "apply": "Done",
+    "capacity": "{n}/{max} ships",
+    "full": "This side is full ({max} ships)",
     "hint": "Declare both teams first (symmetric or not) — the board spawns the units from it. The picker is the same component the ship comparison uses.",
     "menu": "More actions",
     "editSkills": "Edit captain skills",

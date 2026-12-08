@@ -57,6 +57,22 @@ export interface Lineup {
   enemy: LineupEntry[];
 }
 
+/** Hulls one side may field — the row numbering runs 01…12 and a battle
+ *  never exceeds 12v12. The editor's add flow clamps against it (the
+ *  picker's quantity budget reports the same number); legacy saved lineups
+ *  over the cap still load untouched, they just cannot grow. */
+export const LINEUP_MAX_PER_SIDE = 12;
+
+/** Free slots left on a side with `existing` hulls (0 at/over the cap). */
+export function lineupSlotsLeft(existing: number): number {
+  return Math.max(0, LINEUP_MAX_PER_SIDE - existing);
+}
+
+/** Trim a requested hull batch to the slots a side still has free. */
+export function clampLineupAdditions<T>(requested: T[], existing: number): T[] {
+  return requested.slice(0, lineupSlotsLeft(existing));
+}
+
 let _entrySeq = 0;
 
 export function newEntryId(): string {

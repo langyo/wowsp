@@ -72,6 +72,46 @@
     color: rgb(var(--color-text));
   }
 
+  // Fleet-budget readout (duplicate mode): "已安排 {used}/{max} · 还可添加
+  // {left} 艘" — a muted line between the filters and the result list.
+  &__cap {
+    margin: 0;
+    font-size: var(--text-2xs);
+    color: rgb(var(--color-muted));
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Per-row quantity stepper (duplicate mode): minus / count / plus. The
+  // strip absorbs its own clicks (the row handler skips it), and the count
+  // reads tabular so stepping never wiggles the row.
+  &__qty {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex-shrink: 0;
+
+    .hk-icon-button {
+      --hi-icon-button-icon-color: rgb(var(--color-muted));
+
+      &:hover:not(:disabled) {
+        --hi-icon-button-icon-color: rgb(var(--color-primary));
+      }
+    }
+  }
+
+  &__qty-value {
+    min-width: 1.25rem;
+    text-align: center;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgb(var(--color-muted));
+  }
+
+  &__qty--active &__qty-value {
+    color: rgb(var(--color-primary));
+  }
+
   &__empty {
     margin: 0;
     padding: 1.25rem;

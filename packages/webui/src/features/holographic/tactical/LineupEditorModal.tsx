@@ -2,7 +2,10 @@
  * Fleet-lineup editor (the tactics page's 编辑阵容 button): the two teams a
  * plan is authored around, in one modal. Ships come from the SAME picker
  * the ship-comparison uses (ShipPickerModal — quick filters included), so
- * the two surfaces never drift apart.
+ * the two surfaces never drift apart. The picker runs in duplicate mode: a
+ * side may field the same hull several times (each pick its own board
+ * unit), every row carrying a +/- quantity stepper budgeted by the
+ * 12-hull side cap (LINEUP_MAX_PER_SIDE).
  *
  * Every hull row is one uniform two-line card with a drag lane on the
  * left (hikari's HkDraggableList handle — reorder renumbers 01…12):
@@ -69,6 +72,8 @@ import {
 } from "@/features/replay/shipLiveStats";
 import { shipIconUrl } from "../shipIcons";
 import {
+  LINEUP_MAX_PER_SIDE,
+  clampLineupAdditions,
   cloneBuild,
   copySide,
   makeEntry,
@@ -225,16 +230,20 @@ export default defineComponent({
       }
     }
 
-    function addShips(list: ShipInfo[]): void {
+    /** Append hulls to the picked side. A fleet may field the SAME hull
+     *  several times (the picker's duplicate mode), so nothing is deduped
+     *  here — only the 12-per-side cap trims the batch. Returns the number
+     *  of hulls that actually landed (the toast reports that). */
+    function addShips(list: ShipInfo[]): number {
       const side = pickerSide.value;
-      if (!side) return;
-      const seen = new Set(draft.value[side].map((e) => e.shipId));
-      const add = list
-        .filter((s) => !seen.has(s.shipId))
-        .map((s) => makeEntry(s.shipId, "", defaultBuildFor(s, treeIndexOf(s.shipId))));
-      if (add.length === 0) return;
+      if (!side) return 0;
+      const add = clampLineupAdditions(list, draft.value[side].length).map((s) =>
+        makeEntry(s.shipId, "", defaultBuildFor(s, treeIndexOf(s.shipId))),
+      );
+      if (add.length === 0) return 0;
       draft.value = { ...draft.value, [side]: [...draft.value[side], ...add] };
       loadGpSlots();
+      return add.length;
     }
 
     function removeEntry(side: TeamSide, id: string): void {
@@ -346,11 +355,19 @@ export default defineComponent({
       const label = i18nT(side === "ally" ? "tactics.lineup.ally" : "tactics.lineup.enemy");
       const other: TeamSide = side === "ally" ? "enemy" : "ally";
       const entries = draft.value[side];
+      const sideFull = entries.length >= LINEUP_MAX_PER_SIDE;
       return (
         <div class={`lineup__side lineup__side--${side}`}>
           <div class="lineup__side-head">
             <strong>{label}</strong>
-            <span class="lineup__side-count">{entries.length}</span>
+            {/* Capacity counter (n/12) — the same budget the picker's
+                quantity steppers clamp against. */}
+            <span class="lineup__side-count" data-hint={i18nT("tactics.lineup.capacity", {
+              n: entries.length,
+              max: LINEUP_MAX_PER_SIDE,
+            })}>
+              {entries.length}/{LINEUP_MAX_PER_SIDE}
+            </span>
             <HkTooltip
               text={i18nT("tactics.lineup.copyTo", {
                 side: i18nT(other === "ally" ? "tactics.lineup.ally" : "tactics.lineup.enemy"),
@@ -532,15 +549,21 @@ export default defineComponent({
               }}
             </HkDraggableList>
           </HkScrollContainer>
-          <button
-            type="button"
-            class="lineup__add"
-            onClick={() => {
-              pickerSide.value = side;
-            }}
+          <HkTooltip
+            class="lineup__add-tip"
+            text={sideFull ? i18nT("tactics.lineup.full", { max: LINEUP_MAX_PER_SIDE }) : ""}
           >
-            + {i18nT("tactics.lineup.add")}
-          </button>
+            <button
+              type="button"
+              class="lineup__add"
+              disabled={sideFull}
+              onClick={() => {
+                pickerSide.value = side;
+              }}
+            >
+              + {i18nT("tactics.lineup.add")}
+            </button>
+          </HkTooltip>
         </div>
       );
     };
@@ -661,19 +684,26 @@ export default defineComponent({
             : null}
         </HkModal>
 
+        {/* Fleet picker — duplicate mode: a side may field the same hull
+            several times, each pick a separate board unit (the planner keys
+            dedupe the display names). The budget rides the side's free
+            slots so the steppers can never promise more than 12 total. */}
         <ShipPickerModal
           modelValue={pickerSide.value != null}
           onUpdate:modelValue={(v: boolean) => {
             if (!v) pickerSide.value = null;
           }}
+          allowDuplicates
+          maxTotal={LINEUP_MAX_PER_SIDE}
+          existingCount={pickerSide.value ? draft.value[pickerSide.value].length : 0}
           existingIds={
             new Set(
               pickerSide.value ? draft.value[pickerSide.value].map((e) => e.shipId) : [],
             )
           }
           onAdd={(list: ShipInfo[]) => {
-            addShips(list);
-            toast.info(i18nT("tactics.lineup.added", { n: list.length }));
+            const added = addShips(list);
+            if (added > 0) toast.info(i18nT("tactics.lineup.added", { n: added }));
           }}
         />
       </>

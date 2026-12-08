@@ -115,6 +115,8 @@
     "torpedo": "Torpilles",
     "torpKm": "{km} km",
     "apply": "Terminé",
+    "capacity": "{n}/{max} navires",
+    "full": "Ce camp est complet ({max} navires)",
     "hint": "Déclarez d'abord la formation des deux équipes (symétrique ou non) : le plateau génère les unités à partir d'elle. Le sélecteur est le même composant que celui de la comparaison de navires.",
     "menu": "Plus d'actions",
     "editSkills": "Compétences du commandant",
