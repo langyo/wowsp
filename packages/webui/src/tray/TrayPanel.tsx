@@ -1,7 +1,7 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import { Eye, LogOut, Smartphone } from "@lucide/vue";
 
-import { HkMenuActionItem, HkTag } from "@celestia-island/hikari";
+import { HkMenuActionItem, HkMenuPanel, HkTag } from "@celestia-island/hikari";
 
 import AccountAvatar from "@/components/base/AccountAvatar";
 import PlayerBadge from "@/components/base/PlayerBadge";
@@ -226,9 +226,10 @@ export default defineComponent({
           </div>
 
           {/* menu actions — the old native tray menu, as hikari's standard
-              menu-action rows (unified menu-item grammar: 34px rows, the
-              icon cell, danger on [data-danger]; see HkMenuActionItem) */}
-          <div class="tray-panel__menu" role="menu">
+              menu panel + action rows (the role="menu" list, the unified
+              menu-item grammar: 34px rows, the icon cell, danger on
+              [data-danger]; see HkMenuPanel / HkMenuActionItem) */}
+          <HkMenuPanel class="tray-panel__menu">
             <HkMenuActionItem
               icon={<Eye size={15} />}
               label={t("tray.show")}
@@ -240,7 +241,7 @@ export default defineComponent({
               danger
               onClick={() => act("quit")}
             />
-        </div>
+          </HkMenuPanel>
       </div>
     );
   },

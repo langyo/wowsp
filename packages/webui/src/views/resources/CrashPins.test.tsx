@@ -231,11 +231,14 @@ describe("the collapsed launcher row (renderCrashPins)", () => {
     const hostScope = host(makePins(suspects, quarantined), installed);
     const wrapper = mount(hostScope.component);
     const row = wrapper.find(".crash-pins .crash-pins__row");
+    // The row is a real <button>: keyboard focusability, Enter/Space
+    // activation and the submit type are the element's own behaviour, so
+    // the test pins the element contract instead of re-deriving the keys.
+    expect(row.element.tagName).toBe("BUTTON");
+    expect(row.attributes("type")).toBe("button");
     await row.trigger("click");
     expect(hostScope.onOpen).toHaveBeenCalledTimes(1);
     expect(hostScope.open.value).toBe(true);
-    await row.trigger("keydown", { key: "Enter" });
-    expect(hostScope.onOpen).toHaveBeenCalledTimes(2);
   });
 });
 

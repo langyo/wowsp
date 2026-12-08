@@ -231,6 +231,16 @@ vi.mock("@celestia-island/hikari", () => {
         return () => h("div", slots.default?.() ?? []);
       },
     },
+    /* DetailPane / FileListWindow ride the real HkProgressBar for their
+     * staged-download and install fills; the stub renders a passive div
+     * (no progress assertion drives it here yet). */
+    HkProgressBar: {
+      name: "HkProgressBar",
+      props: ["value", "max", "size", "showLabel", "label"],
+      setup() {
+        return () => h("div", { class: "stub-HkProgressBar" });
+      },
+    },
     /* The boot strip's collapsible: a header button that toggles through
      * update:modelValue and gates its body (the row list) on modelValue —
      * the shape the boot-installer assertions drive. */
@@ -1716,7 +1726,9 @@ describe("installed-unit known-mod relations", () => {
     const view = await mountRelated();
     expect(view.find(".mod-detail__related").exists()).toBe(true);
     // Expanded by default: the rows ride the pane body's own scroll flow.
-    expect(view.find(".mod-detail__related-head").attributes("aria-expanded")).toBe("true");
+    // The disclosure is HkExpansionPanel — its header button carries
+    // aria-expanded; the styled span only keeps the face.
+    expect(view.find(".mod-detail__related .hk-expansion-panel-header").attributes("aria-expanded")).toBe("true");
     const rows = view.findAll(".mod-detail__related-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].find(".mod-detail__related-name").text()).toContain("Mod A");
@@ -1728,9 +1740,9 @@ describe("installed-unit known-mod relations", () => {
     expect(view.findAll(".mod-detail__related-remove")).toHaveLength(2);
 
     // The header still collapses the list on request.
-    await view.find(".mod-detail__related-head").trigger("click");
+    await view.find(".mod-detail__related .hk-expansion-panel-header").trigger("click");
     expect(view.findAll(".mod-detail__related-row")).toHaveLength(0);
-    expect(view.find(".mod-detail__related-head").attributes("aria-expanded")).toBe("false");
+    expect(view.find(".mod-detail__related .hk-expansion-panel-header").attributes("aria-expanded")).toBe("false");
   });
 
   it("re-expands the list on the next selection and drops the old body", async () => {
@@ -1758,14 +1770,14 @@ describe("installed-unit known-mod relations", () => {
     await rowOf("Mod A").trigger("click");
     await flushPromises();
     const firstBody = view.find(".mod-detail__scroll").element;
-    await view.find(".mod-detail__related-head").trigger("click");
+    await view.find(".mod-detail__related .hk-expansion-panel-header").trigger("click");
     expect(view.findAll(".mod-detail__related-row")).toHaveLength(0);
     // A new selection starts expanded again (collapse is per-pane), and the
     // re-keyed pane is a fresh body — so the previous unit's scroll offset
     // cannot carry over.
     await rowOf("Mod B").trigger("click");
     await flushPromises();
-    expect(view.find(".mod-detail__related-head").attributes("aria-expanded")).toBe("true");
+    expect(view.find(".mod-detail__related .hk-expansion-panel-header").attributes("aria-expanded")).toBe("true");
     const rows = view.findAll(".mod-detail__related-row");
     expect(rows).toHaveLength(1);
     // Mod B's own relation — not a stale row left over from the old pane.

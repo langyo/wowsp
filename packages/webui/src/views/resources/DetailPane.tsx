@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Ban,
   Boxes,
-  ChevronDown,
   CircleCheck,
   Ellipsis,
   ExternalLink,
@@ -22,8 +21,10 @@ import {
 } from "@lucide/vue";
 import {
   HkButton,
+  HkExpansionPanel,
   HkIconButton,
   HkImagePreview,
+  HkProgressBar,
   HMenu,
   HkScrollContainer,
   HkSpinner,
@@ -253,19 +254,13 @@ function renderCatalogStagedPreview(ctx: ResourcesCtx, entry: CatalogEntry) {
                   as the install flow above (the backend emits its counters
                   under the `preview:` key on the shared bus). */}
               {progressEntry && (
-                <div class="mod-detail__progress">
-                  <div
-                    class="mod-detail__progress-bar"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        progressEntry.total > 0
-                          ? (progressEntry.received / progressEntry.total) * 100
-                          : 12,
-                      )}%`,
-                    }}
-                  />
-                </div>
+                <HkProgressBar
+                  value={
+                    progressEntry.total > 0
+                      ? Math.min(100, (progressEntry.received / progressEntry.total) * 100)
+                      : 12
+                  }
+                />
               )}
             </>
           )}
@@ -593,19 +588,13 @@ function renderCatalogDetail(ctx: ResourcesCtx, entry: CatalogEntry) {
       </HkScrollContainer>
       <div class="mod-detail__foot">
         {busyInstall && progressEntry && (
-          <div class="mod-detail__progress">
-            <div
-              class="mod-detail__progress-bar"
-              style={{
-                width: `${Math.min(
-                  100,
-                  progressEntry.total > 0
-                    ? (progressEntry.received / progressEntry.total) * 100
-                    : 12,
-                )}%`,
-              }}
-            />
-          </div>
+          <HkProgressBar
+            value={
+              progressEntry.total > 0
+                ? Math.min(100, (progressEntry.received / progressEntry.total) * 100)
+                : 12
+            }
+          />
         )}
         <div class="mod-detail__foot-row">
           {url && (
@@ -816,41 +805,43 @@ function renderRelatedSection(ctx: ResourcesCtx, mod: InstalledMod) {
   const open = ctx.relatedOpen.value;
   return (
     <div class="mod-detail__related">
-      <button
-        type="button"
-        class="mod-detail__related-head"
-        aria-expanded={open}
-        data-hint={t("resources.relatedTitle")}
-        onClick={ctx.toggleRelated}
+      {/* The disclosure head is hikari's HkExpansionPanel: aria-expanded,
+          the chevron rotation and the collapse motion are the component's —
+          the hand-rolled head/`is-open` pair is retired. */}
+      <HkExpansionPanel
+        modelValue={open}
+        onUpdate:modelValue={(v: boolean) => ctx.toggleRelated(v)}
       >
-        <Boxes size={14} />
-        <span class="mod-detail__related-title">
-          {t("resources.relatedTitle")}
-        </span>
-        <AppTag tone="primary">
-          {t("resources.relatedCount", { count: relations.length })}
-        </AppTag>
-        <ChevronDown
-          size={14}
-          class={{ "mod-detail__related-chevron": true, "is-open": open }}
-        />
-      </button>
-      {open && (
-        <div class="mod-detail__related-body">
-          {relations.length === 0 ? (
-            <p class="mod-detail__related-empty">
-              {t("resources.relatedEmpty")}
-            </p>
-          ) : (
-            <>
-              <p class="mod-detail__related-total">
-                {t("resources.relatedTotal", { count: relations.length })}
-              </p>
-              {relations.map((rel) => renderRelatedRow(ctx, rel))}
-            </>
-          )}
-        </div>
-      )}
+        {{
+          title: () => (
+            <span class="mod-detail__related-head" data-hint={t("resources.relatedTitle")}>
+              <Boxes size={14} />
+              <span class="mod-detail__related-title">
+                {t("resources.relatedTitle")}
+              </span>
+              <AppTag tone="primary">
+                {t("resources.relatedCount", { count: relations.length })}
+              </AppTag>
+            </span>
+          ),
+          default: () => (
+            <div class="mod-detail__related-body">
+              {relations.length === 0 ? (
+                <p class="mod-detail__related-empty">
+                  {t("resources.relatedEmpty")}
+                </p>
+              ) : (
+                <>
+                  <p class="mod-detail__related-total">
+                    {t("resources.relatedTotal", { count: relations.length })}
+                  </p>
+                  {relations.map((rel) => renderRelatedRow(ctx, rel))}
+                </>
+              )}
+            </div>
+          ),
+        }}
+      </HkExpansionPanel>
     </div>
   );
 }

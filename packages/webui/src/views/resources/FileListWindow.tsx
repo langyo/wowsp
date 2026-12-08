@@ -12,6 +12,7 @@ import { Download, FileText, Folder, Package } from "@lucide/vue";
 import {
   HkButton,
   HkModal,
+  HkProgressBar,
   HkScrollContainer,
   HkSpinner,
   HkTree,
@@ -63,9 +64,7 @@ function renderProgress(ctx: ResourcesCtx, id: string) {
       <p class="file-window__state-title">
         <HkSpinner size="xs" tone="current" /> {t("resources.fileListBuilding")}
       </p>
-      <div class="file-window__progress">
-        <div class="file-window__progress-bar" style={{ width: `${pct}%` }} />
-      </div>
+      <HkProgressBar value={pct} />
       {p && p.packages > 1 && (
         <p class="file-window__state-sub">
           {t("resources.fileListPkgOf", { package: p.package, packages: p.packages })}

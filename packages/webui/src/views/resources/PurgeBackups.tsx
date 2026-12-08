@@ -208,18 +208,12 @@ export function renderPurgeBackups(
   const unfinished = list.filter((b) => b.hasMarker).length;
   return (
     <div class="purge-backups">
-      <div
-        role="button"
-        tabindex={0}
+      {/* A real button — see the CrashPins launcher row for the same swap. */}
+      <button
+        type="button"
         class={{ "purge-backups__row": true, "is-summary": true, "is-unfinished": unfinished > 0 }}
         data-hint={t("resources.purgeBackups.manageHint")}
         onClick={onOpen}
-        onKeydown={(e: KeyboardEvent) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onOpen();
-          }
-        }}
       >
         <span class="purge-backups__icon">
           {unfinished > 0 ? <TriangleAlert size={14} /> : <Undo2 size={14} />}
@@ -238,7 +232,7 @@ export function renderPurgeBackups(
           </span>
         </span>
         <ChevronRight size={14} class="purge-backups__chevron" />
-      </div>
+      </button>
     </div>
   );
 }

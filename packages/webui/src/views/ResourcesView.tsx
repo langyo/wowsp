@@ -1,7 +1,6 @@
 import { defineComponent, ref, watch } from "vue";
 import {
   AlertTriangle,
-  ChevronDown,
   Ellipsis,
   FolderOpen,
   FolderSync,
@@ -532,27 +531,31 @@ export default defineComponent({
               hub.gameRoot.value &&
               !hub.safeMode.value && (
                 <div class="loader-health">
-                  <button
-                    type="button"
-                    class="loader-health__head"
-                    aria-expanded={loaderHealthOpen.value}
-                    data-hint={t("resources.loaderHealth.title")}
-                    onClick={() => (loaderHealthOpen.value = !loaderHealthOpen.value)}
+                  {/* The disclosure head is hikari's HkExpansionPanel (same
+                      shape as the boot-installer strip below): aria-expanded,
+                      the chevron rotation and the collapse motion are the
+                      component's; this slot only supplies the warning face. */}
+                  <HkExpansionPanel
+                    modelValue={loaderHealthOpen.value}
+                    onUpdate:modelValue={(v: boolean) => (loaderHealthOpen.value = v)}
                   >
-                    <AlertTriangle size={14} />
-                    <span class="loader-health__title">
-                      {t("resources.loaderHealth.title")}
-                    </span>
-                    <AppTag class="loader-health__badge" tone="warning">
-                      {hub.loaderHealthErrors.value.length}
-                    </AppTag>
-                    <ChevronDown
-                      size={14}
-                      class={{ "is-open": loaderHealthOpen.value }}
-                    />
-                  </button>
-                  {loaderHealthOpen.value && (
-                    <div class="loader-health__body">
+                    {{
+                      title: () => (
+                        <span
+                          class="loader-health__head"
+                          data-hint={t("resources.loaderHealth.title")}
+                        >
+                          <AlertTriangle size={14} />
+                          <span class="loader-health__title">
+                            {t("resources.loaderHealth.title")}
+                          </span>
+                          <AppTag class="loader-health__badge" tone="warning">
+                            {hub.loaderHealthErrors.value.length}
+                          </AppTag>
+                        </span>
+                      ),
+                      default: () => (
+                      <div class="loader-health__body">
                       {hub.loaderHealthErrors.value.map((v, i) => (
                         <div
                           class="loader-health__row"
@@ -588,8 +591,10 @@ export default defineComponent({
                           })}
                         </div>
                       )}
-                    </div>
-                  )}
+                      </div>
+                      ),
+                    }}
+                  </HkExpansionPanel>
                 </div>
               )}
 
@@ -881,31 +886,34 @@ export default defineComponent({
                       />
                       {hub.textureComponents.value.length > 0 && (
                         <div class="layer-components">
-                          <button
-                            type="button"
-                            class="layer-components__head"
-                            aria-expanded={componentsOpen.value}
-                            onClick={() => (componentsOpen.value = !componentsOpen.value)}
+                          {/* Same HkExpansionPanel swap as the loader-health
+                              head above: the disclosure semantics, chevron and
+                              motion are the component's. */}
+                          <HkExpansionPanel
+                            modelValue={componentsOpen.value}
+                            onUpdate:modelValue={(v: boolean) => (componentsOpen.value = v)}
                           >
-                            <ListTree size={14} />
-                            <span class="layer-components__title">
-                              {t("resources.layers.componentsToggle")}
-                            </span>
-                            <AppTag tone="default">
-                              {hub.textureComponents.value.length}
-                            </AppTag>
-                            <ChevronDown
-                              size={14}
-                              class={{ "is-open": componentsOpen.value }}
-                            />
-                          </button>
-                          {componentsOpen.value && (
-                            <div class="layer-components__body">
-                              {hub.textureComponents.value.map((comp) =>
-                                renderComponentRow(ctx, comp),
-                              )}
-                            </div>
-                          )}
+                            {{
+                              title: () => (
+                                <span class="layer-components__head">
+                                  <ListTree size={14} />
+                                  <span class="layer-components__title">
+                                    {t("resources.layers.componentsToggle")}
+                                  </span>
+                                  <AppTag tone="default">
+                                    {hub.textureComponents.value.length}
+                                  </AppTag>
+                                </span>
+                              ),
+                              default: () => (
+                                <div class="layer-components__body">
+                                  {hub.textureComponents.value.map((comp) =>
+                                    renderComponentRow(ctx, comp),
+                                  )}
+                                </div>
+                              ),
+                            }}
+                          </HkExpansionPanel>
                         </div>
                       )}
                     </>

@@ -180,18 +180,13 @@ export function renderCrashPins(
   if (suspects.length === 0 && quarantined.length === 0) return null;
   return (
     <div class="crash-pins">
-      <div
-        role="button"
-        tabindex={0}
+      {/* A real button: the Enter/Space activation the old div-with-role
+          re-derived by hand is the element's own behaviour. */}
+      <button
+        type="button"
         class="crash-pins__row is-summary"
         data-hint={t("crash.modlist.manageHint")}
         onClick={onOpen}
-        onKeydown={(e: KeyboardEvent) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onOpen();
-          }
-        }}
       >
         <span class="crash-pins__icon">
           <ShieldAlert size={14} />
@@ -210,7 +205,7 @@ export function renderCrashPins(
           </span>
         </span>
         <ChevronRight size={14} class="crash-pins__chevron" />
-      </div>
+      </button>
     </div>
   );
 }

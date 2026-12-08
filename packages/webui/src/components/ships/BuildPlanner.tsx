@@ -34,7 +34,7 @@ import {
   X,
 } from "@lucide/vue";
 
-import { HkButton, HkPopover, HkScrollContainer, HkTabs } from "@celestia-island/hikari";
+import { HkButton, HkPopover, HkScrollContainer, HkSlider, HkTabs } from "@celestia-island/hikari";
 import { i18n, t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import type { HintTag } from "@/composables/globalTooltip";
@@ -1893,14 +1893,13 @@ export default defineComponent({
                   {t("ships.skills.health")}:
                   <strong>{hpPct}%</strong>
                 </label>
-                <input
-                  class="planner-v__hp-input"
-                  type="range"
+                <HkSlider
                   min={1}
                   max={100}
                   step={1}
-                  value={hpPct}
-                  onInput={(e) => setBuild({ healthPct: Number((e.target as HTMLInputElement).value) / 100 })}
+                  modelValue={hpPct}
+                  onUpdate:modelValue={(v: number) => setBuild({ healthPct: v / 100 })}
+                  ariaLabel={t("ships.skills.health")}
                 />
               </div>
               <DataObserver ship={props.ship} build={b} gameparams={props.gameparams} realm={realm.value} />

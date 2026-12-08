@@ -105,12 +105,15 @@
     font-size: var(--text-xs);
     color: rgb(var(--color-muted));
 
-    input[type="range"] {
+    .hk-slider {
       width: 100%;
     }
 
-    input[type="checkbox"] {
-      justify-self: start;
+    /* The station row's only child is the HkCheckbox (its own label
+       rides inside); span the grid so the empty 1fr tracks don't pad
+       the row's right edge. */
+    .hk-checkbox {
+      grid-column: 1 / -1;
     }
 
     b {
