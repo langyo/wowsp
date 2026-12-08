@@ -1857,8 +1857,10 @@ export function useModHub() {
     return relationsOf(unit).length;
   }
 
-  function toggleRelated() {
-    relatedOpen.value = !relatedOpen.value;
+  /** Flip the related-files disclosure, or set it explicitly (the
+   *  HkExpansionPanel head emits the target state). */
+  function toggleRelated(v?: boolean) {
+    relatedOpen.value = v ?? !relatedOpen.value;
   }
 
   /** Route one related row's remove click: ledger rows confirm in their

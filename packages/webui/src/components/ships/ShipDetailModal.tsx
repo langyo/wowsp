@@ -2,7 +2,17 @@ import { computed, defineComponent, ref, Transition, watch } from "vue";
 import { useRouter } from "vue-router";
 import { Sparkles, Shield, Crosshair, Target, Plane, Gauge, Eye, LifeBuoy, HelpCircle, Radar, BatteryCharging } from "@lucide/vue";
 
-import { HAlert, HkButton, HkMasonry, HkModal, HkPopupSelect, HkScrollContainer, HkTabs, useToast } from "@celestia-island/hikari";
+import {
+  HAlert,
+  HkButton,
+  HkMasonry,
+  HkModal,
+  HkPopupSelect,
+  HkScrollContainer,
+  HkSwitch,
+  HkTabs,
+  useToast,
+} from "@celestia-island/hikari";
 
 import NationFlag from "@/components/base/NationFlag";
 import ErrorCard from "@/components/base/ErrorCard";
@@ -913,21 +923,20 @@ const SpecsPanel = defineComponent({
                         ) : null}
                       </span>
                       {sec.altFire ? (
-                        <label class="specs-alt" data-hint={t("ships.spec.altFireHint")}>
-                          <span class="specs-alt__text">{t("ships.spec.altFire")}</span>
-                          <input
-                            class="specs-alt__input"
-                            type="checkbox"
-                            checked={altFire.value}
-                            aria-label={t("ships.spec.altFireHint")}
-                            onChange={(e: Event) => {
-                              altFire.value = (e.target as HTMLInputElement).checked;
-                            }}
-                          />
-                          <span class="specs-alt__track" aria-hidden="true">
-                            <span class="specs-alt__thumb" />
+                        <span class="specs-alt" data-hint={t("ships.spec.altFireHint")}>
+                          <span
+                            class="specs-alt__text"
+                            onClick={() => (altFire.value = !altFire.value)}
+                          >
+                            {t("ships.spec.altFire")}
                           </span>
-                        </label>
+                          <HkSwitch
+                            size="sm"
+                            modelValue={altFire.value}
+                            onUpdate:modelValue={(v: boolean) => (altFire.value = v)}
+                            ariaLabel={t("ships.spec.altFireHint")}
+                          />
+                        </span>
                       ) : null}
                     </div>
                     {sec.rows.map((row) => renderRow(row, sec.labelKey + ":"))}

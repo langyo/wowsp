@@ -415,12 +415,10 @@
     }
   }
 
-  /* Custom-drawn scrub bar: the native range thumb is a fixed-size circle
-     whose centre rides (width − thumb), and its dark-on-light native paint
-     fights the HUD glass — draw track + thumb so value 0 sits flush at the
-     left end and the played portion reads as the filled segment. */
+  /* The scrub bar is hikari's HkSlider (track/fill/thumb paint, step grid
+     and keyboard reach are the component's); only the HUD layout box
+     stays here. */
   &__scrub {
-    appearance: none;
     /* Absorbs the slack the fixed block width leaves between the
        transport buttons and the clock — without it the bar's extra
        width would pool as a dead gap at its right end (the row above
@@ -433,51 +431,7 @@
     flex: 1 1 150px;
     min-width: 96px;
     width: 150px;
-    height: 14px;
-    background: transparent;
-    cursor: pointer;
-
-    &::-webkit-slider-runnable-track {
-      height: 4px;
-      border-radius: 2px;
-      background: linear-gradient(
-        to right,
-        rgb(var(--color-primary)) var(--scrub-pct, 0%),
-        rgb(var(--color-border, 148 163 184) / 45%) var(--scrub-pct, 0%)
-      );
-    }
-
-    &::-webkit-slider-thumb {
-      appearance: none;
-      width: 12px;
-      height: 12px;
-      margin-top: -4px; /* (track 4px − thumb 12px) / 2 → centred */
-      border-radius: 50%;
-      background: rgb(var(--color-primary));
-      border: 2px solid rgb(var(--color-on-solid, 255 255 255));
-      box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
-    }
-
-    &::-moz-range-track {
-      height: 4px;
-      border-radius: 2px;
-      background: rgb(var(--color-border, 148 163 184) / 45%);
-    }
-
-    &::-moz-range-progress {
-      height: 4px;
-      border-radius: 2px;
-      background: rgb(var(--color-primary));
-    }
-
-    &::-moz-range-thumb {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: rgb(var(--color-primary));
-      border: 2px solid rgb(var(--color-on-solid, 255 255 255));
-      box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
-    }
+    height: 18px;
   }
 
   &__time,
@@ -490,9 +444,9 @@
   }
 
   /* The export render owns the playhead — dim and deaden the transport
-     so a stray click can't fight the seek loop. */
-  &__play:disabled,
-  &__scrub:disabled {
+     so a stray click can't fight the seek loop. (The scrub bar is hikari's
+     HkSlider now: its own is-disabled state dims and guards interaction.) */
+  &__play:disabled {
     opacity: 0.45;
     pointer-events: none;
   }
@@ -1933,25 +1887,6 @@
     width: auto;
     min-width: 96px;
     height: 28px;
-
-    &::-webkit-slider-runnable-track {
-      height: 6px;
-      border-radius: 3px;
-    }
-    &::-webkit-slider-thumb {
-      width: 18px;
-      height: 18px;
-      margin-top: -6px; /* (track 6px − thumb 18px) / 2 → centred */
-    }
-    &::-moz-range-track,
-    &::-moz-range-progress {
-      height: 6px;
-      border-radius: 3px;
-    }
-    &::-moz-range-thumb {
-      width: 18px;
-      height: 18px;
-    }
   }
   .holo-map__time { order: 3; }
   .holo-map__speed { order: 4; }

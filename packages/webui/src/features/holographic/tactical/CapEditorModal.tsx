@@ -17,7 +17,14 @@ import {
   watch,
   type PropType,
 } from "vue";
-import { HkButton, HkModal, HkPopupSelect, useToast } from "@celestia-island/hikari";
+import {
+  HkButton,
+  HkCheckbox,
+  HkModal,
+  HkPopupSelect,
+  HkSlider,
+  useToast,
+} from "@celestia-island/hikari";
 
 import AppTag from "@/components/base/AppTag";
 import { Crosshair, Upload } from "@lucide/vue";
@@ -418,30 +425,28 @@ export default defineComponent({
                     })
                   }
                 />
-                <label class="cap-edit__field">
+                {/* HkCheckbox/HkSlider own their labels' semantics, so the
+                    rows are plain divs — a <label> wrapping the checkbox's
+                    own <label> would be illegal nesting. */}
+                <div class="cap-edit__field">
                   <span>{i18nT("tactics.cap.radius")}</span>
-                  <input
-                    type="range"
+                  <HkSlider
                     min={60}
                     max={220}
                     step={5}
-                    value={Math.round(sel.value.radius)}
-                    onInput={(e: Event) =>
-                      patchSelected({ radius: Number((e.target as HTMLInputElement).value) })
-                    }
+                    modelValue={Math.round(sel.value.radius)}
+                    onUpdate:modelValue={(v: number) => patchSelected({ radius: v })}
+                    ariaLabel={i18nT("tactics.cap.radius")}
                   />
                   <b>{Math.round((sel.value.radius * 30) / 100) / 10}km</b>
-                </label>
-                <label class="cap-edit__field">
-                  <span>{i18nT("tactics.cap.station")}</span>
-                  <input
-                    type="checkbox"
-                    checked={sel.value.station === true}
-                    onChange={(e: Event) =>
-                      patchSelected({ station: (e.target as HTMLInputElement).checked })
-                    }
+                </div>
+                <div class="cap-edit__field">
+                  <HkCheckbox
+                    label={i18nT("tactics.cap.station")}
+                    modelValue={sel.value.station === true}
+                    onUpdate:modelValue={(v: boolean) => patchSelected({ station: v })}
                   />
-                </label>
+                </div>
                 <HkButton variant="danger" block onClick={removeSelected}>
                   <Crosshair size={13} />
                   {i18nT("tactics.cap.delete")}

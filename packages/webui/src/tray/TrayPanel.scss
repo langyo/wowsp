@@ -234,8 +234,12 @@ body {
    (panel_logical_size in commands/tray_panel.rs — the running frame is
    taller for its client detail row) and the two cards absorb every leftover
    pixel, so no dead void appears. */
+/* HkMenuPanel paints its own card padding (8px/12px); the tray window is
+   height-capped by the Rust side with only a few px of slack, and the
+   outer frame already pads this row — so the panel renders flush here. */
 .tray-panel__menu {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  padding: 0;
 }

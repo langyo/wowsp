@@ -399,9 +399,13 @@
 }
 
 /* ── Alternate-firing mode switch (shell section head) ─────────────────────
-   A compact toggle: text label + pill track. The native checkbox stays in
-   the DOM for keyboard/AT support, visually replaced by the track. */
+   A compact row: text caption + hikari's HkSwitch (the toggle itself —
+   keyboard/AT support rides the component). */
 .specs-alt {
+  /* The toggle itself is hikari's HkSwitch (ariaLabel carries the a11y
+     name — `label` would render the hint sentence visibly); the caption
+     span stays the pointer/touch hit target and toggles like the old
+     wrapping label did. */
   margin-left: auto;
   display: inline-flex;
   flex: none;
@@ -410,64 +414,11 @@
   color: rgb(var(--color-muted) / 85%);
   font-size: var(--text-2xs);
   line-height: 1;
-  cursor: pointer;
   user-select: none;
 
   &__text {
     letter-spacing: 0.02em;
     white-space: nowrap;
-  }
-
-  &__input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    padding: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  &__track {
-    position: relative;
-    flex: none;
-    width: 1.45rem;
-    height: 0.8rem;
-    border: 1px solid rgb(var(--color-border) / 45%);
-    border-radius: 999px;
-    background: rgb(var(--color-muted) / 20%);
-    transition:
-      background var(--duration-short) var(--ease-standard),
-      border-color var(--duration-short) var(--ease-standard);
-  }
-
-  &__thumb {
-    position: absolute;
-    top: 50%;
-    left: 0.1rem;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: rgb(var(--color-muted));
-    transform: translateY(-50%);
-    transition:
-      left var(--duration-short) var(--ease-standard),
-      background var(--duration-short) var(--ease-standard);
-  }
-
-  &__input:checked + .specs-alt__track {
-    background: rgb(var(--color-primary) / 55%);
-    border-color: rgb(var(--color-primary) / 70%);
-
-    .specs-alt__thumb {
-      left: calc(100% - 0.65rem);
-      background: rgb(var(--color-bg));
-    }
-  }
-
-  &__input:focus-visible + .specs-alt__track {
-    outline: 2px solid rgb(var(--color-primary) / 70%);
-    outline-offset: 2px;
   }
 
   &:hover &__text {

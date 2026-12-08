@@ -20,8 +20,11 @@
   }
 }
 
-// The one-line launcher: click (or Enter/Space) opens the manager window.
+// The one-line launcher: a real <button> (the manager window opens on click;
+// Enter/Space activation is the element's own behaviour).
 .purge-backups__row.is-summary {
+  /* UA buttons center text; the row is a left-aligned flex column. */
+  text-align: left;
   cursor: pointer;
   user-select: none;
 

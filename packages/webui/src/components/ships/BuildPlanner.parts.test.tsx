@@ -98,6 +98,10 @@ vi.mock("@celestia-island/hikari", () => {
   return {
     HkButton: stub("HkButton"),
     HkTabs: stub("HkTabs"),
+    // The HP% slider swapped from the native input to hikari's HkSlider;
+    // the stub renders a passive div (the slider interaction is not under
+    // test here).
+    HkSlider: stub("HkSlider"),
     // The equipment chain and the skill tier rows mount hikari's
     // HkScrollContainer; the stub renders its slot in place (the rows/plates
     // the assertions query live inside its viewport) and lets the host class

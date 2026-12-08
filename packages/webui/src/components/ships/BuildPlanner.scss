@@ -1060,9 +1060,8 @@
   }
 }
 
-.planner-v__hp-input {
+.planner-v__hp .hk-slider {
   width: 100%;
-  accent-color: rgb(var(--color-primary));
 }
 
 /* The stats body reuses the DataObserver styles; loosen its fixed height

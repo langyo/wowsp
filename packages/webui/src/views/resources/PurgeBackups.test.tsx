@@ -190,11 +190,12 @@ describe("the collapsed launcher row (renderPurgeBackups)", () => {
     const scope = host(makePins([backup("res_mods.wowsp-purge-1", 1, false)]));
     const wrapper = mount(scope.component);
     const row = wrapper.find(".purge-backups .purge-backups__row");
+    // A real <button> — same element-contract assertions as CrashPins.
+    expect(row.element.tagName).toBe("BUTTON");
+    expect(row.attributes("type")).toBe("button");
     await row.trigger("click");
     expect(scope.onOpen).toHaveBeenCalledTimes(1);
     expect(scope.open.value).toBe(true);
-    await row.trigger("keydown", { key: "Enter" });
-    expect(scope.onOpen).toHaveBeenCalledTimes(2);
   });
 });
 

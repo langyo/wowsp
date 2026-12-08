@@ -230,26 +230,50 @@
   margin-top: 0.35rem;
   border-top: 1px dashed rgb(var(--color-border) / 25%);
 
+  /* The head span rides HkExpansionPanel's clickable row (chevron and
+     rotation are the component's); only the face stays here. */
+  /* The disclosure is hikari's HkExpansionPanel: its card chrome yields to
+     the surrounding layer list (the dashed border-top above already
+     separates it), and the header face keeps the strip's compact rhythm. */
+  .hk-expansion-panel {
+    border: none;
+    border-radius: 0;
+    background: none;
+  }
+
+  .hk-expansion-panel-header {
+    min-height: 0;
+    padding: 0.5rem 0.25rem;
+    color: rgb(var(--color-muted));
+    font-size: var(--text-2xs);
+
+    &:hover {
+      color: rgb(var(--color-text));
+      background: none;
+    }
+  }
+
+  .hk-expansion-panel-header-text {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .hk-expansion-panel-chevron {
+    width: 14px;
+    height: 14px;
+    color: inherit;
+  }
+
+  .hk-expansion-panel-content-inner {
+    padding: 0 0.25rem 0.25rem;
+  }
+
   &__head {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    width: 100%;
-    padding: 0.5rem 0.25rem;
     text-align: left;
-    font-size: var(--text-2xs);
-    color: rgb(var(--color-muted));
-    background: transparent;
-    border: none;
-    cursor: pointer;
-
-    &:hover {
-      color: rgb(var(--color-text));
-    }
-
-    .is-open {
-      transform: rotate(180deg);
-    }
   }
 
   &__title {
@@ -261,7 +285,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
-    padding-bottom: 0.25rem;
   }
 }
 

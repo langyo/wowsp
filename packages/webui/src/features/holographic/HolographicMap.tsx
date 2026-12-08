@@ -4,7 +4,7 @@ import {
   Brain, Clapperboard, Eye, EyeOff, Grid3x3, Pause, PenLine, Play, RotateCcw, RotateCw, Spline, Users,
 } from "@lucide/vue";
 import { extractActions } from "./tactical/actions";
-import { useBreakpoint, useToast } from "@celestia-island/hikari";
+import { HkSlider, useBreakpoint, useToast } from "@celestia-island/hikari";
 
 import { useThreeScene } from "./useThreeScene";
 import { watchStageThemeMode } from "@wowsp/holo";
@@ -2218,6 +2218,15 @@ const RECORDED_DOLLY_MIN = -40;
       // A focused select owns BOTH keys: Space opens it and the arrows walk
       // its options, so the transport must not shadow either.
       if (tag === "SELECT") return;
+      // A focused role="slider" (hikari's HkSlider root div — the old
+      // native <input type="range"> was an input and already exempted)
+      // owns its own arrow/step grid; the transport must not double-fire
+      // against the slider's own keydown.
+      if (
+        (e.target as HTMLElement | null)?.getAttribute?.("role") === "slider"
+      ) {
+        return;
+      }
       if (e.key === " ") {
         // Never steal Space from a focused button: native activation is the
         // expected keyboard behavior there.
@@ -3952,23 +3961,6 @@ const RECORDED_DOLLY_MIN = -40;
 
     // Keep the range input's DOM value in lockstep with the playback clock.
     // Relying on the reactive `value`/`max` props alone let the thumb drift
-    // from `current` (the pill's duration grows in steps while the replay
-    // streams in, and patch props only fire on vnode diffs, never on live
-    // DOM drift) — at 0:00 the thumb sat visibly inside the track. Post
-    // flush = after each render's own patch, so this is the final word.
-    const scrubEl = ref<HTMLInputElement | null>(null);
-    watch(
-      [current, duration],
-      () => {
-        const el = scrubEl.value;
-        if (!el) return;
-        const max = duration.value || 0;
-        const val = Math.min(current.value, max);
-        if (el.max !== String(max)) el.max = String(max);
-        if (el.value !== String(val)) el.value = String(val);
-      },
-      { flush: "post" },
-    );
 
     // Deep link ?play=1: start playback once the trajectories are in —
     // headless render checks exercise the NATURAL playback path (the
@@ -5637,19 +5629,20 @@ const RECORDED_DOLLY_MIN = -40;
             <button class="holo-map__play" onClick={togglePlay} disabled={exporting.value}>
               {playing.value ? <Pause size={14} /> : <Play size={14} />}
             </button>
-            <input
-              ref={scrubEl}
+            {/* The scrub bar is hikari's HkSlider — controlled props keep
+                the thumb on `current` while the replay streams in (the old
+                native input needed a post-flush DOM sync watcher for that),
+                and the drag emits continuously so the HUD follows. */}
+            <HkSlider
               class="holo-map__scrub"
-              type="range"
               min={0}
               max={duration.value || 0}
               step={0.1}
-              value={hudCurrent.value}
+              modelValue={Math.min(hudCurrent.value, duration.value || 0)}
               disabled={exporting.value}
-              style={{ "--scrub-pct": `${duration.value ? (hudCurrent.value / duration.value) * 100 : 0}%` }}
-              onInput={(e) => {
+              onUpdate:modelValue={(v: number) => {
                 playing.value = false;
-                current.value = Number((e.target as HTMLInputElement).value);
+                current.value = v;
                 // Scrubbing must move the HUD (scorebar clock, roster strip,
                 // self stats) with the thumb — no 10 Hz lag on drag.
                 hudCurrent.value = current.value;
