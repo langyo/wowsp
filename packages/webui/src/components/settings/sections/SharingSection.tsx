@@ -1016,17 +1016,13 @@ export default defineComponent({
             modelValue={on}
             onUpdate:modelValue={() => toggleChecked(r.path)}
           />
-          <div
+          {/* A real <button>: Enter/Space activation is the element's own
+              behaviour (the hand-rolled keydown pair is retired; the
+              checkbox beside it remains the visible state control). */}
+          <button
+            type="button"
             class="sharing-sec__card-main"
-            role="button"
-            tabindex={0}
             onClick={() => toggleChecked(r.path)}
-            onKeydown={(e: KeyboardEvent) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                toggleChecked(r.path);
-              }
-            }}
           >
             <div class="sharing-sec__card-text">
               <div class="sharing-sec__card-head">
@@ -1062,7 +1058,7 @@ export default defineComponent({
                 </span>
               </div>
             </div>
-          </div>
+          </button>
           <div class="sharing-sec__card-tags">
             {serverTag ? <HkTag size="sm" variant="info">{serverTag}</HkTag> : null}
             {modeKey ? (
