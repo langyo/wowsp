@@ -188,7 +188,22 @@
     min-height: 24rem;
   }
 
+  /* The hover-tooltip around the add tile is a plain inline span — left
+     alone it would shrink the tile out of the column's full width (the
+     sidebar footer slot's same stretch). Nested under .lineup so the
+     (0,2,0) specificity outranks hikari's own .hk-tooltip-wrapper rule
+     regardless of sheet order. */
+  & .lineup__add-tip {
+    display: block;
+
+    .hk-tooltip-trigger {
+      display: block;
+      width: 100%;
+    }
+  }
+
   &__add {
+    width: 100%;
     padding: 0.4rem 0.6rem;
     border: 1px dashed rgb(var(--color-border) / 35%);
     border-radius: var(--radius-md);
@@ -201,6 +216,18 @@
     &:hover {
       border-color: rgb(var(--color-primary) / 50%);
       color: rgb(var(--color-primary));
+    }
+
+    /* Side at the 12-hull cap — the dashed tile greys out and stops
+       reacting (the tooltip explains; the head's n/12 counter states it). */
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+
+      &:hover {
+        border-color: rgb(var(--color-border) / 35%);
+        color: rgb(var(--color-muted));
+      }
     }
   }
 

@@ -7,9 +7,12 @@
  */
 import { describe, expect, it, beforeEach } from "vitest";
 import {
+  LINEUP_MAX_PER_SIDE,
+  clampLineupAdditions,
   cloneBuild,
   copySide,
   emptyLineup,
+  lineupSlotsLeft,
   loadLineup,
   makeEntry,
   mirrorHeading,
@@ -120,6 +123,28 @@ describe("copySide", () => {
     out.enemy[0].build!.signals.push("PCEF017");
     expect(Object.keys(a.build!.skills)).toEqual(["A"]);
     expect(a.build!.signals).toEqual(["PCEF016"]);
+  });
+});
+
+describe("per-side cap (LINEUP_MAX_PER_SIDE)", () => {
+  it("counts the free slots down to zero at the cap", () => {
+    expect(lineupSlotsLeft(0)).toBe(LINEUP_MAX_PER_SIDE);
+    expect(lineupSlotsLeft(7)).toBe(5);
+    expect(lineupSlotsLeft(LINEUP_MAX_PER_SIDE)).toBe(0);
+    // A legacy lineup over the cap stays read-only, never negative.
+    expect(lineupSlotsLeft(LINEUP_MAX_PER_SIDE + 3)).toBe(0);
+  });
+
+  it("clamps a requested batch to the slots still free", () => {
+    const batch = [1, 2, 3, 4, 5];
+    expect(clampLineupAdditions(batch, 0)).toHaveLength(5);
+    // Duplicate hulls are legal — the batch is taken verbatim, only the
+    // cap trims it (a 9-hull side takes all three, a 10-hull side two,
+    // a capped side none).
+    const dupes = [1, 1, 2];
+    expect(clampLineupAdditions(dupes, 9)).toHaveLength(3);
+    expect(clampLineupAdditions(dupes, 10)).toHaveLength(2);
+    expect(clampLineupAdditions(dupes, LINEUP_MAX_PER_SIDE)).toHaveLength(0);
   });
 });
 

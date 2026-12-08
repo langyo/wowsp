@@ -115,6 +115,8 @@
     "torpedo": "Torpedos",
     "torpKm": "{km} km",
     "apply": "Hecho",
+    "capacity": "{n}/{max} barcos",
+    "full": "Este bando está completo ({max} barcos)",
     "hint": "Declara primero las alineaciones de ambos equipos (simétricas o no): el tablero genera las unidades a partir de ellas. El selector es el mismo componente que usa la comparación de buques.",
     "menu": "Más acciones",
     "editSkills": "Habilidades del capitán",
