@@ -105,6 +105,13 @@ describe("ShellStatusLight", () => {
     // the full status face is a whole chrome row the page column cannot
     // spare. Pin the face, not just the component.
     expect(status.props("compact")).toBe(true);
+    // standalone={false} is load-bearing, not cosmetic: hikari's standalone
+    // face emits a fixed, full-width, opaque 48px <footer class="s-status-bar">
+    // band that covers the sidebar's footer and makes the Account button
+    // unclickable (the 2026-12-04..12-10 settings-layout E2E failures).
+    // Both faces render the same .s-status-bar-tag/.s-status-bar-dot markup,
+    // so the markup assertions below cannot catch a revert — pin the prop.
+    expect(status.props("standalone")).toBe(false);
     // The version row carries the build stamp, not an empty string.
     expect(status.props("version")).toBeTruthy();
   });

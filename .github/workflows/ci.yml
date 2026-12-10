@@ -236,6 +236,20 @@ jobs:
         run: cargo deny check licenses
       - name: cargo-deny (sources)
         run: cargo deny check sources
+      # The relay workspace carries its own Cargo.lock that the three
+      # root-workspace checks above never read (cargo-deny resolves the
+      # manifest's workspace only). Its advisory drift is otherwise
+      # invisible to CI — the 2026-12 tokio 1.54.0 / url 2.5.8 wall only
+      # surfaced through a manual --manifest-path run. Advisories only:
+      # the relay graph pulls kirino-* crates with no license field, so
+      # the licenses check does not transfer here.
+      # Coverage note: the graph comes from the root deny.toml's [graph]
+      # targets, so wasm-only relay crates are pruned (43 of 283 lock
+      # entries). That subset was verified green on 2026-12-10, but nothing
+      # here pins it; give the relay its own deny.toml if wasm-only
+      # advisories ever matter.
+      - name: cargo-deny (relay advisories)
+        run: cargo deny --manifest-path packages/pairing-relay/Cargo.toml check advisories
 
   relay:
     name: Relay (ubuntu)

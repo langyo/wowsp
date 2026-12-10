@@ -77,7 +77,24 @@ jobs:
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable (pinned)
       - name: Build docs (lagrange)
         run: |
-          cargo install lagrange-library --locked || cargo install --git https://github.com/celestia-island/lagrange --branch dev lagrange-library
+          # Pinned: lagrange #240 made the hikari-shell webui renderer a
+          # hard build input (the fallback chrome is gone; a build without
+          # a packages/webui/dist-docs renderer publishes nothing). 0.3.44+
+          # enforce that, and this repo has no build:docs:all lane yet, so
+          # every run since 2026-12-07 died with "the hikari shell renderer
+          # is missing". 0.3.42 is the version the last green build
+          # (2026-12-04) ran; it predates #240 and builds the docs tree as
+          # before (verified locally: 20 pages, 0 fatal errors — and the
+          # same 74 broken-link warnings the green run had; the SCSS
+          # warnings in every log are pre-existing noise too). Migrate to
+          # the renderer lane (see celestia-island/hikari's docs.yml) and
+          # drop this pin.
+          # The `||` fallback retries from the tag on crates.io outages; it
+          # used to say --branch dev, which does not exist upstream (the
+          # default branch is master) — a dev-master build is post-#240 and
+          # would fail the docs build anyway, so the tag is the only sound
+          # fallback.
+          cargo install lagrange-library@0.3.42 --locked || cargo install --git https://github.com/celestia-island/lagrange --tag v0.3.42 lagrange-library
           # Canonical URLs follow the PRIMARY host (the worker); the
           # Pages backup deliberately carries the worker-host canonicals
           # so the two origins never compete for SEO.
