@@ -76,7 +76,13 @@ export default defineComponent({
     provide(HK_ENGINE_HEALTH, ref(null));
 
     return () => (
-      <HkConnectionStatus version={panelVersion()} compact />
+      // standalone={false}: hikari's standalone face wraps the bar in its
+      // own fixed, full-width <footer class="s-status-bar"> band that
+      // paints OVER the docked sidebar's footer — the Account button under
+      // it became unclickable and the settings-layout E2E suite died on
+      // the occlusion (2026-12-10 triage). Composed into .app-shell__foot
+      // instead, it stays the in-column strip that footer was built for.
+      <HkConnectionStatus version={panelVersion()} compact standalone={false} />
     );
   },
 });
