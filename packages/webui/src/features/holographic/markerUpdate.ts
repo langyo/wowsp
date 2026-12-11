@@ -1279,7 +1279,7 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
     z.sprite.userData.text = key;
     paintStrikeZoneTag(
       z.sprite.userData.canvas as HTMLCanvasElement,
-      i18nT("replay.airdrop." + z.kind),
+      i18nT(z.kind === "bomb" ? "replay.airdrop.strike" : "replay.airdrop." + z.kind),
       secs,
     );
     (z.sprite.material as THREE.SpriteMaterial).map!.needsUpdate = true;

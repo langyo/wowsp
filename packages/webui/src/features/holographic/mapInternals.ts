@@ -17,6 +17,7 @@ import * as THREE from "three";
 import type { SquadronStateEvents } from "@/api";
 import type { ShipDataBranch } from "@/utils/realms";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import type { Line2 } from "three/examples/jsm/lines/Line2.js";
 import type { ComputedRef, Ref } from "vue";
 import type {
   AchievementEvent,
@@ -410,7 +411,7 @@ export interface StrikeZoneMarker {
   x: number;
   z: number;
   tint: "self" | "ally" | "enemy" | "unknown";
-  loop: THREE.LineLoop;
+  loop: Line2;
   sprite: THREE.Sprite;
 }
 

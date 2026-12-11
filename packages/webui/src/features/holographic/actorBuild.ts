@@ -268,7 +268,6 @@ export function rebuildActors(ctx: MapInternals) {
   buildShellTracePool(ctx, scene);
   buildTorpedoTraces(ctx, scene, killFor);
   buildDepthChargeTraces(ctx, scene, killFor);
-  buildStrikeZones(ctx, scene);
   swapTracePropModels(ctx, scene, epoch);
 
   // Below-hull combat status rows: per-ship action/hit/dot index derived
@@ -431,6 +430,11 @@ export function rebuildActors(ctx: MapInternals) {
   const minimapAddFirst = buildPlaneTrails(ctx);
   buildPlaneCloud(ctx, scene);
   buildPlaneFormations(ctx, scene, epoch);
+  // Strike zones AFTER the plane builds: the area marker's team tint joins
+  // the pack's squadron through planeRoleById, which the formations pass
+  // populates (a bomb pack carries no owner — the squadron's carrier role
+  // is the source marker: white self / green ally / red enemy).
+  buildStrikeZones(ctx, scene);
 
   const newLabels: ShipLabel[] = [];
 

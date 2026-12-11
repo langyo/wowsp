@@ -7,11 +7,14 @@
  * the GLB prop swaps that replace the primitive placeholders.
  */
 import * as THREE from "three";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { shellAmmoOf } from "./tactical/shellTypes";
 import { buildPropMarker } from "./propMarker";
 import { resolvePropModelUrl } from "./modelLoader";
 import { sampleAt } from "./trajectoryMath";
-import { DEPTH_CHARGE_LIFE_S, depthChargeEndT, strikeZoneEndT, strikeZoneTint, STRIKE_TINT_NUM } from "./minimapFx";
+import { DEPTH_CHARGE_LIFE_S, depthChargeEndT, strikeZoneEndT, strikeZoneTint, strikeZoneTintFromRole, STRIKE_TINT_NUM } from "./minimapFx";
 import { SEA_SURFACE_Y } from "./depthGauge";
 import { resolveRoleQuick, type MapInternals } from "./mapInternals";
 import type { EntityTrajectory, ExplosionEvent, ShotKillEvent, TorpedoSteer } from "@/api";
@@ -387,6 +390,13 @@ export function buildStrikeZones(ctx: MapInternals, scene: THREE.Scene) {
     if (tr.kind?.entityType !== 4) continue;
     squadronTeam.set(tr.entityId, tr.kind.teamId ?? null);
   }
+  // The minimap squadron stream keys the SAME PLANE_ID the bomb packs name
+  // and carries both the owner and the team outright — the most direct
+  // join for packs whose squadron never made it into planeRoleById.
+  const minimapTeam = new Map<number, number | null>();
+  for (const add of ctx.props.minimapSquadronAdds ?? []) {
+    minimapTeam.set(add.planeId, add.teamId ?? null);
+  }
   for (const pb of ctx.props.planeBombs ?? []) {
     // Impact-point extent → the marker's rect (axis-aligned: the wire
     // carries no run-direction; the spread itself is the information).
@@ -401,42 +411,52 @@ export function buildStrikeZones(ctx: MapInternals, scene: THREE.Scene) {
       w = Math.max(60, maxX - minX + STRIKE_RECT_PAD_M * 2);
       d = Math.max(60, maxZ - minZ + STRIKE_RECT_PAD_M * 2);
     }
-    const tint = strikeZoneTint(
-      squadronTeam.get(pb.squadronId) ?? null,
-      ctx.arenaSelfTeam,
-    );
-    // Outline: a 5-point rect loop (closed) on the sea plane, world-sized.
+    // The squadron's firing side, resolved through three joins in order of
+    // trust: the carrier role planeWarfare already resolved (white self /
+    // green ally / red enemy), the minimap squadron stream's own team slot
+    // keyed by the same PLANE_ID (E29's squadronId), and finally the
+    // squadron entity's create-state team. Unknown stays grey.
+    const tint =
+      strikeZoneTintFromRole(ctx.planeRoleById.get(pb.squadronId)) ??
+      strikeZoneTint(
+        minimapTeam.get(pb.squadronId) ??
+          squadronTeam.get(pb.squadronId) ??
+          null,
+        ctx.arenaSelfTeam,
+      );
+    // Outline: a 5-point rect loop (closed) on the sea plane, world-sized,
+    // drawn as a Line2 so the outline keeps a constant ~2px screen width —
+    // a 1px WebGL hairline vanished against the sea at chase distances.
     const hw = w / 2, hd = d / 2;
-    const loopGeom = new THREE.BufferGeometry().setAttribute(
-      "position",
-      new THREE.BufferAttribute(
-        new Float32Array([
-          -hw, 0, -hd, hw, 0, -hd, hw, 0, hd, -hw, 0, hd, -hw, 0, -hd,
-        ]),
-        3,
-      ),
-    );
-    const loop = new THREE.LineLoop(
-      loopGeom,
-      new THREE.LineBasicMaterial({
-        color: STRIKE_TINT_NUM[tint],
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-        depthTest: false,
-      }),
-    );
+    const loopGeom = new LineGeometry();
+    loopGeom.setPositions([
+      -hw, 0, -hd, hw, 0, -hd, hw, 0, hd, -hw, 0, hd, -hw, 0, -hd,
+    ]);
+    const loopMat = new LineMaterial({
+      color: STRIKE_TINT_NUM[tint],
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      depthTest: false,
+      linewidth: 2, // screen px (worldUnits defaults to false)
+    });
+    const loop = new Line2(loopGeom, loopMat);
     loop.renderOrder = 6; // over the sea film (5), under overlay rings (7)
     loop.frustumCulled = false;
     loop.position.set(pb.x, SEA_SURFACE_Y, -pb.z);
     loop.visible = false;
+    // Resolution uniform refresh rides the overlay scale pass (labelOverlay).
+    ctx.overlayLineMats.push(loopMat);
     // Label sprite: what-is-this line + impact countdown, repainted only
     // when the displayed second changes (the cap-letter sprite's gate).
+    // The canvas texture is assigned up front — the repaint path only
+    // flips map.needsUpdate, which would throw on a mapless material.
     const canvas = document.createElement("canvas");
     canvas.width = 256;
     canvas.height = 128;
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
+        map: new THREE.CanvasTexture(canvas),
         transparent: true,
         depthWrite: false,
         depthTest: false,
