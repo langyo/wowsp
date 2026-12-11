@@ -44,13 +44,11 @@
   border-radius: 3px;
   transition: opacity 0.15s linear;
   white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
   pointer-events: none;
   cursor: default;
   user-select: none;
-  /* NOT `overflow: hidden` here: the 点亮 badge hangs off the card's right
-     edge and would be clipped away with it. The clipping that kept a long
-     nickname / ship name from stretching the plaque moved onto the text lines
-     themselves (see __name / __ship). */
 
   &--hidden { opacity: 0; }
   /* Ghost (unseen / sunk) ships: dashed border + gone-time instead of HP. */
@@ -122,11 +120,6 @@
     align-items: center;
     gap: 0.3rem;
     width: 100%;
-    /* The root box no longer clips (the 点亮 badge hangs off its right edge —
-       see the root comment), so the HP row carries its own budget: an
-       over-wide "999,999 / 999,999" readout clips HERE instead of painting
-       past the plaque. */
-    overflow: hidden;
     color: var(--label-ink-hp);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.7em;
@@ -295,55 +288,39 @@
   &--self { border-color: #374151; }
 }
 
-/* 点亮 badge (user spec, 2026-12-11): the yellow exclamation mark on the
-   card's RIGHT edge, marking a ship that is lit up right now — the replay
-   analogue of the in-game spotted marker. An ACTIVE sighting (a main-battery
-   firing bloom, 「开火后倒计时 20s」) additionally prints its 灭点 countdown
-   under the mark's LOWER-RIGHT corner; a passively observed enemy shows the
+/* 点亮 badge (user spec, 2026-12-11 #2): a yellow exclamation GLYPH inline
+   RIGHT of the ship name, marking a ship that is lit up right now — the
+   replay analogue of the in-game spotted marker. An ACTIVE sighting (a
+   main-battery firing bloom, 「开火后倒计时 20s」) prints its 灭点 countdown
+   as "Ns" immediately after the mark; a passively observed enemy shows the
    bare mark, because its 灭点 is not predictable. Hosts that never pass
    `spotted` render nothing at all (the marketing sandbox).
 
-   The mark hangs OFF the card rather than inside it: labels overlap freely on
-   the map, and a badge printed in the flow would either widen the plaque or
-   land on the HP readout. It keeps its own opaque yellow chip so it stays
-   legible over the sea, islands and other labels. */
+   NO chip background: the yellow glyph carries the state on its own, with a
+   soft dark halo (not a fill) so it stays legible over the sea, islands and
+   other labels without turning into another plaque. The countdown digits
+   follow in the label's monospace register, slightly dimmed so the "!" stays
+   the loudest thing on the line. */
 .holo-label__spot {
-  position: absolute;
-  top: 50%;
-  left: 100%;
-  translate: 0 -50%;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0.95em;
-  height: 0.95em;
-  margin-left: 2px;
-  border-radius: 2px;
-  background: #f5c518;
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.55);
-  color: #241c00;
-  font-size: 0.85em;
+  margin-left: 0.3rem;
+  color: #f5c518;
+  font-size: 0.95em;
   font-weight: 800;
   line-height: 1;
+  text-shadow:
+    0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 4px rgba(245, 197, 24, 0.35);
   pointer-events: none;
 
-  /* 灭点 countdown: its own dark chip under the mark's lower-right corner so
-     the seconds never get lost in the card's own ink. */
+  /* 灭点 countdown, "Ns", right of the mark in the mono register. */
   &-secs {
-    position: absolute;
-    top: 100%;
-    right: -2px;
-    margin-top: 1px;
-    padding: 0 2px;
-    border-radius: 2px;
-    background: rgba(5, 8, 15, 0.78);
-    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
-    color: #f5c518;
+    margin-left: 2px;
+    color: #f0c93c;
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.78em;
+    font-size: 0.85em;
     font-weight: 700;
-    line-height: 1.15;
+    letter-spacing: -0.02em;
+    text-shadow: 0 0 1px rgba(0, 0, 0, 0.9);
     white-space: nowrap;
   }
 }

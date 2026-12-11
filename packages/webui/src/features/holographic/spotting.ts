@@ -17,10 +17,10 @@
  *    main-battery salvo lights the shooter up for 20 s — the game's own
  *    「开火后倒计时 20s」 rule (mod-hub Shot Timer description).
  *
- * The badge means (user spec, 2026-12-11): the yellow exclamation mark at the
- * right of the floating ship card = "this ship is lit right now"; the
- * countdown under the mark's lower-right corner = the remaining ACTIVE
- * exposition seconds of a firing bloom, reaching zero exactly at 灭点.
+ * The badge means (user spec, 2026-12-11 #2): the yellow exclamation glyph
+ * right of the ship name on the floating card = "this ship is lit right now";
+ * the "Ns" countdown after it = the remaining ACTIVE exposition seconds of a
+ * firing bloom, reaching zero exactly at 灭点.
  *
  * Pure data in / data out (no Vue, THREE or DOM) so the heuristics are
  * unit-testable.
