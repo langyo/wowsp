@@ -39,9 +39,19 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/** Forward-slash form of a walked path. The table and every pinned path in
+ *  it are GIT paths (forward slashes by definition), while `relative` speaks
+ *  the host separator — backslashes on Windows, where this suite otherwise
+ *  failed all five mutants at once: the table file itself slipped past its
+ *  own forward-slash exclusion and read as a seventh unregistered lane,
+ *  every row lookup missed its file, the three exemptions turned offenders
+ *  and a non-polling surface "disappeared". Normalize AT THE SOURCE, so no
+ *  comparison downstream can drift apart again. */
+const relPosix = (f: string): string => relative(SRC, f).replaceAll("\\", "/");
+
 const SOURCES = walk(SRC)
   .filter((f) => !/\.test\.(ts|tsx)$/.test(f))
-  .map((f) => ({ path: relative(SRC, f), text: readFileSync(f, "utf-8") }));
+  .map((f) => ({ path: relPosix(f), text: readFileSync(f, "utf-8") }));
 
 /** Where a `useAutoRefresh(` call's arguments start / end. A file may hold
  *  more than one (SharingSection holds two), so every occurrence is read. */
