@@ -1010,6 +1010,123 @@ pub(super) fn decode_torpedo_salvos(
     out
 }
 
+/// Decode `receiveDepthChargesPacks` args (E29): the torpedo-pack family
+/// shape WITHOUT its two nullable homing dumps (a depth charge neither
+/// maneuvers nor acoustic-homes, so `DEPTH_CHARGE` is just the torpedo's
+/// fixed element) — a u8 pack count, each pack a 17-byte header
+/// `{u32 paramsID, i32 ownerID, i32 salvoID, u32 skinID, u8 count}`, then
+/// per charge a fixed 27-byte element `{VECTOR3 pos, VECTOR3 dir, u16
+/// shotID, u8 armed}`.
+///
+/// DEFENSIVE VALIDATION — read before trusting a single decoded charge: the
+/// element layout above is def-derived (E29 pinned the alias.xml types) but
+/// has NOT been verified end-to-end on the wire yet (the local corpus
+/// carries no 15.8+ ASW battle, so E29's honesty note stands). A misparse
+/// must degrade to "no depth charges decoded" — never panic, never poison
+/// the other event streams — so every parsed charge is checked and the
+/// WHOLE call is rejected (returns an empty Vec) when anything is
+/// implausible: a non-finite float anywhere, |x| or |z| beyond 50 000 (the
+/// largest map is a fraction of that), y outside [-200, 200] (charges sink,
+/// they do not fly), or a pack declaring more than 64 charges (a real ASW
+/// salvo drops at most ~a dozen). Truncation keeps the packs decoded so far
+/// (the torpedo decoder's behaviour). Relax the guards only once a verified
+/// capture pins the layout.
+pub(super) fn decode_depth_charges(
+    time: f32,
+    args: &[u8],
+) -> Vec<wowsp_tauri_shared::DepthChargeLaunch> {
+    // Positional bounds per the doc comment; direction components are
+    // finiteness-only (like the torpedo wire, the magnitude carries the
+    // server's speed coefficient and is not normalized).
+    fn plausible_xz(v: f32) -> bool {
+        v.is_finite() && v.abs() <= 50_000.0
+    }
+    fn plausible_y(v: f32) -> bool {
+        v.is_finite() && (-200.0..=200.0).contains(&v)
+    }
+    let mut out = Vec::new();
+    let Some(&packs) = args.first() else {
+        return out;
+    };
+    let mut off = 1usize;
+    'packs: for _ in 0..packs {
+        if off + 17 > args.len() {
+            break;
+        }
+        let Some(params_id) = read_bytes(args, off).map(u32::from_le_bytes) else {
+            break;
+        };
+        let Some(owner_id) = read_bytes(args, off + 4).map(i32::from_le_bytes) else {
+            break;
+        };
+        let Some(salvo_id) = read_bytes(args, off + 8).map(i32::from_le_bytes) else {
+            break;
+        };
+        let count = args[off + 16] as usize;
+        if count > 64 {
+            // A real ASW salvo never carries this many — the offset math
+            // has desynced onto a foreign payload; drop the whole call.
+            return Vec::new();
+        }
+        off += 17;
+        for _ in 0..count {
+            if off + 27 > args.len() {
+                break 'packs;
+            }
+            let Some(x) = read_bytes(args, off).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(y) = read_bytes(args, off + 4).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(z) = read_bytes(args, off + 8).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(dir_x) = read_bytes(args, off + 12).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(dir_y) = read_bytes(args, off + 16).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(dir_z) = read_bytes(args, off + 20).map(f32::from_le_bytes) else {
+                break 'packs;
+            };
+            let Some(shot_id) = read_bytes(args, off + 24).map(u16::from_le_bytes) else {
+                break 'packs;
+            };
+            let armed = args[off + 26] != 0;
+            // Plausibility gate BEFORE pushing: any implausible value
+            // rejects the WHOLE call (already-decoded charges included) —
+            // a half-decoded misparse is worse than none.
+            if !(plausible_xz(x)
+                && plausible_y(y)
+                && plausible_xz(z)
+                && dir_x.is_finite()
+                && dir_y.is_finite()
+                && dir_z.is_finite())
+            {
+                return Vec::new();
+            }
+            out.push(wowsp_tauri_shared::DepthChargeLaunch {
+                time,
+                owner_id,
+                params_id,
+                salvo_id,
+                shot_id,
+                x,
+                y,
+                z,
+                dir_x,
+                dir_y,
+                dir_z,
+                armed,
+            });
+            off += 27;
+        }
+    }
+    out
+}
+
 /// Consume one nullable fixed dict of `body` bytes: flag 0 → skipped; flag 1
 /// → consume the body; any other flag → the dict body starts AT the flag byte
 /// (the reference rewinds one byte and parses), so only `body - 1` more bytes

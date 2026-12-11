@@ -179,6 +179,7 @@ export type {
   ExplosionEvent,
   ShellLaunchEvent,
   TorpedoLaunch,
+  DepthChargeLaunch,
   TorpedoSteer,
   WeaponLockEvent,
   CameraSample,

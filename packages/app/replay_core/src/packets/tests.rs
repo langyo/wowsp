@@ -1466,6 +1466,292 @@ fn decodes_torpedo_salvo_with_nullable_dumps() {
     assert_eq!(torps3[2].shot_id, 2);
 }
 
+// ── E29 depth-charge packs (receiveDepthChargesPacks) ────────────────────────
+//
+// The wire layout mirrors the torpedo pack family minus its two nullable
+// homing dicts: a 17-byte pack header (u32 paramsID, i32 ownerID, i32
+// salvoID, u32 skinID, u8 count), then per charge a fixed 27-byte element
+// (VECTOR3 pos, VECTOR3 dir, u16 shotID, u8 armed). E29 pinned the layout
+// from the defs — no 15.8+ ASW capture exists in the corpus yet, so the
+// fixtures below also pin the decoder's defensive behaviour: truncation
+// keeps the decoded prefix, implausible values reject the whole call.
+
+/// Build one receiveDepthChargesPacks pack: header + per-charge elements.
+fn depth_charge_pack(
+    params: u32,
+    owner: i32,
+    salvo: i32,
+    charges: &[(f32, f32, f32, u16, bool)],
+) -> Vec<u8> {
+    let mut p = Vec::new();
+    p.extend_from_slice(&params.to_le_bytes());
+    p.extend_from_slice(&owner.to_le_bytes());
+    p.extend_from_slice(&salvo.to_le_bytes());
+    p.extend_from_slice(&0u32.to_le_bytes()); // skinID
+    p.push(charges.len() as u8);
+    for (x, y, z, shot, armed) in charges {
+        p.extend_from_slice(&x.to_le_bytes()); // pos
+        p.extend_from_slice(&y.to_le_bytes());
+        p.extend_from_slice(&z.to_le_bytes());
+        p.extend_from_slice(&0.0f32.to_le_bytes()); // dir.x
+        p.extend_from_slice(&0.0f32.to_le_bytes()); // dir.y
+        p.extend_from_slice(&1.0f32.to_le_bytes()); // dir.z
+        p.extend_from_slice(&shot.to_le_bytes()); // shotID
+        p.push(*armed as u8); // armed
+    }
+    p
+}
+
+/// Two packs decode field-for-field: each pack keeps its own header
+/// (params/owner/salvo) and each charge its own position, direction,
+/// shot id and armed flag.
+#[test]
+fn decodes_depth_charge_packs() {
+    let mut args = Vec::new();
+    args.push(2u8); // 2 packs
+    args.extend(depth_charge_pack(
+        4158636752,
+        631854,
+        9,
+        &[(102.5, 0.0, -2048.25, 0, true)],
+    ));
+    args.extend(depth_charge_pack(
+        4158636752,
+        631866,
+        10,
+        &[
+            (-100.0, 0.0, -500.0, 0, true),
+            (-101.5, 0.0, -500.0, 1, false),
+        ],
+    ));
+    let charges = decode_depth_charges(38.5, &args);
+    assert_eq!(charges.len(), 3, "both packs decode");
+    let c = &charges[0];
+    assert!((c.time - 38.5).abs() < 1e-6);
+    assert_eq!(c.owner_id, 631854);
+    assert_eq!(c.params_id, 4158636752);
+    assert_eq!(c.salvo_id, 9);
+    assert_eq!(c.shot_id, 0);
+    assert!((c.x - 102.5).abs() < 1e-4);
+    assert!((c.y - 0.0).abs() < 1e-6);
+    assert!((c.z - -2048.25).abs() < 1e-4);
+    assert!((c.dir_x - 0.0).abs() < 1e-6);
+    assert!((c.dir_z - 1.0).abs() < 1e-6);
+    assert!(c.armed);
+    // The second pack keeps its own header and shot ids.
+    assert_eq!(charges[1].owner_id, 631866);
+    assert_eq!(charges[1].salvo_id, 10);
+    assert_eq!(charges[1].shot_id, 0);
+    assert!(charges[1].armed);
+    assert_eq!(charges[2].shot_id, 1);
+    assert!(!charges[2].armed);
+
+    // The bounds are inclusive: a charge at the exact 50 000 x / -200 y
+    // edges stays decodable.
+    let mut edge = Vec::new();
+    edge.push(1u8);
+    edge.extend(depth_charge_pack(
+        1,
+        2,
+        3,
+        &[(50_000.0, -200.0, -50_000.0, 7, false)],
+    ));
+    let edge_charges = decode_depth_charges(0.0, &edge);
+    assert_eq!(edge_charges.len(), 1, "inclusive bounds stay decodable");
+    assert_eq!(edge_charges[0].shot_id, 7);
+}
+
+/// The decoder degrades instead of panicking: empty args, a count byte
+/// with no header behind it, a torn element tail and a count promising
+/// more than the buffer carries all keep the decoded prefix (or nothing).
+#[test]
+fn depth_charge_truncation_yields_prefix_without_panicking() {
+    assert!(decode_depth_charges(0.0, &[]).is_empty());
+    assert!(decode_depth_charges(0.0, &[3u8]).is_empty());
+    // One full element promised by the count but the buffer stops mid-way
+    // through the SECOND: the first decodes, the torn tail is dropped.
+    let mut args = Vec::new();
+    args.push(1u8);
+    args.extend(depth_charge_pack(
+        4158636752,
+        631854,
+        9,
+        &[(10.0, 0.0, -20.0, 0, true), (-30.0, 0.0, -40.0, 1, true)],
+    ));
+    args.truncate(args.len() - 10); // tear the second element
+    let charges = decode_depth_charges(1.0, &args);
+    assert_eq!(charges.len(), 1, "torn tail keeps the decoded prefix");
+    assert_eq!(charges[0].shot_id, 0);
+    // A count promising more than the buffer carries behaves the same.
+    let mut overpromise = Vec::new();
+    overpromise.push(1u8);
+    overpromise.extend(depth_charge_pack(1, 2, 3, &[(5.0, 0.0, -5.0, 2, false)]));
+    overpromise[17] = 5; // header declares 5 charges, 1 present (index 17 = pack count)
+    let over = decode_depth_charges(2.0, &overpromise);
+    assert_eq!(over.len(), 1, "over-promising count keeps the prefix");
+    assert_eq!(over[0].shot_id, 2);
+}
+
+/// The E29 element layout is def-derived, NOT wire-verified: every
+/// implausible value class rejects the WHOLE call ("no depth charges
+/// decoded") instead of surfacing garbage — non-finite floats, |x|/|z|
+/// beyond 50 000, y outside [-200, 200], and packs claiming more than 64
+/// charges.
+#[test]
+fn depth_charge_implausible_values_reject_the_whole_call() {
+    let head = || {
+        let mut a = vec![1u8]; // 1 pack
+        a.extend(depth_charge_pack(4158636752, 631854, 9, &[]));
+        a.pop(); // drop the 0 count — caller patches it below
+        a
+    };
+    let with_element = |x: f32, y: f32, z: f32| {
+        let mut a = head();
+        a.push(1); // pack count byte sits right behind the 16-byte fixed header
+        a.extend_from_slice(&x.to_le_bytes());
+        a.extend_from_slice(&y.to_le_bytes());
+        a.extend_from_slice(&z.to_le_bytes());
+        a.extend_from_slice(&0.0f32.to_le_bytes());
+        a.extend_from_slice(&0.0f32.to_le_bytes());
+        a.extend_from_slice(&1.0f32.to_le_bytes());
+        a.extend_from_slice(&0u16.to_le_bytes());
+        a.push(1u8);
+        a
+    };
+    // Non-finite position.
+    assert!(decode_depth_charges(0.0, &with_element(f32::NAN, 0.0, 0.0)).is_empty());
+    assert!(
+        decode_depth_charges(0.0, &with_element(f32::INFINITY, 0.0, 0.0)).is_empty(),
+        "infinite |x| rejects"
+    );
+    // Positional magnitude bounds.
+    assert!(decode_depth_charges(0.0, &with_element(60_000.0, 0.0, 0.0)).is_empty());
+    assert!(decode_depth_charges(0.0, &with_element(0.0, 0.0, -60_000.0)).is_empty());
+    // Altitude window.
+    assert!(decode_depth_charges(0.0, &with_element(0.0, 300.0, 0.0)).is_empty());
+    assert!(decode_depth_charges(0.0, &with_element(0.0, -250.0, 0.0)).is_empty());
+    // Non-finite direction components reject too.
+    let mut bad_dir = with_element(0.0, 0.0, 0.0);
+    let dir_off = 1 + 17 + 12; // pack count + 17-byte header + dir.x offset
+    bad_dir[dir_off..dir_off + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(decode_depth_charges(0.0, &bad_dir).is_empty());
+
+    // A pack claiming 65 charges cannot be a real ASW salvo.
+    let mut many = head();
+    many.push(65);
+    many.extend(vec![0u8; 27]);
+    assert!(decode_depth_charges(0.0, &many).is_empty());
+
+    // The whole CALL is rejected, not just the bad charge: a valid pack
+    // followed by an implausible one decodes nothing.
+    let mut two_packs = vec![2u8];
+    two_packs.extend(depth_charge_pack(1, 2, 3, &[(5.0, 0.0, -5.0, 0, true)]));
+    two_packs.extend(depth_charge_pack(
+        1,
+        2,
+        4,
+        &[(90_000.0, 0.0, -5.0, 1, true)],
+    ));
+    assert!(decode_depth_charges(0.0, &two_packs).is_empty());
+}
+
+/// End-to-end dispatch: the frame walk lifts depth-charge packs off an
+/// AVATAR EntityMethod call under the pinned 15.8.0 id (135), ignores the
+/// same numeric id fired on other entity types (def-derived id, unverified
+/// wire — collisions must not decode), and decodes nothing when the
+/// version resolves no method table (the Option gate).
+#[test]
+fn walk_frames_collects_depth_charge_packs() {
+    fn frame(ptype: u32, time: f32, payload: &[u8]) -> Vec<u8> {
+        let mut f = Vec::with_capacity(12 + payload.len());
+        f.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        f.extend_from_slice(&ptype.to_le_bytes());
+        f.extend_from_slice(&time.to_le_bytes());
+        f.extend_from_slice(payload);
+        f
+    }
+    fn entity_create(eid: i32, etype: i16) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&eid.to_le_bytes());
+        p.extend_from_slice(&etype.to_le_bytes());
+        p.extend_from_slice(&0i32.to_le_bytes());
+        p.extend_from_slice(&0i32.to_le_bytes());
+        p.extend_from_slice(&[0u8; 24]);
+        p
+    }
+    fn method_call(eid: i32, mid: i32, args: &[u8]) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&eid.to_le_bytes());
+        p.extend_from_slice(&mid.to_le_bytes());
+        p.extend_from_slice(&(args.len() as u32).to_le_bytes());
+        p.extend_from_slice(args);
+        p
+    }
+    const AVATAR: i32 = 700;
+    const VEHICLE: i32 = 701;
+    let mut args = Vec::new();
+    args.push(1u8);
+    args.extend(depth_charge_pack(
+        4158636752,
+        631854,
+        9,
+        &[(102.5, 0.0, -2048.25, 3, true)],
+    ));
+    let mut stream = Vec::new();
+    stream.extend(frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &entity_create(AVATAR, ENTITY_TYPE_AVATAR),
+    ));
+    stream.extend(frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &entity_create(VEHICLE, ENTITY_TYPE_VEHICLE),
+    ));
+    stream.extend(frame(
+        PACKET_ENTITY_METHOD,
+        30.0,
+        &method_call(AVATAR, 135, &args),
+    ));
+    // The scope guard: the SAME numeric id fired on a VEHICLE entity must
+    // not decode (other entity types carry the id with other payloads).
+    stream.extend(frame(
+        PACKET_ENTITY_METHOD,
+        31.0,
+        &method_call(VEHICLE, 135, &args),
+    ));
+
+    let profile = LayoutProfile {
+        methods: Some(method_ids_for_version(Some("15,8,0,13187581"))),
+        ..profile_for(false)
+    };
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        None,
+    );
+    assert_eq!(decoded.depth_charges.len(), 1);
+    assert_eq!(decoded.depth_charges[0].owner_id, 631854);
+    assert_eq!(decoded.depth_charges[0].salvo_id, 9);
+    assert_eq!(decoded.depth_charges[0].shot_id, 3);
+    assert!((decoded.depth_charges[0].x - 102.5).abs() < 1e-4);
+    assert!((decoded.depth_charges[0].time - 30.0).abs() < 1e-6);
+
+    // No method table (pre-0.11.6 replays): the stream stays empty even
+    // though the raw call flowed through the histogram.
+    let off = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile_for(false),
+        None,
+    );
+    assert!(off.depth_charges.is_empty());
+    assert_eq!(off.method_histogram.len(), decoded.method_histogram.len());
+}
+
 /// Minimap squadron add/update/remove: the composite plane id's low 32
 /// bits carry the owning carrier's vehicle id.
 #[test]

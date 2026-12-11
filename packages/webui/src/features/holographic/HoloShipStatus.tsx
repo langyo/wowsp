@@ -59,7 +59,10 @@ export default defineComponent({
           {st.actions.length > 0 ? (
             <div class="holo-ship-status__row">
               {st.actions.map((a) => (
-                <ActionChip key={a.key} chip={a} />
+                // Per-room torpedo chips share the "torp" key — the tube
+                // digit disambiguates the Vue key exactly as it does the
+                // visual (see ShipActionChip.tube).
+                <ActionChip key={a.tube != null ? `${a.key}-${a.tube}` : a.key} chip={a} />
               ))}
             </div>
           ) : null}
@@ -116,6 +119,15 @@ function ActionChip({ chip }: { chip: ShipActionChip }) {
       <span class="holo-ship-status__secs">
         {chip.phase !== "flash" && chip.secs != null ? fmtSecs(chip.secs) : ""}
       </span>
+      {/* Torpedo launch-position digit (submarine bow/stern rooms): tucked
+          into the tile's bottom-right corner, mirroring the game's own
+          numbered reload pips — WHICH tube room is draining reads at a
+          glance even while both cool side by side. */}
+      {chip.tube != null ? (
+        <span class="holo-ship-status__tube" aria-hidden="true">
+          {chip.tube}
+        </span>
+      ) : null}
     </span>
   );
 }

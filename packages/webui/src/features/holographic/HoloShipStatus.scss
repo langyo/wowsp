@@ -34,10 +34,28 @@
   /* ── Row 1: action tiles ─────────────────────────────────────────── */
 
   &__chip {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 1px;
+  }
+
+  /* Torpedo launch-position digit (submarine bow/stern rooms): a tiny
+     mono figure at the tile's bottom-right corner (1 = bow, 2 = stern),
+     mirroring the game's own numbered reload pips. The dark halo keeps it
+     legible over whichever art sits behind the row. */
+  &__tube {
+    position: absolute;
+    right: -1px;
+    bottom: -2px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 1;
+    color: #7dd3fc;
+    text-shadow: 0 0 2px rgb(0 0 0 / 90%);
+    pointer-events: none;
   }
 
   /* Fighter-patrol cover: the consumable fighter's effect, shown under the

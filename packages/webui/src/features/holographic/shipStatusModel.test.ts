@@ -32,16 +32,20 @@ const launch = (
     gunBarrelId: 0,
   });
 
-const torpLaunch = (time: number, ownerId: number): TorpedoLaunch =>
+const torpLaunch = (
+  time: number,
+  ownerId: number,
+  pos?: { x?: number; z?: number },
+): TorpedoLaunch =>
   fakeAs<TorpedoLaunch>({
     time,
     ownerId,
     paramsId: 0,
     salvoId: 0,
     shotId: 0,
-    x: 0,
+    x: pos?.x ?? 0,
     y: 0,
-    z: 0,
+    z: pos?.z ?? 0,
     dirX: 1,
     dirY: 0,
     dirZ: 0,
@@ -621,6 +625,77 @@ describe("smoke + repair attribution", () => {
     expect(snap?.actions).toContainEqual(
       expect.objectContaining({ key: "repair", phase: "active" }),
     );
+  });
+});
+
+describe("submarine per-room torpedo chips (bow / stern)", () => {
+  /** The test ship sits at the origin facing +z (yaw 0 — the stream
+   *  heading unit vector is (sin yaw, cos yaw)), so a fish spawning at
+   *  z=+30 rides the bow tubes and z=-25 the stern tubes. Two salvos per
+   *  room establish the 60 s gap the reload projection reads. */
+  const ROOMS_SRC = () =>
+    src({
+      trajectories: [ship(7)],
+      shipTypes: new Map([[7, "Submarine"]]),
+      torpedoes: [
+        torpLaunch(10, 7, { z: 30 }),
+        torpLaunch(70, 7, { z: 30 }),
+        torpLaunch(40, 7, { z: -25 }),
+        torpLaunch(100, 7, { z: -25 }),
+      ],
+    });
+
+  it("splits both tube rooms into their own numbered cooldown chips", () => {
+    const idx = buildShipStatusIndex(ROOMS_SRC());
+    // t=80: bow drains toward its next salvo (70+60−80 = 50 s left),
+    // stern toward 100 (20 s left) — both tiles show at once, bow first.
+    const mid = shipStatusAt(idx.get(7), 80);
+    const torps = mid?.actions.filter((a) => a.key === "torp") ?? [];
+    expect(torps).toHaveLength(2);
+    expect(torps[0]).toMatchObject({ tube: 1, phase: "cooldown", secs: 50 });
+    expect(torps[1]).toMatchObject({ tube: 2, phase: "cooldown", secs: 20 });
+  });
+
+  it("flashes and cools each room on its own clock", () => {
+    const idx = buildShipStatusIndex(ROOMS_SRC());
+    // t=71: the bow just re-fired (flash), the stern is still mid-reload.
+    const snap = shipStatusAt(idx.get(7), 71);
+    const torps = snap?.actions.filter((a) => a.key === "torp") ?? [];
+    expect(torps).toHaveLength(2);
+    expect(torps[0]).toMatchObject({ tube: 1, phase: "flash" });
+    expect(torps[1]).toMatchObject({ tube: 2, phase: "cooldown" });
+  });
+
+  it("keeps the merged single chip when only one room ever fired", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(7)],
+        shipTypes: new Map([[7, "Submarine"]]),
+        torpedoes: [torpLaunch(10, 7, { z: 30 }), torpLaunch(70, 7, { z: 30 })],
+      }),
+    );
+    const mid = shipStatusAt(idx.get(7), 80);
+    const torps = mid?.actions.filter((a) => a.key === "torp") ?? [];
+    expect(torps).toHaveLength(1);
+    expect(torps[0].tube).toBeUndefined();
+    expect(torps[0].phase).toBe("cooldown");
+  });
+
+  it("never splits surface ships even with two-sided spawn offsets", () => {
+    const idx = buildShipStatusIndex(
+      src({
+        trajectories: [ship(7)],
+        shipTypes: new Map([[7, "Destroyer"]]),
+        torpedoes: [
+          torpLaunch(10, 7, { z: 30 }),
+          torpLaunch(40, 7, { z: -25 }),
+        ],
+      }),
+    );
+    const mid = shipStatusAt(idx.get(7), 50);
+    const torps = mid?.actions.filter((a) => a.key === "torp") ?? [];
+    expect(torps).toHaveLength(1);
+    expect(torps[0].tube).toBeUndefined();
   });
 });
 

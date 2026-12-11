@@ -11,6 +11,7 @@ import { shellAmmoOf } from "./tactical/shellTypes";
 import { buildPropMarker } from "./propMarker";
 import { resolvePropModelUrl } from "./modelLoader";
 import { sampleAt } from "./trajectoryMath";
+import { DEPTH_CHARGE_LIFE_S, depthChargeEndT } from "./minimapFx";
 import { resolveRoleQuick, type MapInternals } from "./mapInternals";
 import type { EntityTrajectory, ExplosionEvent, ShotKillEvent, TorpedoSteer } from "@/api";
 
@@ -356,6 +357,62 @@ export function buildTorpedoTraces(
     }
   }
   wakeTemplate.dispose();
+}
+
+/** Orange of the depth-charge marker (the HUD fire tint) — the canvas twin
+ *  lives in minimapFx's DEPTH_CHARGE_COLOR_CSS; change both together. */
+export const DEPTH_CHARGE_COLOR_NUM = 0xff9f43;
+
+/** Depth-charge markers: per drop an orange body dot plus the vertical
+ *  leader line from the sea surface down to the sinking charge — the
+ *  underwater counterpart of the torpedo lane (user request 2026-12-11:
+ *  depth charges were never drawn at all). Motion is the deterministic
+ *  sink model in minimapFx (one wire snapshot per charge, no sink
+ *  timeline); the kill join ends a charge that connects at the hit. */
+export function buildDepthChargeTraces(
+  ctx: MapInternals,
+  scene: THREE.Scene,
+  killFor: KillFor,
+) {
+  if ((ctx.props.depthCharges?.length ?? 0) === 0) return;
+  const dotGeom = new THREE.SphereGeometry(1.8, 8, 6);
+  const dotMat = new THREE.MeshBasicMaterial({
+    color: DEPTH_CHARGE_COLOR_NUM,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  const lineMat = new THREE.LineBasicMaterial({
+    color: DEPTH_CHARGE_COLOR_NUM,
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    depthTest: false,
+  });
+  for (const dc of ctx.props.depthCharges ?? []) {
+    const dot = new THREE.Mesh(dotGeom, dotMat);
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setAttribute(
+        "position",
+        new THREE.BufferAttribute(new Float32Array(2 * 3), 3),
+      ),
+      lineMat,
+    );
+    line.renderOrder = 6; // over the sea film (5), under overlay rings (7)
+    line.frustumCulled = false; // endpoints rewritten per tick
+    dot.visible = false;
+    line.visible = false;
+    scene.add(dot);
+    scene.add(line);
+    ctx.depthCharges.push({
+      t0: dc.time,
+      endT: depthChargeEndT(dc.time, killFor(dc.ownerId, dc.shotId, dc.time, dc.time + DEPTH_CHARGE_LIFE_S + 1)?.time ?? null),
+      x: dc.x,
+      z: dc.z,
+      dot,
+      line,
+    });
+  }
 }
 
 /** Swap the primitive placeholders for the real game models (baked GLBs

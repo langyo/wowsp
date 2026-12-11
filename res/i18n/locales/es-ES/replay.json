@@ -437,7 +437,6 @@
   "selfFrags": "Hundimientos",
   "selfDamage": "Daño",
   "selfTaken": "Recibido",
-  "selfDepth": "Inmersión {meters} m",
   "selfPlane": "Aéreo",
   "shipSunk": "Hundido",
   "tactical": {

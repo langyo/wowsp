@@ -25,6 +25,7 @@ import type {
   ConsumableUseEvent,
   DecisionDebugReport,
   DecisionSuggestionReport,
+  DepthChargeLaunch,
   EntityTrajectory,
   ExplosionEvent,
   MinimapSquadronAdd,
@@ -83,6 +84,8 @@ export interface HoloMapDataProps {
   explosions: ExplosionEvent[];
   /** Torpedo launches (receiveTorpedoes on the avatar). */
   torpedoes: TorpedoLaunch[];
+  /** Depth-charge drops (receiveDepthChargesPacks, E29). */
+  depthCharges: DepthChargeLaunch[];
   /** Homing-torpedo guidance updates (receiveTorpedoDirection). */
   torpedoSteers: TorpedoSteer[];
   /** Recorder weapon-lock timeline (SetWeaponLock 0x30). */
@@ -367,6 +370,21 @@ export type TrajectoryOverlay = THREE.Object3D & {
   material: THREE.Material;
 };
 
+/** One depth-charge marker: the drop's anchor plus its orange body dot and
+ *  the surface-to-charge leader line (see buildDepthChargeTraces). The
+ *  sink motion itself is minimapFx's shared model — this record only
+ *  carries the anchor, the detonation instant and the GPU pair. */
+export interface DepthChargeMarker {
+  t0: number;
+  /** Detonation instant (fuse or kill-joined hit — minimapFx). */
+  endT: number;
+  /** Splash point, world coordinates (scene draw mirrors z). */
+  x: number;
+  z: number;
+  dot: THREE.Mesh;
+  line: THREE.Line;
+}
+
 /** The shared context handed to every extracted map function. Field-for-
  *  field these are the setup-closure holders HolographicMap.tsx used to
  *  keep as loose `let`/`const` variables. */
@@ -405,6 +423,9 @@ export interface MapInternals extends MapInternalsDeps {
   wardRings: WardRingState[];
   /** In-flight torpedo meshes + wakes (see TorpedoMeshState). */
   torpedoMeshes: TorpedoMeshState[];
+  /** Depth-charge markers — body dot + surface leader line each (see
+   *  DepthChargeMarker); motion rides minimapFx's sink model. */
+  depthCharges: DepthChargeMarker[];
   /** Per-ship below-hull combat status index (see shipStatusModel.ts),
    *  rebuilt alongside the actors and queried per playhead tick. */
   shipStatus: Map<number, ShipStatusIndex>;
@@ -660,6 +681,7 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     shellTraceSlots: [],
     wardRings: [],
     torpedoMeshes: [],
+    depthCharges: [],
     shipStatus: new Map(),
     firingBlooms: new Map(),
     visionByEntity: new Map(),
@@ -845,6 +867,15 @@ export function clearActors(ctx: MapInternals) {
     (tm.wake.material as THREE.Material).dispose();
   }
   ctx.torpedoMeshes = [];
+  for (const dc of ctx.depthCharges) {
+    scene.remove(dc.dot);
+    dc.dot.geometry.dispose();
+    (dc.dot.material as THREE.Material).dispose();
+    scene.remove(dc.line);
+    dc.line.geometry.dispose();
+    (dc.line.material as THREE.Material).dispose();
+  }
+  ctx.depthCharges = [];
   for (const pool of ctx.planeMeshes.values()) {
     for (const g of pool) {
       scene.remove(g);

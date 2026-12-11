@@ -379,7 +379,9 @@ function StatusCell({ ctx, entityId }: { ctx: TableCtx; entityId: number | null 
   return (
     <span class="holo-roster__st">
       {st.actions.map((a) => (
-        <StatusActionChip key={a.key} chip={a} />
+        // Per-room torpedo chips share the "torp" key — the tube digit
+        // disambiguates the Vue key exactly as it does the visual.
+        <StatusActionChip key={a.tube != null ? `${a.key}-${a.tube}` : a.key} chip={a} />
       ))}
       {st.dots.map((d) => (
         <StatusDotChip key={d.key} chip={d} />
@@ -414,6 +416,12 @@ function StatusActionChip({ chip }: { chip: ShipActionChip }) {
       </span>
       {chip.phase !== "flash" && chip.secs != null ? (
         <span class="holo-roster__st-secs">{fmtSecs(chip.secs)}</span>
+      ) : null}
+      {/* Torpedo launch-position digit (submarine bow/stern rooms): the
+          same mark the 3D tiles tuck into their corner, inline here
+          because the icon tile has no free corner under overflow:hidden. */}
+      {chip.tube != null ? (
+        <span class="holo-roster__st-tube" aria-hidden="true">{chip.tube}</span>
       ) : null}
     </span>
   );

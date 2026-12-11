@@ -62,6 +62,11 @@ use super::method_tables::MethodIds;
 pub static LESTA_METHOD_IDS: MethodIds = MethodIds {
     avatar_receive_artillery_shots: 124,
     avatar_receive_torpedoes: 125,
+    // E29 depth-charge packs: the WG pins (135/136) are WG-def-derived and
+    // wire-unverified even there; the Lesta id was never computed from the
+    // local Korabli defs, so the stream stays disabled (None) until a pin
+    // lands.
+    avatar_receive_depth_charges_packs: None,
     avatar_receive_explosions: 127,
     avatar_receive_torpedo_direction: 113,
     avatar_receive_add_squadron: 116,
@@ -110,6 +115,9 @@ mod tests {
         let t = &LESTA_METHOD_IDS;
         assert_eq!(t.avatar_receive_artillery_shots, 124);
         assert_eq!(t.avatar_receive_torpedoes, 125);
+        // E29 depth-charge packs stay unpinned on Lesta (no Korabli-def
+        // computation has produced an id here) — the stream stays empty.
+        assert_eq!(t.avatar_receive_depth_charges_packs, None);
         assert_eq!(t.avatar_receive_explosions, 127);
         assert_eq!(t.avatar_receive_torpedo_direction, 113);
         assert_eq!(t.avatar_receive_add_squadron, 116);

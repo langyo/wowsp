@@ -43,6 +43,12 @@ import sys
 AVATAR_METHODS = [
     "receiveArtilleryShots",
     "receiveTorpedoes",
+    # E29: the depth-charge pack family (the torpedo pack shape without its
+    # two nullable homing dicts — depth charges neither maneuver nor
+    # acoustic-home). The element layout is def-derived but NOT yet
+    # wire-verified, so the def-derived id is suppressed and the pin rides
+    # the per-version EMPIRICAL_OVERRIDES rows (see DEF_ID_SUPPRESSED).
+    "receiveDepthChargesPacks",
     "receiveExplosions",
     "receiveTorpedoDirection",
     "receive_addSquadron",
@@ -84,6 +90,7 @@ AVATAR_METHODS = [
 OPTIONAL_FIELDS = {
     "avatar_receive_damage_stat",
     "avatar_receive_shield_damage_info",
+    "avatar_receive_depth_charges_packs",
     "avatar_receive_squadron_health",
     "avatar_receive_squadron_planes_health",
     "avatar_receive_squadron_damage",
@@ -101,7 +108,14 @@ OPTIONAL_FIELDS = {
 # def-derived value suppressed (`None`) so regeneration stays stable and the
 # stream stays empty until each version is pinned empirically; the 15.8.0
 # empirical override below still carries its capture-verified id.
-DEF_ID_SUPPRESSED = {"avatar_receive_damage_stat"}
+DEF_ID_SUPPRESSED = {
+    "avatar_receive_damage_stat",
+    # E29: def-derived (135 in the 15.8.0 table) but the DEPTH_CHARGE
+    # element layout has no wire verification yet — keep the stream inert
+    # (None) outside the explicitly pinned rows so regeneration cannot
+    # silently arm an unverified decoder on an older row.
+    "avatar_receive_depth_charges_packs",
+}
 
 # Rows for versions the reference entity definitions don't ship yet, derived
 # empirically from captured replays (decode a real 15.8 .wowsreplay, identify
@@ -125,6 +139,11 @@ DEF_ID_SUPPRESSED = {"avatar_receive_damage_stat"}
 #     is the unshifted 15.7 carryover; ids 128–131 are all silent in the
 #     verification replay (no missiles fired, no explosion stream), so the
 #     pin was never falsified there.
+#   - receiveDepthChargesPacks (E29): the defs DO expose the method (id 135
+#     in the 15.8.0 build-13187581 table), but the pack's element layout is
+#     def-derived only — no 15.8+ ASW capture has verified it on the wire —
+#     so the def-derived value is suppressed (None) like damageStat and the
+#     id rides the per-version empirical overrides below.
 #   - wardRemoved: def-derived 51 (and 15.7's verified row also says 51). The
 #     shipped 50 is a misattribution: id 50 is `receive_removeSquadron` — in
 #     the verification replay ids 49 (removeMinimapSquadron) and 50 fire as
@@ -146,6 +165,13 @@ EMPIRICAL_OVERRIDES: dict[tuple[int, int, int], dict[str, int]] = {
     (15, 8, 0): {
         "avatar_receive_artillery_shots": 126,
         "avatar_receive_torpedoes": 127,
+        # E29 (2026-12-11): receiveDepthChargesPacks at 135 — def-derived
+        # straight off the authoritative build-13187581 Avatar table (the
+        # snapshot embedded as AVATAR_TABLE_15_8_0), NOT yet wire-verified:
+        # the local corpus carries no 15.8+ ASW battle, so the decoder
+        # shape-gates every charge and degrades to an empty stream on a
+        # misparse until a real capture confirms the layout end-to-end.
+        "avatar_receive_depth_charges_packs": 135,
         "avatar_receive_shot_kills": 130,
         "avatar_receive_update_squadron": 145,
         # E10 def-derived corrections, adopted 2026-09-21 (user-approved
@@ -200,6 +226,10 @@ EMPIRICAL_OVERRIDES: dict[tuple[int, int, int], dict[str, int]] = {
     (15, 10, 0): {
         "avatar_receive_artillery_shots": 127,
         "avatar_receive_torpedoes": 128,
+        # E29 (2026-12-11): the 15.10 shield insert at 87 shifts the
+        # def-derived 135 up one — same treatment as the 15.8 pin above
+        # (def-derived, no wire verification yet, decoder shape-gated).
+        "avatar_receive_depth_charges_packs": 136,
         "avatar_receive_shot_kills": 131,
         "avatar_receive_explosions": 132,
         "avatar_receive_torpedo_direction": 114,
@@ -258,7 +288,10 @@ EMPIRICAL_NOTES = {
     // entity defs of game build 13533378 (defs1510 extraction,
     // scripts/experiments/exposed_index.py); anchors updateSquadron=146 /
     // artillery=127 / damageStat=164 / chat=152 reproduce the shipped row
-    // exactly, and the shield insert at 87 explains every id that moved.""",
+    // exactly, and the shield insert at 87 explains every id that moved.
+    // The E29 depth-charge pin rides the same insert:
+    // receiveDepthChargesPacks 135→136 (def-derived, wire-unverified,
+    // decoder shape-gated — see the 15.8 row).""",
     (
         15,
         8,
@@ -294,7 +327,12 @@ EMPIRICAL_NOTES = {
     // (defs/defs159, build 13357625 — verified def-for-def identical to the
     // 15.8.0 pins for every previously shipped field),
     // updateSquadron/artillery/damageStat anchors matched; this row serves
-    // 15.8 and 15.9 alike (15.9 replays ride it via the era floor).""",
+    // 15.8 and 15.9 alike (15.9 replays ride it via the era floor).
+    // The E29 depth-charge pin (receiveDepthChargesPacks=135) reads
+    // straight off the same build-13187581 Avatar table; its pack layout
+    // is def-derived only (no 15.8+ ASW capture yet), so the decoder
+    // shape-gates every charge and degrades to an empty stream on a
+    // misparse.""",
 }
 
 
@@ -711,6 +749,16 @@ def main() -> None:
     # Per-field doc comments emitted into the struct. Keep the semantics of
     # Option fields ("unpinned id → empty stream") visible at the use site.
     FIELD_DOCS = {
+        "avatar_receive_depth_charges_packs": [
+            "    /// Depth-charge pack launches (receiveDepthChargesPacks, E29): the",
+            "    /// torpedo pack family shape without its two nullable homing dicts —",
+            "    /// a 17-byte pack header (u32 paramsID, i32 ownerID, i32 salvoID,",
+            "    /// u32 skinID, u8 count) then per charge a fixed 27-byte element",
+            "    /// (VECTOR3 pos, VECTOR3 dir, u16 shotID, u8 armed). The layout is",
+            "    /// def-derived and NOT yet wire-verified: `None` on versions without",
+            "    /// a pinned id, and the decoder degrades to an empty stream on any",
+            "    /// implausible payload instead of surfacing garbage.",
+        ],
         "avatar_receive_damage_stat": [
             "    /// Server-authoritative cumulative damage stats (receiveDamageStat).",
             "    /// `None` for versions whose exposed id hasn't been pinned yet — the",
@@ -912,10 +960,11 @@ mod tests {
             ] {
                 assert!(id > 0, "unpopulated id in table {v:?}");
             }
-            // The E27 squadron-state fields are Option: a def that predates a
-            // method legitimately resolves None, so only the rows that PIN
-            // them (the 15.8/15.9 and 15.10 empirical overrides) must carry
-            // a live id — never a plain `> 0` over every row.
+            // The E27 squadron-state (and E29 depth-charge) fields are
+            // Option: a def that predates a method legitimately resolves
+            // None, so only the rows that PIN them (the 15.8/15.9 and 15.10
+            // empirical overrides) must carry a live id — never a plain
+            // `> 0` over every row.
             if matches!(v, (15, 8, 0) | (15, 10, 0)) {
                 for id in [
                     t.avatar_receive_squadron_health,
@@ -927,8 +976,9 @@ mod tests {
                     t.avatar_receive_plane_death,
                     t.avatar_receive_squadron_notify,
                     t.avatar_receive_deactivate_squadron,
+                    t.avatar_receive_depth_charges_packs,
                 ] {
-                    assert!(id.unwrap_or(0) > 0, "unpinned E27 id in table {v:?}");
+                    assert!(id.unwrap_or(0) > 0, "unpinned id in table {v:?}");
                 }
             }
         }
@@ -969,6 +1019,12 @@ mod tests {
         assert_eq!(
             avatar_method_name_15_8_0(row.avatar_receive_torpedoes),
             Some("receiveTorpedoes")
+        );
+        // E29: the depth-charge pin reads off the same def-derived table
+        // (135 — wire verification pending a 15.8+ ASW capture).
+        assert_eq!(
+            avatar_method_name_15_8_0(row.avatar_receive_depth_charges_packs.unwrap()),
+            Some("receiveDepthChargesPacks")
         );
         assert_eq!(
             avatar_method_name_15_8_0(row.avatar_receive_torpedo_direction),

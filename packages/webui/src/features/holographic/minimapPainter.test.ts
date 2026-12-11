@@ -312,6 +312,7 @@ function makeCtx(markers: THREE.Group[]): MapInternals {
     planeTypesById: new Map(),
   planeRoleByTrail: new Map(),
     torpedoMeshes: [],
+    depthCharges: [],
     trajById: new Map(),
     aiAnalysisOn: ref(false),
     decisionReport: ref(null),

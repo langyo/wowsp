@@ -36,9 +36,10 @@ import {
 import { clearActors, fitCamera, resolveRoleQuick, type MapInternals } from "./mapInternals";
 import { updateMarkersAt } from "./markerUpdate";
 import { updateLabelPositions } from "./labelOverlay";
-import { buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
+import { buildDepthChargeTraces, buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
 import { buildPlaneTrails, buildPlaneCloud, buildPlaneFormations, resolvePlaneCarriers } from "./planeWarfare";
 import { buildShipStatusIndex } from "./shipStatusModel";
+import { buildDepthGauge } from "./depthGauge";
 import { buildFiringBloomIndex, indexVisionByEntity } from "./spotting";
 import { shipLiveStats } from "@/features/replay/shipLiveStats";
 import {
@@ -266,6 +267,7 @@ export function rebuildActors(ctx: MapInternals) {
   const killFor = buildShellStates(ctx);
   buildShellTracePool(ctx, scene);
   buildTorpedoTraces(ctx, scene, killFor);
+  buildDepthChargeTraces(ctx, scene, killFor);
   swapTracePropModels(ctx, scene, epoch);
 
   // Below-hull combat status rows: per-ship action/hit/dot index derived
@@ -480,6 +482,18 @@ export function rebuildActors(ctx: MapInternals) {
     marker.userData.spawnX = traj.kind?.initialX ?? 0;
     marker.userData.spawnZ = traj.kind?.initialZ ?? 0;
     marker.userData.firstT = traj.samples[0]?.time ?? Infinity;
+    // Draft gauge (submarine): the scene-level surface→hull leader line
+    // (depthGauge.ts). Scene-level on purpose — the export god view
+    // re-scales marker children up to 40×, and this must not inflate
+    // with them; disposal rides the trajectoryLines pool below.
+    if (shipType?.toLowerCase().includes("submarine")) {
+      // The buffer carries absolute world coordinates (rewritten per
+      // tick), so the line object itself stays at the origin.
+      const gauge = buildDepthGauge();
+      scene.add(gauge);
+      marker.userData.depthGauge = gauge;
+      ctx.trajectoryLines.push(gauge);
+    }
     // Ghost: the same class-scaled hull outline marking an unobserved /
     // sunk ship's last-known position — GREEN for allies, red for
     // enemies (the game's "not spotted" marker; white stays reserved

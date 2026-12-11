@@ -1572,6 +1572,18 @@
   opacity: 0.85;
 }
 
+/* Torpedo launch-position digit (submarine bow/stern rooms) — the same
+   corner mark the 3D tiles carry, inline here because the icon tile has
+   no free corner under overflow:hidden. */
+.holo-roster__st-tube {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  color: #7dd3fc;
+  opacity: 0.9;
+}
+
 .holo-roster__st-chip.is-cooldown .holo-roster__st-icon {
   opacity: 0.65;
 }

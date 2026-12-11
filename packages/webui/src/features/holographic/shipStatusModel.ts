@@ -38,6 +38,11 @@ export interface ShipActionChip {
   /** Shell family of the gun chip's salvo (drives the game-art icon);
    *  null for non-gun chips / unresolvable params ids. */
   ammo?: string | null;
+  /** Torpedo launch-position digit (1-based, bow first) on a ship whose
+   *  tube rooms are tracked separately (submarine bow/stern layout) —
+   *  rendered as the tile's bottom-right corner mark, mirroring the
+   *  game's own numbered reload pips. Undefined on the merged chip. */
+  tube?: number;
 }
 
 /** One row-two hit pill: shell ammo family (or torpedo) + damage taken.
@@ -230,13 +235,28 @@ export interface GunSalvo {
   ammo: string | null;
 }
 
+/** One torpedo launch position's salvos: the tube room's grouped bursts
+ *  plus its 1-based display index (bow first). Rooms only exist when the
+ *  hull's launches split cleanly into bow + stern sets — see
+ *  submarineTorpedoRooms. */
+export interface TorpedoRoomSalvos {
+  index: number;
+  salvos: { t: number }[];
+}
+
 export interface ShipStatusIndex {
   /** Main-battery salvos, time-sorted. */
   gun: GunSalvo[];
   /** Torpedo-tube salvo starts, time-sorted (plane drops excluded). The
    *  item shape mirrors GunSalvo so the shared weaponChip reads both
-   *  without per-frame adapter allocations. */
+   *  without per-frame adapter allocations. When `torpRooms` splits the
+   *  armament into bow/stern rooms this merged list rides along unused —
+   *  the per-room chips replace it. */
   torp: { t: number }[];
+  /** Per-launch-position room chips (submarine bow/stern layout), bow
+   *  first. Absent when the armament reads as one room — surface ships
+   *  and one-sided subs keep the merged single chip. */
+  torpRooms?: TorpedoRoomSalvos[];
   repairs: TimeWindow[];
   smokes: TimeWindow[];
   hits: StoredHit[];
@@ -257,9 +277,11 @@ export function buildShipStatusIndex(src: ShipStatusSource): Map<number, ShipSta
   for (const tr of shipTrajs) {
     const maxHp = src.maxHpByEntity?.get(tr.entityId) || peakHp(tr);
     const type = src.shipTypes?.get(tr.entityId) ?? null;
+    const torpLaunches = ownerTorpedoLaunches(src.torpedoes, tr.entityId, shipIds);
     const idx: ShipStatusIndex = {
       gun: gunSalvosFor(src.shellLaunches, tr.entityId),
-      torp: torpedoSalvosFor(src.torpedoes, tr.entityId, shipIds),
+      torp: salvoTimesFor(torpLaunches).map((t) => ({ t })),
+      torpRooms: submarineTorpedoRooms(torpLaunches, tr, type),
       repairs: repairWindows(tr, maxHp),
       smokes: [],
       hits: [],
@@ -301,8 +323,26 @@ export function shipStatusAt(idx: ShipStatusIndex | undefined, t: number): ShipS
   const actions: ShipActionChip[] = [];
   const gun = weaponChip(idx.gun, t, GUN_FLASH_S, MAX_RELOAD_S, "gun", (s) => s.ammo);
   if (gun) actions.push(gun);
-  const torp = weaponChip(idx.torp, t, TORP_FLASH_S, MAX_TORP_RELOAD_S, "torp", () => null);
-  if (torp) actions.push(torp);
+  // Torpedoes: rooms tracked separately (submarine bow/stern tubes) each
+  // render their own countdown with the room's corner digit; a one-room
+  // armament keeps the historical merged chip.
+  const rooms = idx.torpRooms;
+  if (rooms && rooms.length >= 2) {
+    for (const room of rooms) {
+      const chip = weaponChip(
+        room.salvos,
+        t,
+        TORP_FLASH_S,
+        MAX_TORP_RELOAD_S,
+        "torp",
+        () => null,
+      );
+      if (chip) actions.push({ ...chip, tube: room.index });
+    }
+  } else {
+    const torp = weaponChip(idx.torp, t, TORP_FLASH_S, MAX_TORP_RELOAD_S, "torp", () => null);
+    if (torp) actions.push(torp);
+  }
   for (const w of idx.smokes) {
     if (t < w.t0 || t > w.t1) continue;
     actions.push({
@@ -502,15 +542,76 @@ function gunSalvosFor(launches: ShellLaunchEvent[], ownerId: number): GunSalvo[]
   return salvos;
 }
 
-/** Ship-tube salvos only — air-dropped fish belong to squadrons, not to
- *  the below-hull action row. */
-function torpedoSalvosFor(
+/** This ship's own tube launches — air-dropped fish belong to squadrons,
+ *  not to the below-hull action row. */
+function ownerTorpedoLaunches(
   launches: TorpedoLaunch[],
   ownerId: number,
   shipIds: Set<number>,
-): { t: number }[] {
+): TorpedoLaunch[] {
   if (!shipIds.has(ownerId)) return [];
-  return salvoTimesFor(launches.filter((e) => e.ownerId === ownerId)).map((t) => ({ t }));
+  return launches.filter((e) => e.ownerId === ownerId);
+}
+
+// ── Submarine torpedo rooms (bow / stern) ────────────────────────────────
+
+/** Heading probe half-window and minimum drift for the velocity-based
+ *  heading. A sub at bare steerage way (~2 kn) covers ~6 m across the
+ *  2×3 s probe — anything less falls back to the yaw unit vector. */
+const HEADING_PROBE_S = 3;
+const HEADING_MIN_DRIFT_M = 6;
+
+/** Split a submarine's tube launches into bow/stern rooms: each fish
+ *  spawns at its tube, so the spawn offset along the hull's heading
+ *  signs the room (ahead of the hull = bow, behind = stern — front and
+ *  rear torpedo rooms reload independently and the game shows both
+ *  countdowns side by side, which is exactly what the corner digit
+ *  disambiguates). Rooms become chips only when BOTH sides actually
+ *  fired: a one-sided battle adds nothing over the merged chip.
+ *  Returns rooms bow-first with 1-based indices. */
+function submarineTorpedoRooms(
+  launches: TorpedoLaunch[],
+  tr: EntityTrajectory,
+  type: string | null,
+): TorpedoRoomSalvos[] | undefined {
+  if (type !== "Submarine" || launches.length === 0) return undefined;
+  const bow: TorpedoLaunch[] = [];
+  const stern: TorpedoLaunch[] = [];
+  for (const e of launches) {
+    const s = sampleAt(tr, e.time);
+    if (!s) continue;
+    const fwd = headingAt(tr, e.time, s);
+    const off = (e.x - s.x) * fwd.x + (e.z - s.z) * fwd.z;
+    (off >= 0 ? bow : stern).push(e);
+  }
+  if (bow.length === 0 || stern.length === 0) return undefined;
+  const roomSalvos = (events: TorpedoLaunch[]): { t: number }[] =>
+    salvoTimesFor(events).map((t) => ({ t }));
+  return [
+    { index: 1, salvos: roomSalvos(bow) },
+    { index: 2, salvos: roomSalvos(stern) },
+  ];
+}
+
+/** The hull's heading in stream coordinates at time `t`: the displacement
+ *  direction across the neighboring samples (convention-free — the yaw
+ *  unit-vector fallback matches the `atan2(dx, dz)` aim convention the
+ *  shell fallback already relies on). Tube spawn offsets (~±30 m) dwarf
+ *  the residual wobble of either estimate. */
+function headingAt(
+  tr: EntityTrajectory,
+  t: number,
+  s: { x: number; z: number; yaw: number },
+): { x: number; z: number } {
+  const a = sampleAt(tr, t - HEADING_PROBE_S);
+  const b = sampleAt(tr, t + HEADING_PROBE_S);
+  if (a && b) {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len >= HEADING_MIN_DRIFT_M) return { x: dx / len, z: dz / len };
+  }
+  return { x: Math.sin(s.yaw), z: Math.cos(s.yaw) };
 }
 
 function repairWindows(tr: EntityTrajectory, maxHp: number): TimeWindow[] {
