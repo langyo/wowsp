@@ -104,7 +104,15 @@ The shared card's contract:
 - **One row shape for both kinds of pass**: HEADLINE (the resource, or the batch
   item a pass is on), STEP line (the phase verb, or the owner's step text), the
   never-shrinking meta (`% · rate · ETA`) and one fraction. That is everything
-  the retired cards showed.
+  the retired cards showed. Both changing lines own RESERVED bands: a pass
+  between phases has nothing to say in them, and an empty string must empty
+  the band, never collapse the row — a re-flowed card reads as a flash (the
+  2026-11 batch boundary report). The step line swaps through hikari's morph
+  container, so an item change dissolves instead of jump-cutting.
+- **A monotone fraction.** An owner batch reports `done + current / total`;
+  while the current item has no fraction the number floors at `done / total`
+  instead of "unknown" — completed items are facts, so the bar only ever moves
+  forward and never flips to the indeterminate slide at an item boundary.
 - **Mount grace** (`DOWNLOAD_CARD_GRACE_MS`, 400 ms): a pass that lands inside
   it never mounts the card — its outcome is the toast instead (a
   flash-in/flash-out reads as a glitch, and "already current" is the most

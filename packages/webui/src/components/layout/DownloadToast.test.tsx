@@ -193,6 +193,44 @@ describe("owner-driven batch (plugin updates)", () => {
     expect(fill?.style.width).toBe("75%");
   });
 
+  it("keeps the readout band and the step line across a boundary that has no number", async () => {
+    // The 2026-12-11 flash, pinned at the card: a batch boundary leaves
+    // the pass with no fraction and (between items) no step of its own.
+    // Both lines keep their boxes — the readout empties, the step swaps
+    // through hikari's morph host — so the card's height, and the bar's
+    // position with it, never move between two ticks.
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+    downloads.begin("mod-package");
+    downloads.report("mod-package", {
+      phase: "download",
+      step: "mod-a (1/2)",
+      percent: 50,
+      speedBps: 2 * 1024 * 1024,
+    });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+    const before = card();
+    expect(before?.querySelector(".toast-card__meta")?.textContent).toContain("50%");
+
+    downloads.report("mod-package", { phase: "download", step: "", percent: null, speedBps: 0 });
+    await nextTick();
+    const after = card();
+    // The readout's band survives with no text in it…
+    const meta = after?.querySelector<HTMLElement>(".toast-card__meta");
+    expect(meta).not.toBeNull();
+    expect(meta?.textContent).toBe("");
+    expect(meta?.classList.contains("toast-card__meta--band")).toBe(true);
+    // …the foot row stays mounted…
+    expect(after?.querySelector(".toast-card__foot")).not.toBeNull();
+    // …and the step line keeps its box while the pass has nothing to say.
+    const step = after?.querySelector<HTMLElement>(".download-toast__step");
+    expect(step).not.toBeNull();
+    // The card's own height is the sheet's business (no layout here); the
+    // contract pinned is the DOM: both bands are present on both shapes.
+    expect(before?.querySelector(".download-toast__step")).not.toBeNull();
+  });
+
   it("offers no cancel action for the batch (catalog installs cannot abort)", async () => {
     const downloads = useDownloadsStore();
     mount(DownloadToast);

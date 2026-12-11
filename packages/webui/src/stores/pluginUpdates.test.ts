@@ -344,6 +344,59 @@ describe("usePluginUpdatesStore.updateAll", () => {
     expect(updates.running).toBe(false);
   });
 
+  it("keeps the overall percent CONTINUOUS across an item boundary", async () => {
+    // The boundary shape of the 2026-12-11 flash: item 1 finishes at
+    // (0 + 100%) / 2 = 50%, item 2 starts with no fraction of its own.
+    // Returning null there flipped the shared card's bar to the
+    // indeterminate slide for the frames before item 2's first tick, at
+    // every boundary. The floor (done / total) is the fact — an item is
+    // complete — so the number can only ever move FORWARD.
+    let emit:
+      | ((p: { id: string; kind: string; phase: string; received: number; total: number }) => void)
+      | undefined;
+    vi.spyOn(useDownloadsStore(), "onTick").mockImplementationOnce((_kind, handler) => {
+      emit = handler as never;
+      return () => undefined;
+    });
+    let releaseA!: () => void;
+    let releaseB!: () => void;
+    mocked.install
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseA = () => resolve({} as never);
+            setTimeout(() => {
+              emit?.({ id: "a", kind: "mod-package", phase: "download", received: 100, total: 100 });
+            }, 0);
+          }) as never,
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (releaseB = () => resolve({} as never))) as never,
+      );
+    const updates = usePluginUpdatesStore();
+    updates.perInstall = {
+      [GAME]: {
+        mods: [
+          { id: "a", name: "mod-a", preset: null },
+          { id: "b", name: "mod-b", preset: null },
+        ],
+        probeOutdated: false,
+      },
+    };
+
+    const run = updates.updateAll();
+    await vi.waitFor(() => expect(updates.overallPercent).toBe(50));
+    releaseA();
+    // Item 2 is now the current task and has reported nothing yet.
+    await vi.waitFor(() => expect(updates.currentName).toBe("mod-b"));
+    expect(updates.percent).toBeNull();
+    // …and the batch's number still knows about the item that landed.
+    expect(updates.overallPercent).toBe(50);
+
+    releaseB();
+    await run;
+  });
+
   it("captures the per-item download speed and drops it on a zero-rate tick", async () => {
     let emit:
       | ((p: {
