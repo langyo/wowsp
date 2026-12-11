@@ -84,7 +84,8 @@ export interface ShipLabel {
   tone?: OsdTone;
   /** 点亮 badge: the ship is lit at the playhead (spotting.ts). Enemies read
    *  this off their visibility window, allies / the recorder off their
-   *  main-battery firing bloom. */
+   *  main-battery firing bloom. Rendered as a yellow exclamation glyph right
+   *  of the ship name. */
   spotted?: boolean;
   /** 灭点 countdown in seconds for an ACTIVE (firing-bloom) sighting; null
    *  for a passively observed enemy (no predictable 灭点). */

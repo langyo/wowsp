@@ -1,22 +1,22 @@
 /**
- * Tests for the floating ship label's 点亮 badge — the yellow exclamation
- * mark pinned to the card's right edge, with the 灭点 countdown under its
- * lower-right corner for an ACTIVE sighting.
+ * Tests for the floating ship label's 点亮 badge — a yellow exclamation
+ * GLYPH inline right of the ship name, with the 灭点 countdown ("Ns")
+ * following it for an ACTIVE sighting.
  *
  * The badge's DOM lives in the shared `@wowsp/holo` HoloLabel the app's map
  * renders — the holo package has no test runner of its own, so its rendering
  * contract is pinned here, from the webui side, with a real mount.
  *
- * Contract (user spec, 2026-12-11):
+ * Contract (user spec, 2026-12-11 #2):
  *
- *  - `spotted` renders the mark; a host that never sets it (the marketing
- *    sandbox, a dark enemy) renders nothing;
- *  - `spotRemain` adds the seconds chip, and only then — a passively
+ *  - `spotted` renders the mark INSIDE the ship line, after the ship name;
+ *    a host that never sets it (the marketing sandbox, a dark enemy) renders
+ *    nothing;
+ *  - `spotRemain` adds the "Ns" countdown, and only then — a passively
  *    observed enemy keeps the bare mark;
- *  - the mark carries the host's localized wording as its hover / a11y text;
- *  - the mark hangs OUTSIDE the card's right edge and the card root no
- *    longer clips it — while the HP row DOES clip, so a wide readout cannot
- *    paint past the plaque the root clipping used to protect.
+ *  - the glyph is YELLOW INK, not a yellow chip: no background, and the
+ *    label root keeps its original clipping (nothing overhangs anymore);
+ *  - the mark carries the host's localized wording as its hover / a11y text.
  *
  * Stylesheet assertions run against the COMPILED sheet (sass, the same
  * convention as HolographicMap.hudBlockWidth.styles.test.ts): authoring
@@ -47,16 +47,15 @@ function badge(label: Partial<HoloLabelData>) {
   const w = mount(HoloLabel, {
     props: { label: { ...BASE, ...label }, spotRemainText: formatSpotRemain },
   });
-  return { w, mark: w.find(".holo-label__spot"), secs: w.find(".holo-label__spot-secs") };
+  return { w, ship: w.find(".holo-label__ship"), mark: w.find(".holo-label__spot"), secs: w.find(".holo-label__spot-secs") };
 }
 
 /** The compiled HoloLabel.scss, newline-normalized. */
 const css = compile(resolve("../holo/src/HoloLabel.scss"), { style: "expanded" })
   .css.replace(/\r\n/g, "\n");
 
-/** The body of one top-level rule (`.holo-label { … }`,
- *  `.holo-label__spot { … }`) — everything between its opening brace and the
- *  closing brace at column 0. The assertion fails loudly when the rule is
+/** The body of one top-level rule — everything between its opening brace and
+ *  the closing brace at column 0. The assertion fails loudly when the rule is
  *  missing, so a renamed selector cannot silently void the contract. */
 function ruleBody(name: string): string {
   const at = css.indexOf(name);
@@ -68,8 +67,7 @@ function ruleBody(name: string): string {
 }
 
 /** HoloLabel.scss source with comments stripped — kept for the ROOT-level
- *  check that must span several nested blocks (the ellipsis budget moved
- *  from the root box onto its text lines; see the clip test below). */
+ *  check that must span several nested blocks. */
 const scss = readFileSync(
   join(process.cwd(), "..", "holo", "src", "HoloLabel.scss"),
   "utf8",
@@ -83,17 +81,23 @@ describe("HoloLabel 点亮 badge", () => {
     expect(mark.exists()).toBe(false);
   });
 
+  it("sits in the ship line, right of the ship name", () => {
+    const { ship, mark } = badge({ spotted: true });
+    expect(mark.exists()).toBe(true);
+    // The badge is the ship line's LAST child: icon / tier / name, then it.
+    const kids = ship.element.children;
+    expect(kids[kids.length - 1].classList.contains("holo-label__spot")).toBe(true);
+  });
+
   it("renders the bare mark for a passive sighting", () => {
     const { mark, secs } = badge({ spotted: true });
     expect(mark.exists()).toBe(true);
-    expect(mark.text()).toBe("!");
     expect(secs.exists()).toBe(false);
   });
 
-  it("prints the 灭点 countdown for an active sighting", () => {
-    const { mark, secs } = badge({ spotted: true, spotRemain: 18.2 });
-    expect(mark.exists()).toBe(true);
-    expect(secs.text()).toBe("19");
+  it("prints the 灭点 countdown as Ns for an active sighting", () => {
+    const { secs } = badge({ spotted: true, spotRemain: 18.2 });
+    expect(secs.text()).toBe("19s");
   });
 
   it("carries the host's localized wording as hover / a11y text", () => {
@@ -102,29 +106,22 @@ describe("HoloLabel 点亮 badge", () => {
     expect(mark.attributes("aria-label")).toBe("已点亮 · 灭点 18 s");
   });
 
-  it("hangs off the card's right edge (compiled rule contract)", () => {
+  it("is yellow INK without a chip, inline in the clipped card", () => {
     const spotRule = ruleBody(".holo-label__spot {");
-    expect(spotRule).toContain("position: absolute");
-    expect(spotRule).toContain("left: 100%");
-    // The countdown chip rides the mark's lower-right corner.
+    // The glyph itself is the state carrier: yellow ink, no background fill.
+    expect(spotRule).toContain("color: #f5c518");
+    expect(spotRule).not.toContain("background");
+    expect(spotRule).not.toContain("position: absolute");
+    // The countdown follows in the label's mono register, also yellow ink.
     const secsRule = ruleBody(".holo-label__spot-secs {");
-    expect(secsRule).toContain("position: absolute");
-    expect(secsRule).toContain("top: 100%");
-  });
-
-  it("lets the overhanging badge survive: the root no longer clips", () => {
-    // The root block runs from its opening brace to the first nested rule
-    // (&--hidden); no overflow rule may appear in it — an overhanging badge
-    // would be clipped away with the card.
+    expect(secsRule).toContain("font-family");
+    expect(secsRule).toContain("color: #f0c93c");
+    // The root box clips again — nothing overhangs the card, so the original
+    // readout protection is intact.
     const root = scss.slice(
       scss.indexOf(".holo-label {"),
       scss.indexOf("&--hidden"),
     );
-    expect(root).not.toContain("overflow");
-    // The clipping budget lives on the text lines instead.
-    expect(ruleBody(".holo-label__ship {")).toContain("overflow: hidden");
-    // ...and the HP row keeps its own clip, so a wide readout cannot paint
-    // past the plaque now that the root does not stop it.
-    expect(ruleBody(".holo-label__hp {")).toContain("overflow: hidden");
+    expect(root).toContain("overflow: hidden");
   });
 });
