@@ -84,7 +84,9 @@
     "ally": "隊友",
     "enemy": "敵方",
     "dead": "已擊毀",
-    "gone": "已消失 {n} 秒"
+    "gone": "已消失 {n} 秒",
+    "spotLit": "已點亮",
+    "spotLitCountdown": "已點亮 · 滅點 {n} 秒"
   },
   "tip": {
     "loading": "查詢中",

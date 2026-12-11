@@ -44,11 +44,13 @@
   border-radius: 3px;
   transition: opacity 0.15s linear;
   white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
   pointer-events: none;
   cursor: default;
   user-select: none;
+  /* NOT `overflow: hidden` here: the 点亮 badge hangs off the card's right
+     edge and would be clipped away with it. The clipping that kept a long
+     nickname / ship name from stretching the plaque moved onto the text lines
+     themselves (see __name / __ship). */
 
   &--hidden { opacity: 0; }
   /* Ghost (unseen / sunk) ships: dashed border + gone-time instead of HP. */
@@ -83,6 +85,13 @@
     display: flex;
     align-items: center;
     gap: 0.25rem;
+    /* The line that carries the plaque's width budget now that the root box
+       no longer clips (see the root comment): a long ship name truncates
+       HERE, so the card can never grow past max-width — and the 点亮 badge
+       stays where it was pinned, at the card's edge. */
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--label-ink-ship);
     font-size: 0.72em;
   }
@@ -279,6 +288,59 @@
   --label-ink-ghost: rgb(55 65 81 / 78%);
 
   &--self { border-color: #374151; }
+}
+
+/* 点亮 badge (user spec, 2026-12-11): the yellow exclamation mark on the
+   card's RIGHT edge, marking a ship that is lit up right now — the replay
+   analogue of the in-game spotted marker. An ACTIVE sighting (a main-battery
+   firing bloom, 「开火后倒计时 20s」) additionally prints its 灭点 countdown
+   under the mark's LOWER-RIGHT corner; a passively observed enemy shows the
+   bare mark, because its 灭点 is not predictable. Hosts that never pass
+   `spotted` render nothing at all (the marketing sandbox).
+
+   The mark hangs OFF the card rather than inside it: labels overlap freely on
+   the map, and a badge printed in the flow would either widen the plaque or
+   land on the HP readout. It keeps its own opaque yellow chip so it stays
+   legible over the sea, islands and other labels. */
+.holo-label__spot {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  translate: 0 -50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0.95em;
+  height: 0.95em;
+  margin-left: 2px;
+  border-radius: 2px;
+  background: #f5c518;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.55);
+  color: #241c00;
+  font-size: 0.85em;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+
+  /* 灭点 countdown: its own dark chip under the mark's lower-right corner so
+     the seconds never get lost in the card's own ink. */
+  &-secs {
+    position: absolute;
+    top: 100%;
+    right: -2px;
+    margin-top: 1px;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: rgba(5, 8, 15, 0.78);
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+    color: #f5c518;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.78em;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
 }
 
 /* Player-marker bead (玩家标记): a small colored dot pinned to the ship

@@ -355,6 +355,34 @@ pub async fn read_replay_squadron_states(
     )
 }
 
+/// Sync minimap-vision decode (experiment E11) — the server's explicit
+/// spot/unspot calls behind the replay view's 点亮 badge. Rides the shared
+/// decode prologue and MOVES the stream out of the `DecodedReplay` before
+/// grouping would drop it, so this never re-reads the file. `ReplayStream`
+/// itself gains nothing (it is construct-literally frozen — the same rule the
+/// smoke screens and the E27 squadron states follow).
+fn read_vision_events_sync(path: &str) -> anyhow::Result<Vec<wowsp_tauri_shared::VisionEvent>> {
+    let (mut decoded, _roster) = decode_replay_file_decoded(std::path::Path::new(path))?;
+    Ok(std::mem::take(&mut decoded.vision_events))
+}
+
+/// The minimap vision-info stream of one `.wowsreplay`: one entry per vehicle
+/// whose minimap marker state changed, the hidden-marker sentinel included.
+/// This is the authoritative spot/unspot timeline the 点亮 badge reads for
+/// enemy ships (see `spotting.ts`); replays from a version whose exposed
+/// method id is not pinned decode to an empty vector, and the badge then falls
+/// back to the position-sample gap alone.
+#[tauri::command]
+pub async fn read_replay_vision_events(
+    path: String,
+) -> CommandResult<Vec<wowsp_tauri_shared::VisionEvent>> {
+    Ok(
+        tokio::task::spawn_blocking(move || read_vision_events_sync(&path))
+            .await
+            .map_err(|e| anyhow!("replay vision task failed: {e}"))??,
+    )
+}
+
 /// The running client's in-progress replay container (`temp.wowsreplay` /
 /// `temp.korablireplay`), as surfaced to the live self-stats view. `size` is
 /// the current byte length — the frontend re-decodes only when it grew, so

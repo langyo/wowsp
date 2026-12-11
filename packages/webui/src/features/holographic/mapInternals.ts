@@ -38,6 +38,7 @@ import type {
   TorpedoLaunch,
   TorpedoSteer,
   VehicleEntry,
+  VisionEvent,
   WardEvent,
   WardRemoveEvent,
   WeaponLockEvent,
@@ -47,6 +48,7 @@ import type {
 import type { ArenaPlayer } from "@/api";
 import type { PostBattleData } from "@/features/replay/postBattle";
 import type { ShipStatusIndex } from "./shipStatusModel";
+import type { FiringBloomIndex } from "./spotting";
 import type { ThreeScene } from "./useThreeScene";
 import { disposeMarker } from "./shipMarker";
 import { disposeAny } from "./sceneUtils";
@@ -406,6 +408,13 @@ export interface MapInternals extends MapInternalsDeps {
   /** Per-ship below-hull combat status index (see shipStatusModel.ts),
    *  rebuilt alongside the actors and queried per playhead tick. */
   shipStatus: Map<number, ShipStatusIndex>;
+  /** entityId → that ship's main-battery firing blooms (spotting.ts), the
+   *  ally/self half of the 点亮 badge; empty when the replay carries no
+   *  shell-launch stream. */
+  firingBlooms: FiringBloomIndex;
+  /** entityId → vision events (E11 updateMinimapVisionInfo), time-sorted —
+   *  the enemy half of the badge: the server's explicit spot/unspot calls. */
+  visionByEntity: Map<number, VisionEvent[]>;
   /** Scratch orientation basis for in-flight shells/torpedoes. */
   _shellUp: THREE.Vector3;
   _shellDir: THREE.Vector3;
@@ -643,6 +652,8 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     wardRings: [],
     torpedoMeshes: [],
     shipStatus: new Map(),
+    firingBlooms: new Map(),
+    visionByEntity: new Map(),
     _shellUp: new THREE.Vector3(0, 1, 0),
     _shellDir: new THREE.Vector3(),
     lockLine: null,
@@ -794,6 +805,8 @@ export function clearActors(ctx: MapInternals) {
   }
   ctx.planeAnchorAnim.clear();
   ctx.shipStatus.clear();
+  ctx.firingBlooms.clear();
+  ctx.visionByEntity.clear();
   for (const slot of ctx.shellTraceSlots) {
     scene.remove(slot.line);
     slot.line.geometry.dispose();

@@ -367,6 +367,9 @@ export const RPC = {
   // E27 squadron-state streams — the plane-follow card's HP/boost/
   // consumable/death timelines.
   read_replay_squadron_states: "read_replay_squadron_states",
+  // E11 minimap vision-info stream — the server's explicit spot/unspot
+  // timeline behind the replay view's 点亮 badge.
+  read_replay_vision_events: "read_replay_vision_events",
   // ── Player markers (玩家标记) — commands/markers/: the LOCAL, user-
   //    built colored marker list (red / yellow / purple). No login, no
   //    sync, no upload. ──

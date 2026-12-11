@@ -54,6 +54,7 @@ import {
   recordedCameraForward,
 } from "./recordedCamera";
 import { shipStatusAt, type ShipStatusSnapshot } from "./shipStatusModel";
+import { spotStateAt } from "./spotting";
 import {
   REPAIR_PARTY_DAMAGE_SHARE,
   repairCoefficientFor,
@@ -309,6 +310,11 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
           label.visible = true;
           label.ghostText = i18nT("replay.legend.gone", { n: t.toFixed(0) });
           label.status = null;
+          // A never-observed ally has no sighting reading — drop the badge
+          // (the labels array survives across ticks, so a stale one would
+          // otherwise ride the ghost card).
+          label.spotted = false;
+          label.spotRemain = null;
         }
       }
       continue;
@@ -349,6 +355,11 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
         label.visible = false;
         label.ghostText = null;
         label.status = null;
+        // Nothing is "lit" about a wreck, and there is no card left to hang
+        // the 点亮 badge on — clear it so a scrub back to life cannot flash
+        // the previous sighting for one tick.
+        label.spotted = false;
+        label.spotRemain = null;
       }
       if (!marker.userData._countedDead) {
         marker.userData._countedDead = true;
@@ -525,6 +536,10 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
           n: (tEff - s.time).toFixed(0),
         });
         label.status = null;
+        // Dark = unlit: the ghost card carries the gone-time, never a 点亮
+        // badge (its own sighting reading is what just ended).
+        label.spotted = false;
+        label.spotRemain = null;
         const darkHp = hpAtTime(traj.hpSamples, s.time);
         if (darkHp != null) label.hp = darkHp;
       }
@@ -591,6 +606,21 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
           entityId,
           tEff,
         );
+        // 点亮 badge (spotting.ts): enemies read the recorder side's
+        // visibility — their last position sample is frozen at the last
+        // sighting, so "how old is that pose" IS the lit/dark test — while
+        // allies and the recorder ride their main-battery firing bloom's
+        // 20 s exposition window. A sunk hull shows no badge (there is no
+        // card to hang it on either).
+        const spot = spotStateAt({
+          role,
+          t: tEff,
+          lastSampleT: s.time,
+          vision: ctx.visionByEntity.get(entityId) ?? null,
+          blooms: ctx.firingBlooms.get(entityId),
+        });
+        label.spotted = !dead && spot.spot;
+        label.spotRemain = label.spotted ? spot.remain : null;
       }
     }
   }
