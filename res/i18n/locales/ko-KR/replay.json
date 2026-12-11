@@ -84,7 +84,9 @@
     "ally": "아군",
     "enemy": "적군",
     "dead": "격침됨",
-    "gone": "사라진 지 {n}초"
+    "gone": "사라진 지 {n}초",
+    "spotLit": "탐지됨",
+    "spotLitCountdown": "탐지됨 · {n}초 후 미탐지"
   },
   "tip": {
     "loading": "조회 중",

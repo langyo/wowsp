@@ -197,6 +197,7 @@ export type {
   SquadronThrottleEvent,
   SquadronConsumableEvent,
   ConsumableUseEvent,
+  VisionEvent,
   PlaneDeathEvent,
   SquadronNotifyEvent,
   SquadronDeactivateEvent,

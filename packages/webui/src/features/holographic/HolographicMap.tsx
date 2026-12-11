@@ -26,6 +26,7 @@ import {
   setReplayResourceContext,
 } from "./resourceHealth";
 import { hpAtTime, sampleAt, samplesUpTo, UNSEEN_GAP_S } from "./trajectoryMath";
+import { formatSpotRemain, indexVisionByEntity } from "./spotting";
 import { shouldReserveTabKey } from "./tabKeyGate";
 import {
   KBD_HOLD_DELAY_MS,
@@ -103,6 +104,7 @@ import {
   unknownConsumableId,
 } from "./planeFollow";
 import { loadSquadronStates } from "./squadronStatesLoader";
+import { loadVisionEvents } from "./visionEventsLoader";
 import type { SquadronStateEvents } from "@/api";
 import { clearMapModel, ensureWaterFloor, reapplyWaterTheme, tryLoadMapModel } from "./mapTerrain";
 import { drawMinimap, paintEnlargedMap } from "./minimapPainter";
@@ -2773,6 +2775,43 @@ const RECORDED_DOLLY_MIN = -40;
       },
       { immediate: true },
     );
+    // ── 点亮 badge, enemy half (spotting.ts) ──────────────────────────
+    /** The E11 minimap vision-info stream (the server's explicit spot/unspot
+     *  calls) for THIS replay, fetched once per path — the decoder side-
+     *  command read_replay_vision_events. An empty vector (a version without
+     *  a pinned method id, or a failed side-load) simply leaves the enemy
+     *  half on the position-sample-gap rule every replay already carries. */
+    watch(
+      () => props.replayPath,
+      async (path) => {
+        // Drop the previous replay's stream SYNCHRONOUSLY: a replay switch
+        // re-runs rebuildActors while this decode is still in flight, and
+        // BigWorld entity ids recycle — indexing the old battle's events
+        // against the new roster would light the wrong ships for the window
+        // the decode needs.
+        ctx.visionEvents = null;
+        ctx.visionByEntity = new Map();
+        if (!path) return;
+        const events = await loadVisionEvents(path);
+        // A replay switch may have landed while this decode ran: publish only
+        // when the playhead's replay is still the one asked for.
+        if (props.replayPath !== path) return;
+        // The RAW events stay on the context (clearActors leaves them alone);
+        // rebuildActors re-indexes from them, so a roster / encyclopedia
+        // arrival after this decode cannot wipe the enemy half of the badge.
+        ctx.visionEvents = events;
+        ctx.visionByEntity = indexVisionByEntity(events);
+        // The badge is label CONTENT: re-run one marker pass so a replay that
+        // was already paused on screen picks the events up immediately
+        // instead of waiting for the next playhead tick.
+        ctx.labelContentAt = -Infinity;
+        if (ctx.shipMarkers.length > 0) {
+          updateMarkersAt(ctx, current.value);
+          api.value?.requestRender();
+        }
+      },
+      { immediate: true },
+    );
     /** Snapshot of the chased carrier's air state for the pill card; null
      *  whenever follow mode is not on a carrier AIRCRAFT (the parent then
      *  hides the card). Derived from the same trail tables followSelected
@@ -5205,6 +5244,7 @@ const RECORDED_DOLLY_MIN = -40;
               <HoloLabel
                 hostPositioned
                 deadText={i18nT("replay.legend.dead")}
+                spotRemainText={formatSpotRemain}
                 label={{
                   key: lbl.entityId,
                   x: 0,
@@ -5259,6 +5299,17 @@ const RECORDED_DOLLY_MIN = -40;
                   selected: selectedEntityId.value === lbl.entityId,
                   tone: lbl.tone,
                   markerColor: markers.colorOf(lbl.scripted ? null : lbl.name, st?.accountId),
+                  // 点亮 badge (spotting.ts): the yellow exclamation mark on
+                  // the card's right edge, with the 灭点 countdown for an
+                  // active firing bloom.
+                  spotted: lbl.spotted === true,
+                  spotRemain: lbl.spotRemain ?? null,
+                  spotText:
+                    lbl.spotRemain != null
+                      ? i18nT("replay.legend.spotLitCountdown", {
+                          n: formatSpotRemain(lbl.spotRemain),
+                        })
+                      : i18nT("replay.legend.spotLit"),
                 }}
               />
             </div>

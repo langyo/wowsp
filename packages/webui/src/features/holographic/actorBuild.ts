@@ -39,6 +39,7 @@ import { updateLabelPositions } from "./labelOverlay";
 import { buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
 import { buildPlaneTrails, buildPlaneCloud, buildPlaneFormations, resolvePlaneCarriers } from "./planeWarfare";
 import { buildShipStatusIndex } from "./shipStatusModel";
+import { buildFiringBloomIndex, indexVisionByEntity } from "./spotting";
 import { shipLiveStats } from "@/features/replay/shipLiveStats";
 import {
   peakHpOf,
@@ -338,6 +339,15 @@ export function rebuildActors(ctx: MapInternals) {
     smokes: smokeSeeds,
     shipTypes,
   });
+
+  // 点亮 badge (spotting.ts): the ally/self half — main-battery firing
+  // blooms — builds from the shell stream; the enemy half re-indexes from the
+  // raw vision events the loader retained on the context (clearActors wiped
+  // the derived index, and rebuildActors re-fires on encyclopedia / roster
+  // arrivals that routinely land AFTER the seconds-scale decode). Both are
+  // static per replay: built here, only QUERIED per playhead tick.
+  ctx.firingBlooms = buildFiringBloomIndex(ctx.props.shellLaunches);
+  ctx.visionByEntity = indexVisionByEntity(ctx.visionEvents);
 
   // Fighter-patrol wards (receive_wardAdded): flat rings at the patrol
   // centre. World metres map straight onto scene units — position (x, h,

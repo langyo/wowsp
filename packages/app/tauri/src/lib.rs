@@ -692,6 +692,9 @@ pub fn run() {
             // E27 squadron-state streams (health / boost / consumables /
             // plane deaths) — the plane-follow card's data source.
             commands::replay::read_replay_squadron_states,
+            // E11 minimap vision-info stream (the explicit spot/unspot
+            // timeline) — the replay view's 点亮 badge.
+            commands::replay::read_replay_vision_events,
             // Per-(map, scenario) cap layouts learned from local replays
             // (commands/replay/cap_layouts.rs) — the map-setup wizard's
             // "measured" layouts.

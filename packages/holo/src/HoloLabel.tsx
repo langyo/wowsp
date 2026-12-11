@@ -56,6 +56,16 @@ export interface HoloLabelData {
    *  list instead of one value; `frac` 0..1, clamped on render. Hosts that
    *  never set it (marketing sandbox, ship labels) render exactly as before. */
   extraBars?: { key: string; color: string; frac: number }[];
+  /** 点亮 badge: the ship is lit right now. Renders the yellow exclamation
+   *  mark pinned to the card's RIGHT edge. Hosts that never set it (the
+   *  marketing sandbox) render exactly as before. */
+  spotted?: boolean;
+  /** 灭点 countdown, in seconds, printed under the mark's lower-right corner
+   *  for an ACTIVE (firing-bloom) sighting. Null / omitted leaves the bare
+   *  mark — a passively observed enemy has no predictable 灭点. */
+  spotRemain?: number | null;
+  /** Hover / a11y text for the badge (the host localizes the 点亮 wording). */
+  spotText?: string | null;
 }
 
 const ROLE_BAR: Record<HoloLabelData["role"], string> = {
@@ -119,6 +129,13 @@ export default defineComponent({
      *  the wrapper and re-run style/layout per frame). Default false keeps
      *  the historical self-positioning for hosts like the marketing site. */
     hostPositioned: { type: Boolean, default: false },
+    /** Countdown text of the 点亮 badge (whole seconds). The host owns the
+     *  rounding rule (the app's spotting.formatSpotRemain) so this package
+     *  stays free of battle-time semantics. */
+    spotRemainText: {
+      type: Function as PropType<(remain: number) => string>,
+      default: (remain: number) => String(Math.max(0, Math.ceil(remain))),
+    },
   },
   setup(props) {
     // Hide-until-loaded (and stay hidden on error): a failed HUD icon must
@@ -270,6 +287,23 @@ export default defineComponent({
               readout (hosts without HP data keep the textual SUNK marker). */}
           {l.dead && (l.hp == null || l.maxHp == null || l.ghostText) ? (
             <span class="holo-label__dead-tag">{props.deadText}</span>
+          ) : null}
+          {/* 点亮 badge: the yellow exclamation mark on the card's right edge.
+              The countdown rides the mark's lower-right corner for an ACTIVE
+              (firing-bloom) sighting; a passively observed enemy shows the
+              bare mark because its 灭点 is not predictable from the replay. */}
+          {l.spotted ? (
+            <span
+              class="holo-label__spot"
+              role="img"
+              aria-label={l.spotText ?? undefined}
+              title={l.spotText ?? undefined}
+            >
+              {"!"}
+              {l.spotRemain != null ? (
+                <span class="holo-label__spot-secs">{props.spotRemainText(l.spotRemain)}</span>
+              ) : null}
+            </span>
           ) : null}
         </div>
       );

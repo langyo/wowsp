@@ -82,4 +82,11 @@ export interface ShipLabel {
    *  light and dark ink so it reads over whatever the scene rendered
    *  behind it. Undefined → theme-driven ink (the historical behavior). */
   tone?: OsdTone;
+  /** 点亮 badge: the ship is lit at the playhead (spotting.ts). Enemies read
+   *  this off their visibility window, allies / the recorder off their
+   *  main-battery firing bloom. */
+  spotted?: boolean;
+  /** 灭点 countdown in seconds for an ACTIVE (firing-bloom) sighting; null
+   *  for a passively observed enemy (no predictable 灭点). */
+  spotRemain?: number | null;
 }

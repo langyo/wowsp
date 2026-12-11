@@ -84,7 +84,9 @@
     "ally": "Alliés",
     "enemy": "Ennemis",
     "dead": "Coulé",
-    "gone": "Disparu depuis {n} s"
+    "gone": "Disparu depuis {n} s",
+    "spotLit": "Repéré",
+    "spotLitCountdown": "Repéré · masqué dans {n} s"
   },
   "tip": {
     "loading": "Chargement",

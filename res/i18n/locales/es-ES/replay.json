@@ -84,7 +84,9 @@
     "ally": "Aliados",
     "enemy": "Enemigos",
     "dead": "Hundido",
-    "gone": "Desaparecido hace {n} s"
+    "gone": "Desaparecido hace {n} s",
+    "spotLit": "Detectado",
+    "spotLitCountdown": "Detectado · oculto en {n} s"
   },
   "tip": {
     "loading": "Cargando",

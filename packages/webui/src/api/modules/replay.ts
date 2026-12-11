@@ -1116,6 +1116,33 @@ export interface ReplayStream {
   gunOverheats?: GunOverheatEvent[];
 }
 
+/**
+ * One minimap vision-info update (avatar updateMinimapVisionInfo, method id
+ * version-dependent — experiment E11). The server pushes one entry per vehicle
+ * whose minimap marker state changed; `visible` is false exactly for the
+ * hidden-marker sentinel (packedData bit 31) it sends when a vehicle becomes
+ * unspotted.
+ *
+ * Evidence chain (15.8.0 reference replay, 1,821 calls / 12,096 entries over
+ * a 24-vehicle match): every >4 s gap in a vehicle's position-sample stream
+ * has an entry at its start (89/89) and at its end (89/89) — this stream IS
+ * the explicit spot/unspot signal, which is why the 点亮 badge prefers it
+ * over the sample-gap inference whenever a replay carries it. Mirrors
+ * `wowsp_tauri_shared::VisionEvent`.
+ */
+export interface VisionEvent {
+  /** Seconds since match start. */
+  time: number;
+  /** The vehicle entity the minimap marker belongs to (joins entityId). */
+  entityId: number;
+  /** False for the hidden-marker sentinel (unspotted), true for a live
+   *  marker update. */
+  visible: boolean;
+  /** Raw 32-bit packed marker payload, sentinel included; the packing is
+   *  undocumented and preserved for future analysis. */
+  packedData: number;
+}
+
 /** One consumable activation (vehicle onConsumableUsed, experiment E11).
  *  Mirrors `wowsp_tauri_shared::ConsumableUseEvent`. `consumableId` is the
  *  RAW GameParams enum — id 8 is the repair party (~28 s), the event the
@@ -1299,6 +1326,14 @@ export const replayApi = {
    *  file's size grew (see liveTempReplay). */
   readLiveReplaySnapshot: (path: string) =>
     transport.invoke<LiveSelfStream>(RPC.read_live_replay_snapshot, { path }),
+  /** The minimap vision-info stream (experiment E11): the server's explicit
+   *  spot/unspot calls per vehicle, hidden-marker sentinel included. The
+   *  replay view's 点亮 badge reads it for enemy ships; an empty list (a
+   *  version without a pinned method id) falls the badge back to the
+   *  position-sample gap. Served off the shared decode prologue, so it costs
+   *  one extra decode pass alongside the positions fetch. */
+  readReplayVisionEvents: (path: string) =>
+    transport.invoke<VisionEvent[]>(RPC.read_replay_vision_events, { path }),
   listReplays: (dir?: string, limit?: number) =>
     transport.invoke<string[]>(RPC.list_replays, { dir, limit }),
   /** List replays with parsed descriptor metadata (date/mode/map/recorder).
