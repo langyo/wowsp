@@ -112,7 +112,7 @@ describe("live pass rendering", () => {
     expect(foot?.querySelector(".download-toast__meta")?.textContent).toContain("50%");
     // A known fraction fills the bar instead of animating the indeterminate
     // slide, so the bar and the numbers agree.
-    const fill = card()?.querySelector(".toast-card__fill");
+    const fill = card()?.querySelector(".toast-card__fill:not(.toast-card__fill--ghost)");
     expect(fill?.classList.contains("toast-card__fill--indeterminate")).toBe(false);
     expect((fill as HTMLElement).style.width).toBe("50%");
   });
@@ -189,8 +189,32 @@ describe("owner-driven batch (plugin updates)", () => {
     expect(text).toContain("mod-a (2/3)");
     expect(text).toContain("75%");
     expect(text).toContain("1.0 MB/s");
-    const fill = card()?.querySelector<HTMLElement>(".toast-card__fill");
+    const fill = card()?.querySelector<HTMLElement>(".toast-card__fill:not(.toast-card__fill--ghost)");
     expect(fill?.style.width).toBe("75%");
+  });
+
+  it("trails the live percent with a translucent ghost layer", async () => {
+    // The comet trail: the ghost renders the fill's PREVIOUS value
+    // (translucent, slower ease) under the solid fill, so bursty tick
+    // arrival reads as one smooth motion. At the first determinate value
+    // there is nothing to trail — the ghost sits at 0, invisible.
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+    downloads.begin("mod-package");
+    downloads.report("mod-package", { phase: "download", step: "mod-a (1/2)", percent: 30, speedBps: 0 });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+    const ghost = card()?.querySelector<HTMLElement>(".toast-card__fill--ghost");
+    expect(ghost).not.toBeNull();
+    expect(ghost?.style.width).toBe("0%");
+
+    downloads.report("mod-package", { phase: "download", step: "mod-a (1/2)", percent: 60, speedBps: 0 });
+    await nextTick();
+    // One beat behind: the ghost now trails at the value the solid fill
+    // just left; the solid fill itself is at the live number.
+    const solid = card()?.querySelector<HTMLElement>(".toast-card__fill:not(.toast-card__fill--ghost)");
+    expect(solid?.style.width).toBe("60%");
+    expect(card()?.querySelector<HTMLElement>(".toast-card__fill--ghost")?.style.width).toBe("30%");
   });
 
   it("keeps the readout band and the step line across a boundary that has no number", async () => {

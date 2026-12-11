@@ -71,6 +71,17 @@
     animation: none;
     transition: none;
   }
+
+  // The fills' width eases (solid 0.25s, ghost 0.9s) and the infinite
+  // indeterminate slide are motion — they die with the preference, and the
+  // bar reads as instant fills (hikari's own progress bar precedent).
+  .toast-card__fill {
+    transition: none;
+
+    &--indeterminate {
+      animation: none;
+    }
+  }
 }
 
 @keyframes toast-card-in {
@@ -277,8 +288,12 @@
 // Bottom progress bar: translucent track + white fill — the pass cards'
 // shared indicator. During the mirror race and the install hand-off the
 // percent is unknown, so the fill runs the classic indeterminate slide
-// (the audio seek rail's fill references this same keyframe).
+// (the audio seek rail's fill references this same keyframe). The track
+// positions its fills (the download card layers a trailing ghost under the
+// solid fill); a single fill renders identically absolute as it did in
+// flow.
 .toast-card__track {
+  position: relative;
   height: 4px;
   border-radius: 999px;
   background: rgb(255 255 255 / 28%);
@@ -286,10 +301,25 @@
 }
 
 .toast-card__fill {
-  height: 100%;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
   border-radius: inherit;
   background: rgb(255 255 255 / 95%);
   transition: width 0.25s ease;
+
+  &--ghost {
+    // The download card's trailing layer: half-strength ink and a slow
+    // ease, so it follows the solid fill one beat behind (the comet trail
+    // that smooths bursty tick arrival) and any backward correction
+    // shrinks gently instead of snapping.
+    background: rgb(255 255 255 / 45%);
+    transition: width 0.9s var(--ease-standard, ease);
+  }
+
+  &--hidden {
+    display: none;
+  }
 
   &--indeterminate {
     width: 34%;

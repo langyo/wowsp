@@ -61,6 +61,21 @@ export default defineComponent({
   setup() {
     const downloads = useDownloadsStore();
     const card = ref<ToastCardBaseInstance | null>(null);
+    /** The trailing layer's target: the value the solid fill just LEFT.
+     *  The ghost renders translucent under the solid fill and eases on a
+     *  slower curve, so a burst of ticks reads as one smooth motion (a
+     *  comet trail) instead of a jump, and a rare backward correction
+     *  shrinks the composite gently instead of snapping. Retargeting to
+     *  the previous value on every percent change keeps it exactly one
+     *  beat behind; at the pass start it stays at 0 (invisible), and a
+     *  pass without a fraction hides it entirely. */
+    const ghost = ref(0);
+    watch(
+      () => passPercent(downloads.cardPass),
+      (_now, prev) => {
+        if (prev != null) ghost.value = prev;
+      },
+    );
     const held = ref<HeldPass>({
       label: "",
       step: "",
@@ -220,6 +235,14 @@ export default defineComponent({
             ),
             progress: () => (
               <div class="toast-card__track">
+                {/* The trailing layer (see `ghost`): translucent, one beat
+                    behind the solid fill, on a slower ease. Rendered only
+                    while the fraction is live — the indeterminate slide has
+                    no position to trail. */}
+                <div
+                  class={["toast-card__fill", "toast-card__fill--ghost", !determinate && "toast-card__fill--hidden"]}
+                  style={determinate ? { width: `${ghost.value}%` } : undefined}
+                />
                 <div
                   class={["toast-card__fill", !determinate && "toast-card__fill--indeterminate"]}
                   style={determinate ? { width: `${progress}%` } : undefined}
