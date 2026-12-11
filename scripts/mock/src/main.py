@@ -990,6 +990,8 @@ async def cmd_read_replay_positions(request: Request) -> dict:
             "shellLaunches": dump.get("shellLaunches", []),
             "explosions": dump.get("explosions", []),
             "torpedoes": dump.get("torpedoes", []),
+            "depthCharges": dump.get("depthCharges", []),
+            "planeBombs": dump.get("planeBombs", []),
             "torpedoSteers": dump.get("torpedoSteers", []),
             "weaponLocks": dump.get("weaponLocks", []),
             "battleResults": dump.get("battleResults"),

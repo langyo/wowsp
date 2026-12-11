@@ -300,6 +300,20 @@ export function strikeZoneTint(
   return teamId === selfTeam ? "ally" : "enemy";
 }
 
+/** The firing side's tint from the ordnance's squadron role (the carrier
+ *  join planeWarfare already resolves: white self / green ally / red
+ *  enemy) — preferred over the raw team slot, which older replays do not
+ *  carry for squadron entities. Null when the role is unknown, so the
+ *  caller can fall through to the team-slot tint. */
+export function strikeZoneTintFromRole(
+  role: string | null | undefined,
+): StrikeZoneTint | null {
+  if (role === "self") return "self";
+  if (role === "ally") return "ally";
+  if (role === "enemy") return "enemy";
+  return null;
+}
+
 /** 3D material colours, one per tint (raw hex, the 3D scene's convention). */
 export const STRIKE_TINT_NUM: Record<StrikeZoneTint, number> = {
   self: 0xffffff,
