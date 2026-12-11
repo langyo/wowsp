@@ -83,6 +83,36 @@ describe("buildFiringBloomIndex", () => {
     expect(blooms[0].t1).toBe(10 + FIRING_BLOOM_S);
   });
 
+  it("keeps one click whole even when its packs trickle past a second", () => {
+    // Sequential turret fire: packs 0.1-0.3 s apart, a broadside spread ~1.5 s
+    // (fire_dataset.rs's evidence). All within SALVO_WINDOW_S of the burst
+    // START, so still one bloom.
+    const idx = buildFiringBloomIndex([
+      shell(10, 7),
+      shell(10.9, 7),
+      shell(11.8, 7),
+    ]);
+    expect(idx.get(7)).toHaveLength(1);
+    expect(idx.get(7)![0].t0).toBe(10);
+  });
+
+  it("restarts the countdown on rolling fire, one bloom per burst", () => {
+    // One salvo every 2.5 s: with the window anchored at the burst start
+    // these are four blooms, and the countdown restarts with each one -
+    // the game's shot-timer behaviour.
+    const idx = buildFiringBloomIndex([
+      shell(10, 7),
+      shell(12.5, 7),
+      shell(15, 7),
+      shell(17.5, 7),
+    ]);
+    expect(idx.get(7)!.map((b) => b.t0)).toEqual([10, 12.5, 15, 17.5]);
+    const mid = spotStateAt({ role: "ally", t: 17.6, blooms: idx.get(7) });
+    expect(mid.spot).toBe(true);
+    // Counting down from the LATEST burst, not the first of the roll.
+    expect(mid.remain).toBeCloseTo(FIRING_BLOOM_S - 0.1, 5);
+  });
+
   it("opens a second bloom once the barrels clear the grouping window", () => {
     const idx = buildFiringBloomIndex([shell(10, 7), shell(40, 7)]);
     expect(idx.get(7)!.map((b) => b.t0)).toEqual([10, 40]);
@@ -174,6 +204,32 @@ describe("enemy sighting", () => {
       vision: [vision(5, 5, true)],
     });
     expect(stale.spot).toBe(false);
+  });
+
+  it("refuses a stale hidden event once the ship is seen again", () => {
+    // Mirror of the case above: a hidden sentinel from an OLD dark stretch
+    // must not keep a ship dark while its samples stream again (the ship
+    // re-spotted at t≈55 and has been lit ever since).
+    const stale = spotStateAt({
+      role: "enemy",
+      t: 100.5,
+      lastSampleT: 100,
+      vision: [vision(50, 5, false)],
+    });
+    expect(stale.spot).toBe(true);
+  });
+
+  it("keeps trusting a hidden sentinel that opened the current gap", () => {
+    // The 15.8 evidence: every >4 s sample gap carries a hidden event at its
+    // start. That sentinel is INSIDE the sighting window, so it stays
+    // authoritative — the ship is dark for the whole gap.
+    const dark = spotStateAt({
+      role: "enemy",
+      t: 25,
+      lastSampleT: 9,
+      vision: [vision(9, 5, false)],
+    });
+    expect(dark.spot).toBe(false);
   });
 });
 

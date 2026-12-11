@@ -2784,14 +2784,22 @@ const RECORDED_DOLLY_MIN = -40;
     watch(
       () => props.replayPath,
       async (path) => {
-        if (!path) {
-          ctx.visionByEntity = new Map();
-          return;
-        }
+        // Drop the previous replay's stream SYNCHRONOUSLY: a replay switch
+        // re-runs rebuildActors while this decode is still in flight, and
+        // BigWorld entity ids recycle — indexing the old battle's events
+        // against the new roster would light the wrong ships for the window
+        // the decode needs.
+        ctx.visionEvents = null;
+        ctx.visionByEntity = new Map();
+        if (!path) return;
         const events = await loadVisionEvents(path);
         // A replay switch may have landed while this decode ran: publish only
         // when the playhead's replay is still the one asked for.
         if (props.replayPath !== path) return;
+        // The RAW events stay on the context (clearActors leaves them alone);
+        // rebuildActors re-indexes from them, so a roster / encyclopedia
+        // arrival after this decode cannot wipe the enemy half of the badge.
+        ctx.visionEvents = events;
         ctx.visionByEntity = indexVisionByEntity(events);
         // The badge is label CONTENT: re-run one marker pass so a replay that
         // was already paused on screen picks the events up immediately

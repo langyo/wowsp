@@ -54,8 +54,6 @@ export interface FiringBloom {
   t0: number;
   /** Bloom end (t0 + FIRING_BLOOM_S). */
   t1: number;
-  /** Shell family of the salvo (drives the icon); null when unresolved. */
-  ammo: string | null;
 }
 
 /** One ship's sighting reading at one instant. */
@@ -73,10 +71,14 @@ export interface SpotState {
 /** entityId → that ship's main-battery firing blooms, time-sorted. */
 export type FiringBloomIndex = Map<number, FiringBloom[]>;
 
-/** Salvo grouping window: the barrels of one click leave the muzzle a few
- *  tenths of a second apart; anything wider is a separate salvo (the same
- *  cut shipStatusModel's SALVO_WINDOW_S uses). */
-const SALVO_WINDOW_S = 0.6;
+/** Salvo grouping window, anchored at the BURST's first shell: the barrels of
+ *  one click arrive as several packs 0.1–0.3 s apart (sequential turret fire —
+ *  the same evidence fire_dataset.rs groups on), so a 2.0 s window keeps one
+ *  click whole. Anchoring at the burst start (not the last shell) also bounds
+ *  the bloom: sustained rolling fire opens a fresh bloom per burst and the 灭点
+ *  countdown restarts with it, exactly like the game's shot timer. The same
+ *  2.0 s cut shipStatusModel / tactical actions use. */
+const SALVO_WINDOW_S = 2;
 
 /** Whether one shell belongs to a main-battery firing bloom: a ship gun
  *  (muzzle near the water) fired from a main-battery barrel id. */
@@ -110,20 +112,18 @@ export function buildFiringBloomIndex(
   for (const sh of launches) {
     if (!isMainBatteryShell(sh)) continue;
     const last = lastByOwner.get(sh.ownerId);
-    if (last && sh.time - last.t1 <= SALVO_WINDOW_S) {
-      // A later barrel of the same salvo: extend the grouping cursor instead
-      // of opening a second bloom.
-      last.t1 = sh.time;
-      continue;
-    }
-    const bloom: FiringBloom = { t0: sh.time, t1: sh.time, ammo: null };
+    // The grouping cursor is the BURST's first shell: every shell within the
+    // window of that start belongs to the same click, while anything later —
+    // the next click of a rolling broadside — opens its own bloom.
+    if (last && sh.time - last.t0 <= SALVO_WINDOW_S) continue;
+    const bloom: FiringBloom = { t0: sh.time, t1: sh.time };
     const blooms = out.get(sh.ownerId);
     if (blooms) blooms.push(bloom);
     else out.set(sh.ownerId, [bloom]);
     lastByOwner.set(sh.ownerId, bloom);
   }
-  // Close every bloom: the grouping cursor held the LAST shell, while the
-  // exposition window runs a full FIRING_BLOOM_S from the first.
+  // Close every bloom: the exposition window runs a full FIRING_BLOOM_S
+  // from its first shell.
   for (const blooms of out.values()) {
     for (const b of blooms) b.t1 = b.t0 + FIRING_BLOOM_S;
   }
@@ -170,13 +170,16 @@ function explicitVisibleAt(
   }
   const ev = vision[lo - 1];
   if (!ev) return null;
-  // The event that OPENED the current sighting arrives together with (or a
-  // beat before) the first sample of that sighting, so "older than the last
-  // sample" cannot by itself mean "stale". What separates the two cases is
-  // the gap: a sighting whose samples stopped ticking past UNSEEN_GAP_S is
-  // over no matter what the last event said, while anything inside the live
-  // window is exactly what the stream is authoritative about.
-  if (t - lastSampleT > UNSEEN_GAP_S) return false;
+  // An event older than the sighting window (the last observed sample minus
+  // the gap) belongs to an EARLIER sighting: no opinion — the sample-gap rule
+  // decides. This covers both stale directions: a leftover `visible` from the
+  // previous sighting cannot pin a long-gone hull lit, and a leftover
+  // `hidden` cannot darken a hull that is streaming position samples again.
+  // Inside the window the stream is authoritative in BOTH directions — the
+  // 89/89 evidence (every >4 s sample gap has a hidden event at its start)
+  // says it agrees with the gap rule; when a decoder miss makes them
+  // disagree, the explicit call wins.
+  if (ev.time < lastSampleT - UNSEEN_GAP_S) return null;
   return ev.visible;
 }
 

@@ -413,8 +413,17 @@ export interface MapInternals extends MapInternalsDeps {
    *  shell-launch stream. */
   firingBlooms: FiringBloomIndex;
   /** entityId → vision events (E11 updateMinimapVisionInfo), time-sorted —
-   *  the enemy half of the badge: the server's explicit spot/unspot calls. */
+   *  the enemy half of the badge: the server's explicit spot/unspot calls.
+   *  DERIVED from the retained raw `visionEvents`; cleared with the actors
+   *  and rebuilt by rebuildActors (see below). */
   visionByEntity: Map<number, VisionEvent[]>;
+  /** The raw vision stream as loaded for THIS replay (null until the loader
+   *  resolves). DELIBERATELY survives clearActors: rebuildActors re-fires on
+   *  encyclopedia / roster arrivals that land after the seconds-scale decode,
+   *  and re-indexes from here — dropping it with the actors would silently
+   *  degrade the enemy half of the badge to the sample-gap rule for the rest
+   *  of the session. */
+  visionEvents: readonly VisionEvent[] | null;
   /** Scratch orientation basis for in-flight shells/torpedoes. */
   _shellUp: THREE.Vector3;
   _shellDir: THREE.Vector3;
@@ -654,6 +663,7 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     shipStatus: new Map(),
     firingBlooms: new Map(),
     visionByEntity: new Map(),
+    visionEvents: null,
     _shellUp: new THREE.Vector3(0, 1, 0),
     _shellDir: new THREE.Vector3(),
     lockLine: null,

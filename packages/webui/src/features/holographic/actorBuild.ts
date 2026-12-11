@@ -39,7 +39,7 @@ import { updateLabelPositions } from "./labelOverlay";
 import { buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
 import { buildPlaneTrails, buildPlaneCloud, buildPlaneFormations, resolvePlaneCarriers } from "./planeWarfare";
 import { buildShipStatusIndex } from "./shipStatusModel";
-import { buildFiringBloomIndex } from "./spotting";
+import { buildFiringBloomIndex, indexVisionByEntity } from "./spotting";
 import { shipLiveStats } from "@/features/replay/shipLiveStats";
 import {
   peakHpOf,
@@ -340,12 +340,14 @@ export function rebuildActors(ctx: MapInternals) {
     shipTypes,
   });
 
-  // 点亮 badge, ally/self half (spotting.ts): main-battery firing blooms per
-  // ship. Static per replay, so they build once here with the actors and are
-  // only QUERIED per playhead tick. The enemy half (the E11 vision stream)
-  // arrives through its own IPC side-command — see HolographicMap's vision
-  // loader; the two halves meet in markerUpdate's per-tick query.
+  // 点亮 badge (spotting.ts): the ally/self half — main-battery firing
+  // blooms — builds from the shell stream; the enemy half re-indexes from the
+  // raw vision events the loader retained on the context (clearActors wiped
+  // the derived index, and rebuildActors re-fires on encyclopedia / roster
+  // arrivals that routinely land AFTER the seconds-scale decode). Both are
+  // static per replay: built here, only QUERIED per playhead tick.
   ctx.firingBlooms = buildFiringBloomIndex(ctx.props.shellLaunches);
+  ctx.visionByEntity = indexVisionByEntity(ctx.visionEvents);
 
   // Fighter-patrol wards (receive_wardAdded): flat rings at the patrol
   // centre. World metres map straight onto scene units — position (x, h,

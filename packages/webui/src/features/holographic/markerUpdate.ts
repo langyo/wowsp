@@ -333,10 +333,19 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
       continue;
     }
     // Show the dot marker even before the ship model loads; hide only
-    // when model is missing entirely (not dot, not loaded).
+    // when model is missing entirely (not dot, not loaded). Nothing renderable
+    // means nothing readable either: drop the sighting fields with the rest
+    // of the card, or the previous tick's badge would linger on the label
+    // object until content next becomes due.
     const hasModel = marker.userData.modelLoaded as boolean;
     const hasDot = marker.userData.isDot as boolean;
-    if (!hasModel && !hasDot) continue;
+    if (!hasModel && !hasDot) {
+      if (label) {
+        label.spotted = false;
+        label.spotRemain = null;
+      }
+      continue;
+    }
     if (dead) {
       if (ghostBox) {
         ghostBox.visible = true;

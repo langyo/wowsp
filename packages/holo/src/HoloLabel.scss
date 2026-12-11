@@ -122,6 +122,11 @@
     align-items: center;
     gap: 0.3rem;
     width: 100%;
+    /* The root box no longer clips (the 点亮 badge hangs off its right edge —
+       see the root comment), so the HP row carries its own budget: an
+       over-wide "999,999 / 999,999" readout clips HERE instead of painting
+       past the plaque. */
+    overflow: hidden;
     color: var(--label-ink-hp);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.7em;
