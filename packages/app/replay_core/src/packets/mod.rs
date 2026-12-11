@@ -289,6 +289,13 @@ pub struct DecodedReplay {
     /// fail the decoder's plausibility gates: the element layout is
     /// def-derived and not yet wire-verified against a 15.8+ ASW capture.
     pub depth_charges: Vec<wowsp_tauri_shared::DepthChargeLaunch>,
+    /// Airstrike bomb-pack launches (`receivePlaneProjectilePack` on the
+    /// avatar, E29) — the HE/AP bombs of CV strikes and the operation
+    /// call-bombers consumables. Empty on versions whose exposed id isn't
+    /// pinned or whose payloads fail the decoder's plausibility gates: the
+    /// pack layout is def-derived and not yet wire-verified against a 15.8+
+    /// CV / operation capture.
+    pub plane_bombs: Vec<wowsp_tauri_shared::PlaneBombLaunch>,
     /// Homing-torpedo guidance updates (`receiveTorpedoDirection`).
     pub torpedo_steers: Vec<wowsp_tauri_shared::TorpedoSteer>,
     /// Capture-zone progress streams (NestedPropertyUpdate 0x23, entity
@@ -805,10 +812,11 @@ use events::{
     decode_chat_message, decode_consumable_used, decode_damage_stat, decode_depth_charges,
     decode_explosions, decode_gun_overheated, decode_minimap_squadron_add,
     decode_minimap_squadron_move, decode_minimap_vision, decode_plane_death,
-    decode_shield_damage_info, decode_shot_kills, decode_squadron_add, decode_squadron_consumable,
-    decode_squadron_damage, decode_squadron_deactivate, decode_squadron_health,
-    decode_squadron_notify, decode_squadron_planes_health, decode_squadron_throttle,
-    decode_squadron_update, decode_torpedo_directions, decode_torpedo_salvos, decode_ward_added,
+    decode_plane_projectile_packs, decode_shield_damage_info, decode_shot_kills,
+    decode_squadron_add, decode_squadron_consumable, decode_squadron_damage,
+    decode_squadron_deactivate, decode_squadron_health, decode_squadron_notify,
+    decode_squadron_planes_health, decode_squadron_throttle, decode_squadron_update,
+    decode_torpedo_directions, decode_torpedo_salvos, decode_ward_added,
 };
 use frames::walk_frames;
 #[cfg(test)]

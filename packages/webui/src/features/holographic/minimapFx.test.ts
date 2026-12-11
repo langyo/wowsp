@@ -6,6 +6,8 @@ import {
   depthChargeYAt,
   DEPTH_CHARGE_LIFE_S,
   DEPTH_CHARGE_SINK_M_S,
+  strikeZoneEndT,
+  strikeZoneTint,
   planeRawPosAt,
   planeSmoothPosAt,
   TORPEDO_SPEED_UNITS_S,
@@ -221,5 +223,24 @@ describe("depth charges (sink model)", () => {
     expect(depthChargeEndT(10, null)).toBe(10 + DEPTH_CHARGE_LIFE_S);
     // A kill timestamp before the drop is ignored, not honoured.
     expect(depthChargeEndT(10, 9)).toBe(10 + DEPTH_CHARGE_LIFE_S);
+  });
+});
+
+describe("strike zones (tint + countdown)", () => {
+  it("tints by the ordnance's team against the recorder's own", () => {
+    // Recorder on team 1: same side green, other side red, unknown grey.
+    expect(strikeZoneTint(1, 1)).toBe("ally");
+    expect(strikeZoneTint(0, 1)).toBe("enemy");
+    expect(strikeZoneTint(null, 1)).toBe("unknown");
+    // Recorder on team 0 flips both tints.
+    expect(strikeZoneTint(0, 0)).toBe("ally");
+    expect(strikeZoneTint(1, 0)).toBe("enemy");
+  });
+
+  it("runs the countdown from the broadcast to the impact plus a linger", () => {
+    expect(strikeZoneEndT(100, 8)).toBe(108.8);
+    // A negative timeLeft (a malformed pack that passed the gates) never
+    // extends the marker into the past.
+    expect(strikeZoneEndT(100, -3)).toBe(100.8);
   });
 });

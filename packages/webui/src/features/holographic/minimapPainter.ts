@@ -43,6 +43,7 @@ import {
   drawDepthTag,
   isSubmergedSub,
   planeSmoothPosAt,
+  STRIKE_TINT_CSS,
   TORPEDO_TRI_PX_ENLARGED,
   TORPEDO_TRI_PX_THUMB,
   torpedoPosAt,
@@ -353,6 +354,46 @@ function drawDepthCharges(
     g.lineWidth = 0.8;
     g.fill();
     g.stroke();
+  }
+}
+
+/** Consumable strike zones on the 2D map (the 3D hollow square/circle's
+ *  plan-view twin): the tinted outline at the aim area with the impact
+ *  countdown beside it for timed kinds. Same lifetime as the 3D marker
+ *  (t0 → endT, minimapFx), so the two views never disagree on whether a
+ *  strike is inbound. */
+function drawStrikeZones(
+  g: CanvasRenderingContext2D,
+  ctx: MapInternals,
+  t: number,
+  projX: (x: number) => number,
+  projZ: (zScene: number) => number,
+): void {
+  // World→canvas scale, off the (affine) projector itself.
+  const pxPerUnit = projX(1) - projX(0);
+  for (const z of ctx.strikeZones) {
+    if (t < z.t0 - 0.3 || t > z.endT) continue;
+    const px = projX(z.x);
+    const py = projZ(-z.z);
+    g.strokeStyle = STRIKE_TINT_CSS[z.tint];
+    g.lineWidth = 1.4;
+    if (z.shape === "circle") {
+      g.beginPath();
+      g.arc(px, py, (z.d / 2) * pxPerUnit, 0, Math.PI * 2);
+      g.stroke();
+    } else {
+      const hw = (z.w / 2) * pxPerUnit;
+      const hh = (z.d / 2) * pxPerUnit;
+      g.strokeRect(px - hw, py - hh, hw * 2, hh * 2);
+    }
+    if (Number.isFinite(z.endT)) {
+      const secs = Math.max(0, Math.ceil(z.endT - t));
+      g.fillStyle = STRIKE_TINT_CSS[z.tint];
+      g.font = "bold 8px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(secs + " s", px, py - (z.d / 2) * pxPerUnit - 6);
+    }
   }
 }
 
@@ -876,6 +917,7 @@ export function drawMinimap(
   // salvo reads as markers instead of burying the fleet.
   drawTorpedoes(c2d, ctx, t, wx, wz, TORPEDO_TRI_PX_THUMB);
   drawDepthCharges(c2d, ctx, t, wx, wz, 2);
+  drawStrikeZones(c2d, ctx, t, wx, wz);
 
   // Camera frustum — hidden while the enlarged 2D view covers the
   // scene: the 3D camera is not what the user is looking at (and the
@@ -1358,6 +1400,7 @@ export function paintEnlargedMap(
   // wedges, which buried the fleets under a full salvo.
   drawTorpedoes(g, ctx, t, zwx, zwz, TORPEDO_TRI_PX_ENLARGED);
   drawDepthCharges(g, ctx, t, zwx, zwz, 3);
+  drawStrikeZones(g, ctx, t, zwx, zwz);
   // AI fire-suggestion overlay (G4-b) — rings / dashed fire lines /
   // target reticles over the glyphs, through the same projection.
   drawDecisionSuggestions(g, ctx, t, zwx, zwz, rotRad, DECISION_TEAM_PROB_MIN);

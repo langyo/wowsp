@@ -1127,6 +1127,143 @@ pub(super) fn decode_depth_charges(
     out
 }
 
+/// Decode `receivePlaneProjectilePack` args (E29): the HE/AP bomb packs of
+/// the area-bombing family — CV strikes AND the operation call-bombers
+/// consumables (incl. the PvE submarine bomber skill, the most common
+/// reporter-visible case). A u8 pack count, each pack a 29-byte header
+/// `{u32 bombParamsID, i32 squadronID, VECTOR3 squadronToTarget, f32
+/// fallTime, f32 timeLeft, u8 count}`, then per bomb a fixed 15-byte
+/// element `{u16 shotID, VECTOR3 impactPoint, u8 planeIndex}` — no nullable
+/// dicts (a bomb neither maneuvers nor acoustic-homes).
+///
+/// DEFENSIVE VALIDATION — read before trusting a single decoded pack: the
+/// layout above is def-derived (E29 pinned the alias.xml types) but has NOT
+/// been verified end-to-end on the wire yet (the local corpus carries no
+/// 15.8+ CV / operation capture, so E29's honesty note stands). A misparse
+/// must degrade to "no bombs decoded" — never panic, never poison the other
+/// event streams — so every parsed field is checked and the WHOLE call is
+/// rejected (returns an empty Vec) when anything is implausible: a
+/// non-finite float anywhere, |x| or |z| of squadronToTarget or any
+/// impactPoint beyond 50 000 (the largest map is a fraction of that), the
+/// target y outside [-200, 2000] (bombs may target points well above sea
+/// level, unlike depth charges), a pack declaring more than 24 bombs (a
+/// real squadron salvo drops at most a couple of dozen), or fallTime /
+/// timeLeft outside [0, 40] (a strike never hangs in the air that long).
+/// Truncation keeps the packs decoded so far (the depth-charge decoder's
+/// behaviour: a torn element list keeps its own pack with the impacts
+/// decoded before the tear).
+/// Impact y is finiteness-only — a bomb may hit a superstructure above the
+/// waterline and the def carries no altitude contract for it. Relax the
+/// guards only once a verified capture pins the layout.
+pub(super) fn decode_plane_projectile_packs(
+    time: f32,
+    args: &[u8],
+) -> Vec<wowsp_tauri_shared::PlaneBombLaunch> {
+    // Positional bounds per the doc comment; impact y is finiteness-only.
+    fn plausible_xz(v: f32) -> bool {
+        v.is_finite() && v.abs() <= 50_000.0
+    }
+    fn plausible_descent(v: f32) -> bool {
+        v.is_finite() && (0.0..=40.0).contains(&v)
+    }
+    fn plausible_target_y(v: f32) -> bool {
+        v.is_finite() && (-200.0..=2000.0).contains(&v)
+    }
+    let mut out = Vec::new();
+    let Some(&packs) = args.first() else {
+        return out;
+    };
+    let mut off = 1usize;
+    for _ in 0..packs {
+        if off + 29 > args.len() {
+            break;
+        }
+        let Some(bomb_params_id) = read_bytes(args, off).map(u32::from_le_bytes) else {
+            break;
+        };
+        let Some(squadron_id) = read_bytes(args, off + 4).map(i32::from_le_bytes) else {
+            break;
+        };
+        let Some(x) = read_bytes(args, off + 8).map(f32::from_le_bytes) else {
+            break;
+        };
+        let Some(y) = read_bytes(args, off + 12).map(f32::from_le_bytes) else {
+            break;
+        };
+        let Some(z) = read_bytes(args, off + 16).map(f32::from_le_bytes) else {
+            break;
+        };
+        let Some(fall_time) = read_bytes(args, off + 20).map(f32::from_le_bytes) else {
+            break;
+        };
+        let Some(time_left) = read_bytes(args, off + 24).map(f32::from_le_bytes) else {
+            break;
+        };
+        let count = args[off + 28] as usize;
+        if count > 24 {
+            // A real squadron salvo never carries this many — the offset
+            // math has desynced onto a foreign payload; drop the whole call.
+            return Vec::new();
+        }
+        // Plausibility gate on the header BEFORE walking its elements: any
+        // implausible value rejects the WHOLE call (already-decoded packs
+        // included) — a half-decoded misparse is worse than none.
+        if !(plausible_xz(x) && plausible_target_y(y) && plausible_xz(z)) {
+            return Vec::new();
+        }
+        if !(plausible_descent(fall_time) && plausible_descent(time_left)) {
+            return Vec::new();
+        }
+        off += 29;
+        let mut launch = wowsp_tauri_shared::PlaneBombLaunch {
+            time,
+            bomb_params_id,
+            squadron_id,
+            x,
+            y,
+            z,
+            fall_time,
+            time_left,
+            impacts: Vec::with_capacity(count),
+        };
+        for _ in 0..count {
+            if off + 15 > args.len() {
+                // Torn tail: keep the pack with the impacts decoded before
+                // the tear (the depth-charge decoder's prefix behaviour).
+                break;
+            }
+            let Some(shot_id) = read_bytes(args, off).map(u16::from_le_bytes) else {
+                break;
+            };
+            let Some(ix) = read_bytes(args, off + 2).map(f32::from_le_bytes) else {
+                break;
+            };
+            let Some(iy) = read_bytes(args, off + 6).map(f32::from_le_bytes) else {
+                break;
+            };
+            let Some(iz) = read_bytes(args, off + 10).map(f32::from_le_bytes) else {
+                break;
+            };
+            let plane_index = args[off + 14];
+            // Same whole-call gate as the header: finiteness everywhere and
+            // the |x|/|z| magnitude bound.
+            if !(plausible_xz(ix) && iy.is_finite() && plausible_xz(iz)) {
+                return Vec::new();
+            }
+            launch.impacts.push(wowsp_tauri_shared::PlaneBombImpact {
+                shot_id,
+                x: ix,
+                y: iy,
+                z: iz,
+                plane_index,
+            });
+            off += 15;
+        }
+        out.push(launch);
+    }
+    out
+}
+
 /// Consume one nullable fixed dict of `body` bytes: flag 0 → skipped; flag 1
 /// → consume the body; any other flag → the dict body starts AT the flag byte
 /// (the reference rewinds one byte and parses), so only `body - 1` more bytes

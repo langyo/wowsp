@@ -11,7 +11,8 @@ import { shellAmmoOf } from "./tactical/shellTypes";
 import { buildPropMarker } from "./propMarker";
 import { resolvePropModelUrl } from "./modelLoader";
 import { sampleAt } from "./trajectoryMath";
-import { DEPTH_CHARGE_LIFE_S, depthChargeEndT } from "./minimapFx";
+import { DEPTH_CHARGE_LIFE_S, depthChargeEndT, strikeZoneEndT, strikeZoneTint, STRIKE_TINT_NUM } from "./minimapFx";
+import { SEA_SURFACE_Y } from "./depthGauge";
 import { resolveRoleQuick, type MapInternals } from "./mapInternals";
 import type { EntityTrajectory, ExplosionEvent, ShotKillEvent, TorpedoSteer } from "@/api";
 
@@ -362,6 +363,107 @@ export function buildTorpedoTraces(
 /** Orange of the depth-charge marker (the HUD fire tint) — the canvas twin
  *  lives in minimapFx's DEPTH_CHARGE_COLOR_CSS; change both together. */
 export const DEPTH_CHARGE_COLOR_NUM = 0xff9f43;
+
+/** Impact-extent padding (world m) for the bombing-rect marker: the wire's
+ *  per-bomb impact points ARE the aim spread — the marker hugs them with a
+ *  little water on every side instead of guessing a fixed reticle size
+ *  (squadron size / drop altitude make the real areas vary). */
+export const STRIKE_RECT_PAD_M = 25;
+/** Fallback area for a pack whose impacts did not spread (a single impact
+ *  point): the game's bombing reticle is roughly this across. */
+export const STRIKE_RECT_FALLBACK_M = 130;
+
+/** Consumable strike zones: one hollow area outline + label sprite per
+ *  plane-bomb pack (user request 2026-12-11 — any consumable-projected
+ *  ordnance onto a designated area renders like the smoke markers, but
+ *  hollow + square, with a countdown, a what-is-this label and the firing
+ *  side's tint). The rect hugs the pack's impact-point extent; the tint
+ *  joins the pack's squadron to its entity's team slot. World-sized on
+ *  purpose: the zone IS a patch of water, not a screen overlay. */
+export function buildStrikeZones(ctx: MapInternals, scene: THREE.Scene) {
+  if ((ctx.props.planeBombs?.length ?? 0) === 0) return;
+  const squadronTeam = new Map<number, number | null>();
+  for (const tr of ctx.props.trajectories) {
+    if (tr.kind?.entityType !== 4) continue;
+    squadronTeam.set(tr.entityId, tr.kind.teamId ?? null);
+  }
+  for (const pb of ctx.props.planeBombs ?? []) {
+    // Impact-point extent → the marker's rect (axis-aligned: the wire
+    // carries no run-direction; the spread itself is the information).
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const im of pb.impacts) {
+      minX = Math.min(minX, im.x); maxX = Math.max(maxX, im.x);
+      minZ = Math.min(minZ, im.z); maxZ = Math.max(maxZ, im.z);
+    }
+    let w = STRIKE_RECT_FALLBACK_M;
+    let d = STRIKE_RECT_FALLBACK_M;
+    if (pb.impacts.length > 0 && Number.isFinite(minX)) {
+      w = Math.max(60, maxX - minX + STRIKE_RECT_PAD_M * 2);
+      d = Math.max(60, maxZ - minZ + STRIKE_RECT_PAD_M * 2);
+    }
+    const tint = strikeZoneTint(
+      squadronTeam.get(pb.squadronId) ?? null,
+      ctx.arenaSelfTeam,
+    );
+    // Outline: a 5-point rect loop (closed) on the sea plane, world-sized.
+    const hw = w / 2, hd = d / 2;
+    const loopGeom = new THREE.BufferGeometry().setAttribute(
+      "position",
+      new THREE.BufferAttribute(
+        new Float32Array([
+          -hw, 0, -hd, hw, 0, -hd, hw, 0, hd, -hw, 0, hd, -hw, 0, -hd,
+        ]),
+        3,
+      ),
+    );
+    const loop = new THREE.LineLoop(
+      loopGeom,
+      new THREE.LineBasicMaterial({
+        color: STRIKE_TINT_NUM[tint],
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    );
+    loop.renderOrder = 6; // over the sea film (5), under overlay rings (7)
+    loop.frustumCulled = false;
+    loop.position.set(pb.x, SEA_SURFACE_Y, -pb.z);
+    loop.visible = false;
+    // Label sprite: what-is-this line + impact countdown, repainted only
+    // when the displayed second changes (the cap-letter sprite's gate).
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 128;
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    );
+    sprite.userData.canvas = canvas;
+    sprite.userData.text = "";
+    sprite.renderOrder = 6;
+    sprite.position.set(pb.x, SEA_SURFACE_Y + 26, -pb.z);
+    sprite.visible = false;
+    scene.add(loop);
+    scene.add(sprite);
+    ctx.strikeZones.push({
+      kind: "bomb",
+      shape: "rect",
+      w,
+      d,
+      t0: pb.time,
+      endT: strikeZoneEndT(pb.time, pb.timeLeft),
+      x: pb.x,
+      z: pb.z,
+      tint,
+      loop,
+      sprite,
+    });
+  }
+}
 
 /** Depth-charge markers: per drop an orange body dot plus the vertical
  *  leader line from the sea surface down to the sinking charge — the

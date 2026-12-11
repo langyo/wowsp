@@ -275,3 +275,51 @@ export function depthChargeEndT(t0: number, killT: number | null): number {
     ? Math.min(killT, t0 + DEPTH_CHARGE_LIFE_S)
     : t0 + DEPTH_CHARGE_LIFE_S;
 }
+
+// ── Consumable strike zones (hollow area markers) ──────────────────────
+// Any consumable-projected ordnance onto a designated area renders as ONE
+// marker grammar (user request, 2026-12-11): a hollow area outline — square
+// or round, sized by its own ordnance spread — with a countdown to impact,
+// a what-is-this label, and the firing side's tint (red enemy / green
+// ally; white stays reserved for the recorder's own ordnance — the wire
+// packs carry no owner id, only the squadron's team, so own vs ally cannot
+// be told apart yet). Plane bomb packs (receivePlaneProjectilePack, E29)
+// feed it first; minefields and special-mode missiles ride the same shape
+// when their streams land.
+export type StrikeZoneKind = "bomb" | "mine" | "missile";
+export type StrikeZoneTint = "self" | "ally" | "enemy" | "unknown";
+
+/** The firing side's tint from the ordnance's absolute team slot (0/1)
+ *  against the recorder's own: same side = ally-green, other = enemy-red,
+ *  no side known = the neutral grey. */
+export function strikeZoneTint(
+  teamId: number | null,
+  selfTeam: number,
+): StrikeZoneTint {
+  if (teamId == null) return "unknown";
+  return teamId === selfTeam ? "ally" : "enemy";
+}
+
+/** 3D material colours, one per tint (raw hex, the 3D scene's convention). */
+export const STRIKE_TINT_NUM: Record<StrikeZoneTint, number> = {
+  self: 0xffffff,
+  ally: 0x4ade80,
+  enemy: 0xcc3333,
+  unknown: 0x9aa7b5,
+};
+
+/** 2D canvas colours — the same palette in css form so the minimap's
+ *  hollow zones and countdown digits can never drift from the 3D ones. */
+export const STRIKE_TINT_CSS: Record<StrikeZoneTint, string> = {
+  self: "rgba(255, 255, 255, 0.9)",
+  ally: "rgba(74, 222, 128, 0.9)",
+  enemy: "rgba(204, 51, 51, 0.9)",
+  unknown: "rgba(154, 167, 181, 0.9)",
+};
+
+/** Marker lifetime: from the release broadcast until the bombs land (the
+ *  pack's own timeLeft already includes the fall) plus a short linger so
+ *  the splash reads. Persistent zones (minefields) use Infinity instead. */
+export function strikeZoneEndT(time: number, timeLeft: number): number {
+  return time + Math.max(0, timeLeft) + 0.8;
+}

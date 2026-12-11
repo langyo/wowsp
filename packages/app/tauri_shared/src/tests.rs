@@ -590,6 +590,7 @@ fn replay_stream_omits_empty_sections() {
         explosions: Vec::new(),
         torpedoes: Vec::new(),
         depth_charges: Vec::new(),
+        plane_bombs: Vec::new(),
         torpedo_steers: Vec::new(),
         weapon_locks: Vec::new(),
         battle_results: None,
@@ -993,6 +994,92 @@ fn depth_charge_launches_round_trip_and_default_when_absent() {
     assert!(
         !v.as_object().unwrap().contains_key("depthCharges"),
         "empty depth charges stay omitted: {v}"
+    );
+}
+
+/// Plane bombs (E29) mirror the depth-charge launch shape at pack
+/// granularity: camelCase keys, a populated ReplayStream list parses with
+/// its nested impacts, and a payload WITHOUT the field deserializes to an
+/// empty Vec via the serde default (older shells never carried the key).
+#[test]
+fn plane_bomb_launches_round_trip_and_default_when_absent() {
+    let v = round_trips(PlaneBombLaunch {
+        time: 120.5,
+        bomb_params_id: 4_158_636_752,
+        squadron_id: 631_854,
+        x: 10.25,
+        y: 25.5,
+        z: -1024.75,
+        fall_time: 6.5,
+        time_left: 3.25,
+        impacts: vec![PlaneBombImpact {
+            shot_id: 74,
+            x: 12.5,
+            y: 0.0,
+            z: -1020.25,
+            plane_index: 2,
+        }],
+    });
+    assert_exact_keys(
+        &v,
+        &[
+            "time",
+            "bombParamsId",
+            "squadronId",
+            "x",
+            "y",
+            "z",
+            "fallTime",
+            "timeLeft",
+            "impacts",
+        ],
+    );
+    assert_exact_keys(&v["impacts"][0], &["shotId", "x", "y", "z", "planeIndex"]);
+
+    // The stream list parses and re-serializes camelCase when populated.
+    let rich: ReplayStream = serde_json::from_value(serde_json::json!({
+        "trajectories": [],
+        "planeBombs": [{
+            "time": 120.5,
+            "bombParamsId": 4_158_636_752u64,
+            "squadronId": 631_854,
+            "x": 10.25,
+            "y": 25.5,
+            "z": -1024.75,
+            "fallTime": 6.5,
+            "timeLeft": 3.25,
+            "impacts": [{
+                "shotId": 74,
+                "x": 12.5,
+                "y": 0.0,
+                "z": -1020.25,
+                "planeIndex": 2,
+            }],
+        }],
+    }))
+    .expect("camelCase planeBombs payload parses");
+    assert_eq!(rich.plane_bombs.len(), 1);
+    assert_eq!(rich.plane_bombs[0].squadron_id, 631_854);
+    assert_eq!(rich.plane_bombs[0].bomb_params_id, 4_158_636_752);
+    assert_eq!(rich.plane_bombs[0].impacts.len(), 1);
+    assert_eq!(rich.plane_bombs[0].impacts[0].shot_id, 74);
+    assert_eq!(rich.plane_bombs[0].impacts[0].plane_index, 2);
+    let v = round_trips(rich);
+    assert_eq!(v["planeBombs"][0]["squadronId"], 631_854);
+    assert_eq!(v["planeBombs"][0]["fallTime"], 6.5);
+    assert_eq!(v["planeBombs"][0]["impacts"][0]["shotId"], 74);
+
+    // A payload without the field yields an empty Vec (serde default), and
+    // the empty list stays omitted on the wire (skip_serializing_if).
+    let legacy: ReplayStream = serde_json::from_value(serde_json::json!({
+        "trajectories": []
+    }))
+    .expect("payload without planeBombs parses");
+    assert!(legacy.plane_bombs.is_empty());
+    let v = round_trips(legacy);
+    assert!(
+        !v.as_object().unwrap().contains_key("planeBombs"),
+        "empty plane bombs stay omitted: {v}"
     );
 }
 

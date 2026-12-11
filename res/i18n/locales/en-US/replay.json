@@ -841,5 +841,10 @@
     "fighterCover": "Fighter cover"
   },
   "railRescanned": "Replay list rescanned · {n} replays",
-  "railRescanFailed": "Replay list could not be rescanned: {error}"
+  "railRescanFailed": "Replay list could not be rescanned: {error}",
+  "airdrop": {
+    "strike": "Airstrike",
+    "mine": "Mines",
+    "missile": "Missile"
+  }
 }

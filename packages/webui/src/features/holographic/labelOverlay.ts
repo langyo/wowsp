@@ -5,7 +5,7 @@
  * sprites and overlay ring materials.
  */
 import * as THREE from "three";
-import { CAP_SPRITE_PX, SMOKE_SPRITE_PX } from "./screenOverlays";
+import { CAP_SPRITE_PX, SMOKE_SPRITE_PX, STRIKE_SPRITE_PX } from "./screenOverlays";
 import type { SquadronPlane } from "@/api";
 import { samplesUpTo } from "./trajectoryMath";
 import { cardWingAt, planeReturningAt, wardCardAnchor } from "./planeWarfare";
@@ -434,4 +434,5 @@ export function updateOverlayScale(ctx: MapInternals) {
   for (const cl of ctx.smokeClusters) {
     if (cl.timeSprite) fitSprite(cl.timeSprite, SMOKE_SPRITE_PX, 2);
   }
+  for (const z of ctx.strikeZones) fitSprite(z.sprite, STRIKE_SPRITE_PX, 2);
 }

@@ -515,6 +515,7 @@ pub(super) fn walk_frames(
     let mut explosions: Vec<wowsp_tauri_shared::ExplosionEvent> = Vec::new();
     let mut torpedoes: Vec<wowsp_tauri_shared::TorpedoLaunch> = Vec::new();
     let mut depth_charges: Vec<wowsp_tauri_shared::DepthChargeLaunch> = Vec::new();
+    let mut plane_bombs: Vec<wowsp_tauri_shared::PlaneBombLaunch> = Vec::new();
     let mut torpedo_steers: Vec<wowsp_tauri_shared::TorpedoSteer> = Vec::new();
     for call in &methods {
         let entity_type = kinds.get(&call.entity_id).map(|k| k.entity_type);
@@ -583,6 +584,12 @@ pub(super) fn walk_frames(
             // decoding garbage, and the decoder itself shape-gates every
             // charge (the layout is def-derived, not yet wire-verified).
             depth_charges.extend(decode_depth_charges(call.time, &call.args));
+        } else if m.avatar_receive_plane_projectile_packs == Some(call.method_id) {
+            // E29 plane-projectile bomb packs: an Option id like the depth
+            // charges — an unpinned version leaves the stream empty instead
+            // of decoding garbage, and the decoder itself shape-gates every
+            // pack (the layout is def-derived, not yet wire-verified).
+            plane_bombs.extend(decode_plane_projectile_packs(call.time, &call.args));
         } else if call.method_id == m.avatar_receive_add_squadron {
             if let Some(s) = decode_squadron_add(call.time, &call.args) {
                 squadron_creates.push(s);
@@ -850,6 +857,7 @@ pub(super) fn walk_frames(
         explosions,
         torpedoes,
         depth_charges,
+        plane_bombs,
         torpedo_steers,
         cap_progress,
         weapon_locks,

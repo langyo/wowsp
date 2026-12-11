@@ -169,6 +169,55 @@ pub struct DepthChargeLaunch {
     pub armed: bool,
 }
 
+/// One bomb's impact inside an airstrike pack (`PLANE_PROJECTILE`, E29):
+/// the per-bomb element the frontend draws the impact marker and its
+/// countdown from.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaneBombImpact {
+    /// Shot id within the pack — (squadron, shot) identifies the bomb.
+    pub shot_id: u16,
+    /// Impact position (world space). x/z are decoder-bounded, y is
+    /// finiteness-only (a bomb may hit a superstructure above the
+    /// waterline).
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Index of the squadron plane that dropped this bomb.
+    pub plane_index: u8,
+}
+
+/// An airstrike pack (`receivePlaneProjectilePack` on the avatar, E29):
+/// HE/AP bombs from a squadron — the area-bombing family behind CV strikes
+/// AND the operation call-bombers consumables (incl. the PvE submarine
+/// bomber skill). One pack = one squadron attack run: the squadron→target
+/// vector plus the fall timers drive the area marker, and `impacts`
+/// carries each bomb's landing point. The wire layout is def-derived and
+/// NOT yet wire-verified: the decoder plausibility-gates every pack, so a
+/// misparse degrades to an empty stream, never garbage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaneBombLaunch {
+    pub time: f32,
+    /// GameParams id of the bomb.
+    pub bomb_params_id: u32,
+    /// Attacking squadron's PLANE_ID (joins the squadron trajectory ids).
+    pub squadron_id: i32,
+    /// Squadron → target vector (world space; the decoder bounds x/z to
+    /// ±50 000 and the target y to [-200, 2000] — bombs may target points
+    /// well above sea level).
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Total fall time of the attack run (seconds, decoder-bounded to
+    /// [0, 40]).
+    pub fall_time: f32,
+    /// Time left until impact at decode moment (seconds, same bound).
+    pub time_left: f32,
+    /// Per-bomb impact points (fixed 15-byte wire elements).
+    pub impacts: Vec<PlaneBombImpact>,
+}
+
 /// A guidance update for a homing torpedo (`receiveTorpedoDirection`): the
 /// current position and target heading of an already-launched acoustic
 /// torpedo, letting the viewer bend its track instead of drawing a straight
@@ -586,6 +635,11 @@ pub struct ReplayStream {
     /// plausibility gates.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depth_charges: Vec<DepthChargeLaunch>,
+    /// Airstrike bomb packs (`receivePlaneProjectilePack`, E29). Empty on
+    /// versions without a pinned id or whose payloads fail the decoder's
+    /// plausibility gates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plane_bombs: Vec<PlaneBombLaunch>,
     /// Homing-torpedo guidance updates (`receiveTorpedoDirection`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub torpedo_steers: Vec<TorpedoSteer>,

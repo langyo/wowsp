@@ -798,7 +798,9 @@ fn dump_squadron_consumable_windows() {
     let mut adds: std::collections::BTreeMap<u64, Vec<(f32, u32)>> =
         std::collections::BTreeMap::new();
     for a in &decoded.squadron_creates {
-        adds.entry(a.plane_id).or_default().push((a.time, a.params_id));
+        adds.entry(a.plane_id)
+            .or_default()
+            .push((a.time, a.params_id));
     }
     for v in adds.values_mut() {
         v.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
@@ -815,7 +817,11 @@ fn dump_squadron_consumable_windows() {
             None => 0,
         }
     };
-    eprintln!("[e27b] {} adds, {} consumable events", adds.len(), decoded.squadron_consumables.len());
+    eprintln!(
+        "[e27b] {} adds, {} consumable events",
+        adds.len(),
+        decoded.squadron_consumables.len()
+    );
     eprintln!("--- consumable windows (used -> next stop/interrupted, same id+plane)");
     let mut by_type: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
     let evs = &decoded.squadron_consumables;
@@ -833,12 +839,23 @@ fn dump_squadron_consumable_windows() {
         let sq = name_of(params);
         match closer {
             Some(e1) => {
-                let how = if matches!(e1.kind, wowsp_tauri_shared::SquadronConsumableKind::StopWorking) { "stop" } else { "INTERRUPTED" };
+                let how = if matches!(
+                    e1.kind,
+                    wowsp_tauri_shared::SquadronConsumableKind::StopWorking
+                ) {
+                    "stop"
+                } else {
+                    "INTERRUPTED"
+                };
                 eprintln!(
                     "  type {:2}  {}  t={:8.2} -> {:8.2}  window {:6.2}s  by {how}",
-                    e0.consumable_type, sq, e0.time, e1.time, e1.time - e0.time
+                    e0.consumable_type,
+                    sq,
+                    e0.time,
+                    e1.time,
+                    e1.time - e0.time
                 );
-            }
+            },
             None => eprintln!(
                 "  type {:2}  {}  t={:8.2} -> NEVER CLOSED",
                 e0.consumable_type, sq, e0.time
@@ -914,8 +931,7 @@ fn dump_squadron_state_methods() {
     // the shipped (14, 5, 0) method-table row: updateSquadron=132,
     // addSquadron=107 both match).
     let default_ids = "79:squadronHealth,87:squadronPlanesHealth,81:squadronDamage,57:changeThrottleMode,60:squadronConsumableUsed,74:squadronConsumableSelected,75:squadronConsumableEnabled,61:squadronConsumablePaused,63:squadronConsumableInterrupted,64:squadronConsumableStopWorking,134:planeDeath,56:squadronNotify,54:deactivateSquadron,49:squadronOutOfFuel,50:dropJato,132:updateSquadron";
-    let spec = std::env::var("WOWSP_TEST_SQSTATE_IDS")
-        .unwrap_or_else(|_| default_ids.to_string());
+    let spec = std::env::var("WOWSP_TEST_SQSTATE_IDS").unwrap_or_else(|_| default_ids.to_string());
     let ids: Vec<(i32, &str)> = spec
         .split(',')
         .filter_map(|pair| {
@@ -977,31 +993,29 @@ fn dump_squadron_state_methods() {
                 "squadronHealth" if args.len() >= 12 => {
                     let hp = f32::from_le_bytes(args[8..12].try_into().unwrap());
                     eprintln!("      hp={hp:.1}");
-                }
+                },
                 "squadronPlanesHealth" if args.len() >= 16 => {
                     let packed = u64::from_le_bytes(args[8..16].try_into().unwrap());
                     let nibbles: Vec<u8> =
                         (0..16).map(|i| ((packed >> (i * 4)) & 0xf) as u8).collect();
                     eprintln!("      packed={packed:016x} nibbles={nibbles:?}");
-                }
+                },
                 "squadronDamage" if args.len() >= 13 => {
                     let dmg = f32::from_le_bytes(args[8..12].try_into().unwrap());
                     eprintln!("      damage={dmg:.1} type={}", args[12]);
-                }
+                },
                 "changeThrottleMode" if args.len() >= 9 => {
                     eprintln!("      mode={}", args[8] as i8);
-                }
+                },
                 "planeDeath" if args.len() >= 12 => {
-                    let pfx16 =
-                        u16::from_le_bytes(args[8..10].try_into().unwrap());
-                    let pfx32 =
-                        u32::from_le_bytes(args[8..12].try_into().unwrap());
+                    let pfx16 = u16::from_le_bytes(args[8..10].try_into().unwrap());
+                    let pfx32 = u32::from_le_bytes(args[8..12].try_into().unwrap());
                     eprintln!(
                         "      arrayPrefix u16={pfx16} u32={pfx32} remaining_bytes={}",
                         args.len() - 8
                     );
-                }
-                _ => {}
+                },
+                _ => {},
             }
         }
     }
@@ -1131,12 +1145,12 @@ fn dump_sq_planes_health_series() {
             // EntityCreate with type 1 would too.
             0x01 if payload.len() >= 4 => {
                 avatars.insert(i32::from_le_bytes(payload[0..4].try_into().unwrap()));
-            }
+            },
             0x05 if payload.len() >= 6 => {
                 if i16::from_le_bytes(payload[4..6].try_into().unwrap()) == 1 {
                     avatars.insert(i32::from_le_bytes(payload[0..4].try_into().unwrap()));
                 }
-            }
+            },
             0x08 if payload.len() >= 12 => {
                 let eid = i32::from_le_bytes(payload[0..4].try_into().unwrap());
                 let mid = i32::from_le_bytes(payload[4..8].try_into().unwrap());
@@ -1156,10 +1170,8 @@ fn dump_sq_planes_health_series() {
                     // receive_addSquadron: u32 paramsID, u8 totalNumPlanes,
                     // i64 planeID, ... (see decode_squadron_add).
                     "add" if args.len() >= 31 => {
-                        ev["planeId"] =
-                            u64::from_le_bytes(args[5..13].try_into().unwrap()).into();
-                        ev["paramsId"] =
-                            u32::from_le_bytes(args[0..4].try_into().unwrap()).into();
+                        ev["planeId"] = u64::from_le_bytes(args[5..13].try_into().unwrap()).into();
+                        ev["paramsId"] = u32::from_le_bytes(args[0..4].try_into().unwrap()).into();
                         ev["totalNumPlanes"] = args[4].into();
                         ev["numPlanes"] = args[18].into();
                         ev["hex"] = args
@@ -1167,49 +1179,45 @@ fn dump_sq_planes_health_series() {
                             .map(|b| format!("{b:02x}"))
                             .collect::<String>()
                             .into();
-                    }
+                    },
                     "upd" if args.len() >= 13 => {
                         ev["dt"] = f32::from_le_bytes(args[8..12].try_into().unwrap()).into();
                         ev["count"] = args[12].into();
-                    }
+                    },
                     "hp" if args.len() >= 12 => {
                         ev["hp"] = f32::from_le_bytes(args[8..12].try_into().unwrap()).into();
-                    }
+                    },
                     "packed" if args.len() >= 16 => {
-                        ev["packed"] =
-                            u64::from_le_bytes(args[8..16].try_into().unwrap()).into();
-                    }
+                        ev["packed"] = u64::from_le_bytes(args[8..16].try_into().unwrap()).into();
+                    },
                     "dmg" if args.len() >= 13 => {
-                        ev["damage"] =
-                            f32::from_le_bytes(args[8..12].try_into().unwrap()).into();
+                        ev["damage"] = f32::from_le_bytes(args[8..12].try_into().unwrap()).into();
                         ev["hitType"] = args[12].into();
-                    }
+                    },
                     "thr" if args.len() >= 9 => {
                         ev["mode"] = (args[8] as i8).into();
-                    }
+                    },
                     "death" if args.len() >= 9 => {
                         let n = args[8] as usize;
                         let idx_end = (9 + n).min(args.len());
                         ev["dead"] = args[9..idx_end].to_vec().into();
                         if args.len() >= 18 + n {
                             ev["reason"] = args[9 + n].into();
-                            ev["attacker"] = i64::from_le_bytes(
-                                args[10 + n..18 + n].try_into().unwrap(),
-                            )
-                            .into();
+                            ev["attacker"] =
+                                i64::from_le_bytes(args[10 + n..18 + n].try_into().unwrap()).into();
                         }
-                    }
+                    },
                     "deact" | "notify" if args.len() >= 9 => {
                         ev["v"] = args[8].into();
-                    }
+                    },
                     "consUsed" | "consInt" | "consStop" if args.len() >= 9 => {
                         ev["ctype"] = args[8].into();
-                    }
-                    _ => {}
+                    },
+                    _ => {},
                 }
                 events.push(ev);
-            }
-            _ => {}
+            },
+            _ => {},
         }
     }
     let out_dir = concat!(
@@ -1752,6 +1760,336 @@ fn walk_frames_collects_depth_charge_packs() {
     assert_eq!(off.method_histogram.len(), decoded.method_histogram.len());
 }
 
+// ── E29 plane-projectile bomb packs (receivePlaneProjectilePack) ─────────────
+//
+// The wire layout is the area-bombing sibling of the depth-charge packs: a
+// 29-byte pack header (u32 bombParamsID, i32 squadronID, VECTOR3
+// squadronToTarget, f32 fallTime, f32 timeLeft, u8 count), then per bomb a
+// fixed 15-byte element (u16 shotID, VECTOR3 impactPoint, u8 planeIndex) —
+// no nullable dicts. E29 pinned the layout from the defs — no 15.8+ CV /
+// operation capture exists in the corpus yet, so the fixtures below also
+// pin the decoder's defensive behaviour: truncation keeps the decoded
+// prefix, implausible values reject the whole call.
+
+/// Build one receivePlaneProjectilePack pack: header + per-bomb elements.
+fn plane_bomb_pack(
+    bomb_params: u32,
+    squadron: i32,
+    target: (f32, f32, f32),
+    fall: f32,
+    left: f32,
+    bombs: &[(f32, f32, f32, u16, u8)],
+) -> Vec<u8> {
+    let mut p = Vec::new();
+    p.extend_from_slice(&bomb_params.to_le_bytes());
+    p.extend_from_slice(&squadron.to_le_bytes());
+    p.extend_from_slice(&target.0.to_le_bytes()); // squadronToTarget
+    p.extend_from_slice(&target.1.to_le_bytes());
+    p.extend_from_slice(&target.2.to_le_bytes());
+    p.extend_from_slice(&fall.to_le_bytes()); // fallTime
+    p.extend_from_slice(&left.to_le_bytes()); // timeLeft
+    p.push(bombs.len() as u8);
+    for (x, y, z, shot, plane) in bombs {
+        p.extend_from_slice(&shot.to_le_bytes()); // shotID
+        p.extend_from_slice(&x.to_le_bytes()); // impactPoint
+        p.extend_from_slice(&y.to_le_bytes());
+        p.extend_from_slice(&z.to_le_bytes());
+        p.push(*plane); // planeIndex
+    }
+    p
+}
+
+/// Two packs decode field-for-field: each pack keeps its own header
+/// (params/squadron/target/timers) and each bomb its own impact point,
+/// shot id and plane index.
+#[test]
+fn decodes_plane_bomb_packs() {
+    let mut args = Vec::new();
+    args.push(2u8); // 2 packs
+    args.extend(plane_bomb_pack(
+        4158636752,
+        631854,
+        (102.5, 30.0, -2048.25),
+        6.5,
+        4.0,
+        &[(150.0, 5.0, -2100.5, 0, 1)],
+    ));
+    args.extend(plane_bomb_pack(
+        4158636752,
+        631866,
+        (-100.0, 120.0, -500.0),
+        8.25,
+        7.75,
+        &[(-120.0, 0.0, -520.0, 0, 0), (-121.5, 2.5, -521.0, 1, 2)],
+    ));
+    let packs = decode_plane_projectile_packs(38.5, &args);
+    assert_eq!(packs.len(), 2, "both packs decode");
+    let p0 = &packs[0];
+    assert!((p0.time - 38.5).abs() < 1e-6);
+    assert_eq!(p0.bomb_params_id, 4158636752);
+    assert_eq!(p0.squadron_id, 631854);
+    assert!((p0.x - 102.5).abs() < 1e-4);
+    assert!((p0.y - 30.0).abs() < 1e-4);
+    assert!((p0.z - -2048.25).abs() < 1e-4);
+    assert!((p0.fall_time - 6.5).abs() < 1e-6);
+    assert!((p0.time_left - 4.0).abs() < 1e-6);
+    assert_eq!(p0.impacts.len(), 1);
+    assert_eq!(p0.impacts[0].shot_id, 0);
+    assert!((p0.impacts[0].x - 150.0).abs() < 1e-4);
+    assert!((p0.impacts[0].z - -2100.5).abs() < 1e-4);
+    assert_eq!(p0.impacts[0].plane_index, 1);
+    // The second pack keeps its own header, timers and bomb elements.
+    let p1 = &packs[1];
+    assert_eq!(p1.squadron_id, 631866);
+    assert!((p1.fall_time - 8.25).abs() < 1e-6);
+    assert!((p1.time_left - 7.75).abs() < 1e-6);
+    assert_eq!(p1.impacts.len(), 2);
+    assert_eq!(p1.impacts[1].shot_id, 1);
+    assert!((p1.impacts[1].y - 2.5).abs() < 1e-4);
+    assert_eq!(p1.impacts[1].plane_index, 2);
+
+    // The bounds are inclusive: a target at the exact 50 000 x / 2000 y
+    // edges and a 40.0 fall timer all stay decodable.
+    let mut edge = Vec::new();
+    edge.push(1u8);
+    edge.extend(plane_bomb_pack(
+        1,
+        2,
+        (50_000.0, 2000.0, -50_000.0),
+        40.0,
+        0.0,
+        &[(0.0, 0.0, 0.0, 7, 0)],
+    ));
+    let edge_packs = decode_plane_projectile_packs(0.0, &edge);
+    assert_eq!(edge_packs.len(), 1, "inclusive bounds stay decodable");
+    assert_eq!(edge_packs[0].impacts[0].shot_id, 7);
+}
+
+/// The decoder degrades instead of panicking: empty args, a count byte
+/// with no header behind it, a torn bomb element and a count promising
+/// more than the buffer carries all keep the decoded prefix (or nothing).
+#[test]
+fn plane_bomb_truncation_yields_prefix_without_panicking() {
+    assert!(decode_plane_projectile_packs(0.0, &[]).is_empty());
+    assert!(decode_plane_projectile_packs(0.0, &[3u8]).is_empty());
+    // A pack promising two bombs whose buffer stops mid-way through the
+    // SECOND: the pack keeps the first impact, the torn tail is dropped.
+    let mut args = Vec::new();
+    args.push(1u8);
+    args.extend(plane_bomb_pack(
+        4158636752,
+        631854,
+        (10.0, 20.0, -30.0),
+        5.0,
+        2.0,
+        &[(12.0, 0.0, -32.0, 0, 1), (14.0, 0.0, -34.0, 1, 2)],
+    ));
+    args.truncate(args.len() - 10); // tear the second bomb element
+    let packs = decode_plane_projectile_packs(1.0, &args);
+    assert_eq!(packs.len(), 1, "torn tail keeps the decoded pack");
+    assert_eq!(packs[0].impacts.len(), 1, "torn element keeps the prefix");
+    assert_eq!(packs[0].impacts[0].shot_id, 0);
+    // A count promising more than the buffer carries behaves the same.
+    let mut overpromise = Vec::new();
+    overpromise.push(1u8);
+    overpromise.extend(plane_bomb_pack(
+        1,
+        2,
+        (5.0, 0.0, -5.0),
+        1.0,
+        1.0,
+        &[(6.0, 0.0, -6.0, 2, 0)],
+    ));
+    overpromise[29] = 5; // header declares 5 bombs, 1 present (index 29 = pack count)
+    let over = decode_plane_projectile_packs(2.0, &overpromise);
+    assert_eq!(over.len(), 1, "over-promising count keeps the prefix");
+    assert_eq!(over[0].impacts[0].shot_id, 2);
+}
+
+/// The E29 element layout is def-derived, NOT wire-verified: every
+/// implausible value class rejects the WHOLE call ("no bombs decoded")
+/// instead of surfacing garbage — non-finite floats anywhere, |x|/|z|
+/// beyond 50 000, the target y outside [-200, 2000], packs claiming more
+/// than 24 bombs, and fall/time-left timers outside [0, 40].
+#[test]
+fn plane_bomb_implausible_values_reject_the_whole_call() {
+    // Patch helpers over a one-pack fixture: the pack header starts at
+    // args[1]; bomb elements follow the count byte at args[29].
+    let one_pack = |target: (f32, f32, f32), fall: f32, left: f32| {
+        let mut a = vec![1u8];
+        a.extend(plane_bomb_pack(1, 2, target, fall, left, &[]));
+        a
+    };
+    let with_bomb = |ix: f32, iy: f32, iz: f32| {
+        let mut a = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+        a[29] = 1; // the trailing 0 count sits right behind the 28-byte fixed header
+        a.extend_from_slice(&0u16.to_le_bytes()); // shotID
+        a.extend_from_slice(&ix.to_le_bytes());
+        a.extend_from_slice(&iy.to_le_bytes());
+        a.extend_from_slice(&iz.to_le_bytes());
+        a.push(0u8); // planeIndex
+        a
+    };
+    // Non-finite target position.
+    let mut nan_target = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    nan_target[9..13].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &nan_target).is_empty());
+    // Positional magnitude bounds (|x|/|z| > 50 000).
+    assert!(
+        decode_plane_projectile_packs(0.0, &with_bomb(60_000.0, 0.0, 0.0)).is_empty(),
+        "infinite-range impact x rejects"
+    );
+    assert!(decode_plane_projectile_packs(0.0, &with_bomb(0.0, 0.0, -60_000.0)).is_empty());
+    let mut wide_target = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    wide_target[17..21].copy_from_slice(&90_000.0f32.to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &wide_target).is_empty());
+    // Altitude window [-200, 2000]: bombs may target points well above sea
+    // level, but not into orbit or below the map floor.
+    let mut high_target = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    high_target[13..17].copy_from_slice(&3000.0f32.to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &high_target).is_empty());
+    let mut low_target = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    low_target[13..17].copy_from_slice(&(-300.0f32).to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &low_target).is_empty());
+    // Descent timers [0, 40].
+    let mut slow_fall = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    slow_fall[21..25].copy_from_slice(&50.0f32.to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &slow_fall).is_empty());
+    let mut negative_left = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    negative_left[25..29].copy_from_slice(&(-0.5f32).to_le_bytes());
+    assert!(decode_plane_projectile_packs(0.0, &negative_left).is_empty());
+    // Non-finite impact coordinates reject too.
+    assert!(decode_plane_projectile_packs(0.0, &with_bomb(f32::NAN, 0.0, 0.0)).is_empty());
+    assert!(decode_plane_projectile_packs(0.0, &with_bomb(0.0, f32::INFINITY, 0.0)).is_empty());
+
+    // A pack claiming 25 bombs cannot be a real squadron salvo.
+    let mut many = one_pack((0.0, 10.0, 0.0), 6.0, 3.0);
+    many[29] = 25;
+    many.extend(vec![0u8; 15]);
+    assert!(decode_plane_projectile_packs(0.0, &many).is_empty());
+
+    // The whole CALL is rejected, not just the bad pack: a valid pack
+    // followed by an implausible one decodes nothing.
+    let mut two_packs = vec![2u8];
+    two_packs.extend(plane_bomb_pack(
+        1,
+        2,
+        (5.0, 10.0, -5.0),
+        6.0,
+        3.0,
+        &[(6.0, 0.0, -6.0, 0, 1)],
+    ));
+    two_packs.extend(plane_bomb_pack(
+        1,
+        2,
+        (90_000.0, 10.0, -5.0),
+        6.0,
+        3.0,
+        &[(6.0, 0.0, -6.0, 1, 1)],
+    ));
+    assert!(decode_plane_projectile_packs(0.0, &two_packs).is_empty());
+}
+
+/// End-to-end dispatch: the frame walk lifts plane-projectile bomb packs
+/// off an AVATAR EntityMethod call under the pinned 15.8.0 id (132),
+/// ignores the same numeric id fired on other entity types (def-derived
+/// id, unverified wire — collisions must not decode), and decodes nothing
+/// when the version resolves no method table (the Option gate).
+#[test]
+fn walk_frames_collects_plane_bomb_packs() {
+    fn frame(ptype: u32, time: f32, payload: &[u8]) -> Vec<u8> {
+        let mut f = Vec::with_capacity(12 + payload.len());
+        f.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        f.extend_from_slice(&ptype.to_le_bytes());
+        f.extend_from_slice(&time.to_le_bytes());
+        f.extend_from_slice(payload);
+        f
+    }
+    fn entity_create(eid: i32, etype: i16) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&eid.to_le_bytes());
+        p.extend_from_slice(&etype.to_le_bytes());
+        p.extend_from_slice(&0i32.to_le_bytes());
+        p.extend_from_slice(&0i32.to_le_bytes());
+        p.extend_from_slice(&[0u8; 24]);
+        p
+    }
+    fn method_call(eid: i32, mid: i32, args: &[u8]) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&eid.to_le_bytes());
+        p.extend_from_slice(&mid.to_le_bytes());
+        p.extend_from_slice(&(args.len() as u32).to_le_bytes());
+        p.extend_from_slice(args);
+        p
+    }
+    const AVATAR: i32 = 700;
+    const VEHICLE: i32 = 701;
+    let mut args = Vec::new();
+    args.push(1u8);
+    args.extend(plane_bomb_pack(
+        4158636752,
+        631854,
+        (102.5, 30.0, -2048.25),
+        6.5,
+        4.0,
+        &[(150.0, 5.0, -2100.5, 3, 1)],
+    ));
+    let mut stream = Vec::new();
+    stream.extend(frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &entity_create(AVATAR, ENTITY_TYPE_AVATAR),
+    ));
+    stream.extend(frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &entity_create(VEHICLE, ENTITY_TYPE_VEHICLE),
+    ));
+    stream.extend(frame(
+        PACKET_ENTITY_METHOD,
+        30.0,
+        &method_call(AVATAR, 132, &args),
+    ));
+    // The scope guard: the SAME numeric id fired on a VEHICLE entity must
+    // not decode (other entity types carry the id with other payloads).
+    stream.extend(frame(
+        PACKET_ENTITY_METHOD,
+        31.0,
+        &method_call(VEHICLE, 132, &args),
+    ));
+
+    let profile = LayoutProfile {
+        methods: Some(method_ids_for_version(Some("15,8,0,13187581"))),
+        ..profile_for(false)
+    };
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        None,
+    );
+    assert_eq!(decoded.plane_bombs.len(), 1);
+    assert_eq!(decoded.plane_bombs[0].squadron_id, 631854);
+    assert_eq!(decoded.plane_bombs[0].bomb_params_id, 4158636752);
+    assert!((decoded.plane_bombs[0].fall_time - 6.5).abs() < 1e-6);
+    assert_eq!(decoded.plane_bombs[0].impacts[0].shot_id, 3);
+    assert!((decoded.plane_bombs[0].impacts[0].x - 150.0).abs() < 1e-4);
+    assert!((decoded.plane_bombs[0].time - 30.0).abs() < 1e-6);
+
+    // No method table (pre-0.11.6 replays): the stream stays empty even
+    // though the raw call flowed through the histogram.
+    let off = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile_for(false),
+        None,
+    );
+    assert!(off.plane_bombs.is_empty());
+    assert_eq!(off.method_histogram.len(), decoded.method_histogram.len());
+}
+
 /// Minimap squadron add/update/remove: the composite plane id's low 32
 /// bits carry the owning carrier's vehicle id.
 #[test]
@@ -1919,7 +2257,10 @@ fn decodes_squadron_consumable_streams() {
         stop.semantic,
         wowsp_tauri_shared::SquadronConsumableType::PlaneTacticalFighters
     );
-    assert_eq!(stop.kind, wowsp_tauri_shared::SquadronConsumableKind::StopWorking);
+    assert_eq!(
+        stop.kind,
+        wowsp_tauri_shared::SquadronConsumableKind::StopWorking
+    );
     assert!((stop.time - 88.5).abs() < 1e-6);
     // Unmapped byte on both branches: raw preserved, semantic Unknown(raw).
     args[8] = 57;
@@ -1935,20 +2276,24 @@ fn decodes_squadron_consumable_streams() {
         unknown.semantic,
         wowsp_tauri_shared::SquadronConsumableType::Unknown(57)
     );
-    assert!(decode_squadron_consumable(
-        0.0,
-        &args[..8],
-        wowsp_tauri_shared::SquadronConsumableKind::Used,
-        false
-    )
-    .is_none());
-    assert!(decode_squadron_consumable(
-        0.0,
-        &[0u8; 10],
-        wowsp_tauri_shared::SquadronConsumableKind::StopWorking,
-        true
-    )
-    .is_none());
+    assert!(
+        decode_squadron_consumable(
+            0.0,
+            &args[..8],
+            wowsp_tauri_shared::SquadronConsumableKind::Used,
+            false
+        )
+        .is_none()
+    );
+    assert!(
+        decode_squadron_consumable(
+            0.0,
+            &[0u8; 10],
+            wowsp_tauri_shared::SquadronConsumableKind::StopWorking,
+            true
+        )
+        .is_none()
+    );
 }
 
 /// E27d fork-smoothing fixture: byte 23 is REGENERATE_HEALTH in the Lesta
@@ -2213,18 +2558,30 @@ fn walk_frames_collects_squadron_state_streams() {
         methods: Some(method_ids_for_version(Some("15,8,0,13187581"))),
         ..profile_for(false)
     };
-    let decoded = walk_frames(&stream, &std::collections::HashSet::new(), false, &profile, None);
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        None,
+    );
     assert_eq!(decoded.squadron_health.len(), 1);
     assert_eq!(decoded.squadron_health[0].plane_id, plane_id);
     assert!((decoded.squadron_health[0].hp - 0.5).abs() < 1e-6);
     assert_eq!(decoded.squadron_planes_health.len(), 1);
-    assert_eq!(decoded.squadron_planes_health[0].packed, 0xABCD_EF01_2345_6789);
+    assert_eq!(
+        decoded.squadron_planes_health[0].packed,
+        0xABCD_EF01_2345_6789
+    );
     assert_eq!(decoded.squadron_damage.len(), 1);
     assert!((decoded.squadron_damage[0].damage - 99.25).abs() < 1e-3);
     assert_eq!(decoded.squadron_throttle.len(), 1);
     assert_eq!(decoded.squadron_throttle[0].mode, 1);
     assert_eq!(decoded.squadron_consumables.len(), 2);
-    assert_eq!(decoded.squadron_consumables[0].kind, wowsp_tauri_shared::SquadronConsumableKind::Used);
+    assert_eq!(
+        decoded.squadron_consumables[0].kind,
+        wowsp_tauri_shared::SquadronConsumableKind::Used
+    );
     assert_eq!(
         decoded.squadron_consumables[1].kind,
         wowsp_tauri_shared::SquadronConsumableKind::StopWorking
@@ -2329,9 +2686,18 @@ fn lesta_walk_normalizes_squadron_consumable_enum() {
         methods: Some(&crate::method_tables_lesta::LESTA_METHOD_IDS),
         ..profile_for(true)
     };
-    let decoded = walk_frames(&stream, &std::collections::HashSet::new(), false, &profile, None);
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        None,
+    );
     assert_eq!(decoded.squadron_consumables.len(), 2);
-    let (used, stop) = (&decoded.squadron_consumables[0], &decoded.squadron_consumables[1]);
+    let (used, stop) = (
+        &decoded.squadron_consumables[0],
+        &decoded.squadron_consumables[1],
+    );
     assert_eq!(used.consumable_type, 23);
     assert_eq!(
         used.semantic,

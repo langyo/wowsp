@@ -25,6 +25,8 @@ export const SMOKE_RING_PX = 2;
 export const WARD_RING_PX = 2;
 export const CAP_SPRITE_PX = 64;
 export const SMOKE_SPRITE_PX = 30;
+/** The strike-zone tag sprite height (CSS px) — title line + countdown. */
+export const STRIKE_SPRITE_PX = 34;
 
 /** Circle tessellation for the screen-space rings (closed loop). */
 const OVERLAY_RING_SEGMENTS = 96;
@@ -119,5 +121,31 @@ export function paintSmokeCountdown(
   c2d.shadowColor = tone === "dark" ? "rgba(255,255,255,0.85)" : "rgba(0,0,0,0.9)";
   c2d.shadowBlur = 12;
   c2d.fillText(text, canvas.width / 2, canvas.height / 2);
+  c2d.shadowBlur = 0;
+}
+
+/** Paint a consumable strike-zone tag (the hollow square/circle area
+ *  marker's label): the what-is-this line on top ("空袭" / "水雷" / …),
+ *  the impact countdown below. Ink semantics match paintCapSprite so the
+ *  tag reads over both the dark sea and the fleet beneath it. */
+export function paintStrikeZoneTag(
+  canvas: HTMLCanvasElement,
+  title: string,
+  countdown: string,
+) {
+  const c2d = canvas.getContext("2d")!;
+  c2d.clearRect(0, 0, canvas.width, canvas.height);
+  c2d.textAlign = "center";
+  c2d.textBaseline = "middle";
+  c2d.shadowColor = "rgba(0,0,0,0.9)";
+  c2d.shadowBlur = 10;
+  c2d.fillStyle = "rgba(255,255,255,0.92)";
+  c2d.font = "bold 56px sans-serif";
+  c2d.fillText(title, canvas.width / 2, canvas.height * 0.3);
+  if (countdown) {
+    c2d.font = "bold 88px sans-serif";
+    c2d.fillStyle = "rgba(251,191,36,0.95)";
+    c2d.fillText(countdown, canvas.width / 2, canvas.height * 0.72);
+  }
   c2d.shadowBlur = 0;
 }

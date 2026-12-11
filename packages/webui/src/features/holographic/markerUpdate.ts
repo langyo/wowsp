@@ -18,6 +18,7 @@ import { clampXZ } from "./sceneUtils";
 import { SHELL_TRACE_SAMPLES, shellTrailAlpha } from "./shellWarfare";
 import { hideDepthGauges, SEA_SURFACE_Y, updateDepthGauge } from "./depthGauge";
 import { depthChargeYAt } from "./minimapFx";
+import { paintStrikeZoneTag } from "./screenOverlays";
 import type { TeamRole } from "./teamColors";
 import { paintCapSprite, paintSmokeCountdown } from "./screenOverlays";
 import {
@@ -1259,6 +1260,29 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
     lineAttr.setXYZ(0, dc.x, SEA_SURFACE_Y, -dc.z);
     lineAttr.setXYZ(1, dc.x, y, -dc.z);
     lineAttr.needsUpdate = true;
+  }
+  // Consumable strike zones (the hollow square/circle area markers): live
+  // from the release broadcast to just past impact; the tag repaints only
+  // when its displayed second changes (the cap-letter sprite's gate —
+  // never a per-frame canvas redraw).
+  for (const z of ctx.strikeZones) {
+    const on = t >= z.t0 - 0.3 && t <= z.endT;
+    z.loop.visible = on;
+    z.sprite.visible = on;
+    if (!on) continue;
+    const remain = z.endT - t;
+    const secs = Number.isFinite(remain)
+      ? Math.max(0, Math.ceil(remain)) + " s"
+      : "";
+    const key = z.kind + "|" + secs;
+    if (z.sprite.userData.text === key) continue;
+    z.sprite.userData.text = key;
+    paintStrikeZoneTag(
+      z.sprite.userData.canvas as HTMLCanvasElement,
+      i18nT("replay.airdrop." + z.kind),
+      secs,
+    );
+    (z.sprite.material as THREE.SpriteMaterial).map!.needsUpdate = true;
   }
   // Fighter-patrol wards: alive between their add and remove events.
   for (const w of ctx.wardRings) {

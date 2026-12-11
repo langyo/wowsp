@@ -144,6 +144,7 @@ function makeCtx(): MapInternals {
     wardRings: [],
     torpedoMeshes: [],
     depthCharges: [],
+    strikeZones: [],
     shipStatus: new Map(),
     _shellUp: new THREE.Vector3(0, 1, 0),
     _shellDir: new THREE.Vector3(),

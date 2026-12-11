@@ -112,6 +112,7 @@ function makeCtx(pool: THREE.Object3D[]): MapInternals {
     wardRings: [],
     torpedoMeshes: [],
     depthCharges: [],
+    strikeZones: [],
     shipStatus: new Map(),
     _shellUp: new THREE.Vector3(0, 1, 0),
     _shellDir: new THREE.Vector3(),

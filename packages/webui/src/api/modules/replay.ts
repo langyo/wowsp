@@ -555,6 +555,43 @@ export interface DepthChargeLaunch {
   armed: boolean;
 }
 
+/** One bomb's impact inside an airstrike pack (PLANE_PROJECTILE, E29): the
+ *  per-bomb element the impact marker and its countdown render from. */
+export interface PlaneBombImpact {
+  shotId: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Index of the squadron plane that dropped this bomb. */
+  planeIndex: number;
+}
+
+/** An airstrike pack (receivePlaneProjectilePack on the avatar, E29): HE/AP
+ *  bombs from a squadron — the area-bombing family behind CV strikes and the
+ *  operation call-bombers consumables (incl. the PvE submarine bomber
+ *  skill). One pack = one squadron attack run: the squadron→target vector
+ *  plus the fall timers drive the area marker, impacts carry each bomb's
+ *  landing point. Mirrors wowsp_tauri_shared::PlaneBombLaunch. The wire
+ *  layout is def-derived and not yet wire-verified, so the Rust decoder
+ *  plausibility-gates every pack: a misparse degrades to an empty list,
+ *  never garbage. */
+export interface PlaneBombLaunch {
+  time: number;
+  /** GameParams id of the bomb. */
+  bombParamsId: number;
+  /** Attacking squadron's PLANE_ID (joins the squadron trajectory ids). */
+  squadronId: number;
+  /** Squadron → target vector (world space). */
+  x: number;
+  y: number;
+  z: number;
+  /** Total fall time of the attack run (seconds). */
+  fallTime: number;
+  /** Time left until impact at decode moment (seconds). */
+  timeLeft: number;
+  impacts: PlaneBombImpact[];
+}
+
 /** A guidance update for a homing torpedo (receiveTorpedoDirection). */
 export interface TorpedoSteer {
   time: number;
@@ -1069,6 +1106,9 @@ export interface ReplayStream {
   /** Depth-charge launches (receiveDepthChargesPacks, E29). Absent on
    *  versions whose exposed method id isn't pinned. */
   depthCharges?: DepthChargeLaunch[];
+  /** Airstrike bomb packs (receivePlaneProjectilePack, E29). Absent on
+   *  versions whose exposed method id isn't pinned. */
+  planeBombs?: PlaneBombLaunch[];
   torpedoSteers?: TorpedoSteer[];
   weaponLocks?: WeaponLockEvent[];
   /** Raw post-battle statistics JSON (BattleResults 0x22). */

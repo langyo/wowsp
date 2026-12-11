@@ -36,7 +36,7 @@ import {
 import { clearActors, fitCamera, resolveRoleQuick, type MapInternals } from "./mapInternals";
 import { updateMarkersAt } from "./markerUpdate";
 import { updateLabelPositions } from "./labelOverlay";
-import { buildDepthChargeTraces, buildShellStates, buildShellTracePool, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
+import { buildDepthChargeTraces, buildShellStates, buildShellTracePool, buildStrikeZones, buildTorpedoTraces, swapTracePropModels } from "./shellWarfare";
 import { buildPlaneTrails, buildPlaneCloud, buildPlaneFormations, resolvePlaneCarriers } from "./planeWarfare";
 import { buildShipStatusIndex } from "./shipStatusModel";
 import { buildDepthGauge } from "./depthGauge";
@@ -268,6 +268,7 @@ export function rebuildActors(ctx: MapInternals) {
   buildShellTracePool(ctx, scene);
   buildTorpedoTraces(ctx, scene, killFor);
   buildDepthChargeTraces(ctx, scene, killFor);
+  buildStrikeZones(ctx, scene);
   swapTracePropModels(ctx, scene, epoch);
 
   // Below-hull combat status rows: per-ship action/hit/dot index derived
