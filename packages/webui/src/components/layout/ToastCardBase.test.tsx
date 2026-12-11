@@ -41,6 +41,8 @@ const Harness = defineComponent({
     /** Serve the meta through the slot — pins the slot's override of
      *  the meta prop. */
     metaSlot: { type: Boolean, default: false },
+    /** Reserve the readout's band with no readout (the live pass cards). */
+    metaBand: { type: Boolean, default: false },
     /** Append a kind:"close" action — the icon × cancel grammar. */
     closeAction: { type: Boolean, default: false },
   },
@@ -78,7 +80,8 @@ const Harness = defineComponent({
         role={props.role}
         message="Base card under test"
         bold
-        meta="42%"
+        meta={props.metaBand ? "" : "42%"}
+        metaBand={props.metaBand}
         close
         onClose={dismiss}
         actions={[
@@ -116,7 +119,15 @@ const Harness = defineComponent({
 
 type HarnessVm = { raise(): void; dismiss(): void };
 
-function mountHarness(props: { role?: "status" | "alert"; autoDismissMs?: number; metaSlot?: boolean; closeAction?: boolean } = {}) {
+function mountHarness(
+  props: {
+    role?: "status" | "alert";
+    autoDismissMs?: number;
+    metaSlot?: boolean;
+    metaBand?: boolean;
+    closeAction?: boolean;
+  } = {},
+) {
   return mount(Harness, { props });
 }
 
@@ -268,6 +279,34 @@ describe("ToastCardBase", () => {
     expect(el?.querySelector(".toast-card__row")?.contains(meta ?? null)).toBe(false);
     // The foot sits between the body and the progress slot (DOM order).
     expect(foot!.compareDocumentPosition(el!.querySelector(".toast-card__track")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reserves the readout band (metaBand) while the readout is empty", async () => {
+    // A live pass card owns a readout that is legitimately empty between
+    // phases. The band keeps the row at one line — the card's height and
+    // the bar's position never move — without inventing placeholder text
+    // (an em dash would read as a value).
+    const wrapper = mountHarness({ metaBand: true });
+    vm(wrapper).raise();
+    await nextTick();
+
+    const el = card();
+    const foot = el?.querySelector<HTMLElement>(".toast-card__foot");
+    expect(foot).not.toBeNull();
+    const meta = el?.querySelector<HTMLElement>(".toast-card__meta");
+    expect(meta).not.toBeNull();
+    expect(meta?.textContent).toBe("");
+    expect(meta?.classList.contains("toast-card__meta--band")).toBe(true);
+  });
+
+  it("leaves the band class off the cards whose readout is always present", async () => {
+    const wrapper = mountHarness();
+    vm(wrapper).raise();
+    await nextTick();
+
+    const meta = card()?.querySelector<HTMLElement>(".toast-card__meta");
+    expect(meta?.classList.contains("toast-card__meta--band")).toBe(false);
+    expect(meta?.textContent).toBe("42%");
   });
 
   it("renders no foot row when neither meta nor actions exist", async () => {

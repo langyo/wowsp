@@ -273,12 +273,28 @@ export const usePluginUpdatesStore = defineStore("pluginUpdates", () => {
   const failures = ref<string[]>([]);
 
   /** Overall run percent for the shared card: (done + current item's
-   *  fraction) / total; null whenever the current item's own percent is
-   *  unknown — the card shows the indeterminate slide then. */
+   *  fraction) / total. While the current item has no fraction yet (its
+   *  first bytes have not landed, or the mirror race is still running)
+   *  the number falls back to the items ALREADY DONE — (done / total) —
+   *  instead of collapsing to "unknown".
+   *
+   *  That floor is what keeps the bar honest AND still: a completed item
+   *  is a fact, so the batch's progress can never be less than it, and
+   *  the value is CONTINUOUS across an item boundary (the outgoing item
+   *  ends at (done + 1) / total, which is exactly the incoming item's
+   *  floor). Returning null there instead flipped the bar to the
+   *  indeterminate slide for the frame before the next tick, at every
+   *  single boundary — the flashing bar in the 2026-12-11 report.
+   *  Only a batch with NOTHING finished yet has no number to give, and
+   *  that is the one honest indeterminate phase. */
   const overallPercent = computed<number | null>(() => {
     if (!running.value || total.value === 0) return null;
-    if (percent.value == null) return null;
-    return Math.min(100, ((done.value + percent.value / 100) / total.value) * 100);
+    const landed = done.value;
+    if (percent.value == null) {
+      if (landed === 0) return null;
+      return Math.min(100, (landed / total.value) * 100);
+    }
+    return Math.min(100, ((landed + percent.value / 100) / total.value) * 100);
   });
 
   /** Push the batch's current numbers onto the shared pass. The context's

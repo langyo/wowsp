@@ -100,6 +100,16 @@ export default defineComponent({
      *  it when the readout needs live node structure. Empty and no
      *  slot → not rendered. */
     meta: { type: String, default: "" },
+    /** Reserve the readout's line even while its text is momentarily
+     *  empty. A LIVE pass card owns a readout that legitimately has
+     *  nothing to say for a phase (mirror race, apply, an owner batch
+     *  before its first number); without this the foot row — and with
+     *  it the whole card's height and the bar's position — collapsed
+     *  for that moment and popped back, which reads as the card
+     *  flashing (field report 2026-12-11). Cards whose readout is
+     *  always present (the export card's phase label, the audio card's
+     *  running time) leave this off: their flat geometry is unchanged. */
+    metaBand: { type: Boolean, default: false },
     /** Render the quiet × dismiss affordance (emits `close`). */
     close: { type: Boolean, default: false },
     /** Action pills under the row (right-aligned). */
@@ -183,10 +193,23 @@ export default defineComponent({
                 the row with the right-aligned action area; rendered only
                 when either side has content, so plain cards keep the old
                 flat geometry. */}
-            {(slots.meta != null || props.meta || props.actions.length > 0) && (
+            {(slots.meta != null || props.meta || props.metaBand || props.actions.length > 0) && (
               <div class="toast-card__foot">
-                {(slots.meta != null || props.meta) && (
-                  <span class={["toast-card__meta", `${cls}__meta`]}>
+                {(slots.meta != null || props.meta || props.metaBand) && (
+                  // The readout's band. `metaBand` is what keeps it
+                  // RESERVED on a live pass card (see the prop): the row
+                  // then renders with an empty band instead of collapsing
+                  // while a phase has no number to show, so the card's
+                  // height — and the bar's position — never moves between
+                  // two ticks. A card with neither text nor band renders
+                  // no row at all, exactly as before.
+                  <span
+                    class={[
+                      "toast-card__meta",
+                      props.metaBand && "toast-card__meta--band",
+                      `${cls}__meta`,
+                    ]}
+                  >
                     {slots.meta ? slots.meta() : props.meta}
                   </span>
                 )}

@@ -5,10 +5,35 @@
 // carries only the one thing that card adds — the phase line under the
 // headline (the resource name stays the ellipsized headline itself).
 
+// The step line: the card's body, and its ONE line that changes while a
+// pass runs (every batch boundary names a new item, every phase flip its
+// verb). It owns a RESERVED band for the same reason the meta readout
+// does — a terminal pass drops the verb, a batch momentarily has none
+// between items, and letting that collapse the line re-flowed the whole
+// card mid-pass (the boundary flash this sheet's band pair exists to
+// stop). One line is the resting shape; a longer item name wraps, and
+// the morph container then animates the difference instead of snapping
+// it.
 .download-toast__step {
   margin: 0.1rem 0 0;
+  min-height: 1.35em;
   font-size: var(--text-sm, 0.875rem);
   line-height: 1.35;
   color: rgb(255 255 255 / 88%);
-  overflow-wrap: anywhere;
+
+  // The measured generation (HkTransitionContainer sizes its morph from
+  // the stage's children). It keeps the paragraph's wrap + break rules
+  // and its min-width escape, so a long unbreakable mod id still wraps
+  // inside the card instead of widening the grid track.
+  .download-toast__step-text {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  // The morph host is a plain block; the band above already reserves the
+  // line, so the host must not add a second one of its own.
+  .hk-tc {
+    min-height: 0;
+  }
 }

@@ -120,10 +120,16 @@
 // intrinsic width, so neither a long headline nor a flexing action area
 // can cut the numbers off the card. Tabular figures keep the digits
 // from jittering while the rate updates.
-.toast-card__meta {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+//
+// The reserved band (the `metaBand` cards): one line tall even when the
+// readout is momentarily empty. A pass legitimately has no fraction for a
+// phase (a batch between items, the mirror race, the install hand-off),
+// and a card that let the empty string collapse the row re-flowed itself
+// — bar included — for the frame before the next tick refilled it (field
+// report 2026-12-11: a mod batch flashed a shorter card at every item
+// boundary). The band is a fixed box; only the VALUE inside it changes.
+.toast-card__meta--band {
+  min-height: 1.4em;
 }
 
 // The foot row: meta left, actions right, its own line between the body

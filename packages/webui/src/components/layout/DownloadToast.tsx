@@ -1,5 +1,6 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import { HkTransitionContainer } from "@celestia-island/hikari";
 import { Download } from "@lucide/vue";
 
 import ToastCardBase, { type ToastCardBaseInstance } from "./ToastCardBase";
@@ -170,6 +171,12 @@ export default defineComponent({
           message={label}
           hint={live && step ? step : label}
           meta={meta}
+          // A live pass legitimately carries no readout between two
+          // phases (a batch between items, the mirror race, the install
+          // hand-off). Reserving the band keeps the card's height fixed
+          // across those transitions — without it every boundary collapsed
+          // the card and popped it back, one frame of the shorter card.
+          metaBand
           actions={
             cancellable && pass
               ? [
@@ -186,7 +193,31 @@ export default defineComponent({
         >
           {{
             icon: () => <Download size={14} />,
-            body: () => (step ? <p class="download-toast__step">{step}</p> : null),
+            // The step line is the card's ONE line that keeps changing
+            // while a pass runs (every batch boundary names a new item,
+            // every phase flip its verb). It swaps through hikari's
+            // state-keyed morph container — the library's own answer to
+            // exactly this: the outgoing line fades out, the box morphs to
+            // the incoming line's height, and the incoming line fades in
+            // (HkCrossfade's dissolve underneath, so neither generation
+            // ever stacks semi-transparent over the other).
+            //
+            // Two things here are load-bearing. The OUTER div owns the
+            // reserved band (min-height), so a pass whose step is
+            // momentarily empty — a terminal pass drops the verb, a batch
+            // has none between items — empties the band instead of
+            // collapsing the card. And the INNER span is the measured
+            // generation: HkTransitionContainer sizes the morph from its
+            // children, and a block child reports the line box (a stable
+            // full width, the wrapped text's height) rather than a bare
+            // text node, which it cannot measure at all.
+            body: () => (
+              <div class="download-toast__step">
+                <HkTransitionContainer swapKey={step}>
+                  {{ default: () => <span class="download-toast__step-text">{step}</span> }}
+                </HkTransitionContainer>
+              </div>
+            ),
             progress: () => (
               <div class="toast-card__track">
                 <div
