@@ -589,6 +589,7 @@ fn replay_stream_omits_empty_sections() {
         shell_launches: Vec::new(),
         explosions: Vec::new(),
         torpedoes: Vec::new(),
+        depth_charges: Vec::new(),
         torpedo_steers: Vec::new(),
         weapon_locks: Vec::new(),
         battle_results: None,
@@ -923,6 +924,75 @@ fn torpedo_events_rename_direction_and_target_fields() {
     assert_exact_keys(
         &v,
         &["time", "ownerId", "shotId", "x", "y", "z", "targetYaw"],
+    );
+}
+
+/// Depth charges (E29) mirror the torpedo launch field set: same camelCase
+/// keys, the ReplayStream list parses a populated payload, and a payload
+/// WITHOUT the field deserializes to an empty Vec via the serde default
+/// (older shells never carried the key).
+#[test]
+fn depth_charge_launches_round_trip_and_default_when_absent() {
+    let v = round_trips(DepthChargeLaunch {
+        time: 38.5,
+        owner_id: 72,
+        params_id: 4_158_636_752,
+        salvo_id: 73,
+        shot_id: 74,
+        x: 1.25,
+        y: 2.25,
+        z: 3.25,
+        dir_x: 4.25,
+        dir_y: 5.25,
+        dir_z: 6.25,
+        armed: true,
+    });
+    assert_exact_keys(
+        &v,
+        &[
+            "time", "ownerId", "paramsId", "salvoId", "shotId", "x", "y", "z", "dirX", "dirY",
+            "dirZ", "armed",
+        ],
+    );
+
+    // The stream list parses and re-serializes camelCase when populated.
+    let rich: ReplayStream = serde_json::from_value(serde_json::json!({
+        "trajectories": [],
+        "depthCharges": [{
+            "time": 38.5,
+            "ownerId": 72,
+            "paramsId": 4_158_636_752u64,
+            "salvoId": 73,
+            "shotId": 74,
+            "x": 1.25,
+            "y": 2.25,
+            "z": 3.25,
+            "dirX": 4.25,
+            "dirY": 5.25,
+            "dirZ": 6.25,
+            "armed": true,
+        }],
+    }))
+    .expect("camelCase depthCharges payload parses");
+    assert_eq!(rich.depth_charges.len(), 1);
+    assert_eq!(rich.depth_charges[0].owner_id, 72);
+    assert_eq!(rich.depth_charges[0].shot_id, 74);
+    assert!(rich.depth_charges[0].armed);
+    let v = round_trips(rich);
+    assert_eq!(v["depthCharges"][0]["ownerId"], 72);
+    assert_eq!(v["depthCharges"][0]["dirZ"], 6.25);
+
+    // A payload without the field yields an empty Vec (serde default), and
+    // the empty list stays omitted on the wire (skip_serializing_if).
+    let legacy: ReplayStream = serde_json::from_value(serde_json::json!({
+        "trajectories": []
+    }))
+    .expect("payload without depthCharges parses");
+    assert!(legacy.depth_charges.is_empty());
+    let v = round_trips(legacy);
+    assert!(
+        !v.as_object().unwrap().contains_key("depthCharges"),
+        "empty depth charges stay omitted: {v}"
     );
 }
 

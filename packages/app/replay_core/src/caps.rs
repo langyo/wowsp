@@ -139,6 +139,7 @@ mod tests {
             shell_launches: Vec::new(),
             explosions: Vec::new(),
             torpedoes: Vec::new(),
+            depth_charges: Vec::new(),
             torpedo_steers: Vec::new(),
             cap_progress: BTreeMap::new(),
             weapon_locks: Vec::new(),

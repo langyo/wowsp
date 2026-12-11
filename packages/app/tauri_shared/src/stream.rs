@@ -137,6 +137,38 @@ pub struct TorpedoLaunch {
     pub armed: bool,
 }
 
+/// A depth-charge launch (`receiveDepthChargesPacks` on the avatar, E29):
+/// each charge carries its own spawn point, direction and shot id — the
+/// `TorpedoLaunch` field set without the homing-dict extras (a depth
+/// charge neither maneuvers nor acoustic-homes). The wire layout is
+/// def-derived and NOT yet wire-verified: the decoder plausibility-gates
+/// every charge, so a misparse degrades to an empty stream, never garbage.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DepthChargeLaunch {
+    pub time: f32,
+    /// Dropping vehicle entity id (joins EntityTrajectory.entityId).
+    pub owner_id: i32,
+    /// GameParams id of the depth charge.
+    pub params_id: u32,
+    /// Salvo id shared by charges dropped together.
+    pub salvo_id: i32,
+    /// Shot id within the salvo — (owner, shot) uniquely identifies the
+    /// charge.
+    pub shot_id: u16,
+    /// Spawn position (world space).
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Drop direction (world space, not normalized — magnitude carries the
+    /// server's speed coefficient).
+    pub dir_x: f32,
+    pub dir_y: f32,
+    pub dir_z: f32,
+    /// Whether the charge left the rack armed.
+    pub armed: bool,
+}
+
 /// A guidance update for a homing torpedo (`receiveTorpedoDirection`): the
 /// current position and target heading of an already-launched acoustic
 /// torpedo, letting the viewer bend its track instead of drawing a straight
@@ -549,6 +581,11 @@ pub struct ReplayStream {
     pub explosions: Vec<ExplosionEvent>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub torpedoes: Vec<TorpedoLaunch>,
+    /// Depth-charge launches (`receiveDepthChargesPacks`, E29). Empty on
+    /// versions without a pinned id or whose payloads fail the decoder's
+    /// plausibility gates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depth_charges: Vec<DepthChargeLaunch>,
     /// Homing-torpedo guidance updates (`receiveTorpedoDirection`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub torpedo_steers: Vec<TorpedoSteer>,

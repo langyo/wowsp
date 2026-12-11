@@ -47,6 +47,7 @@ import type {
   SquadronCreate,
   SquadronPlane,
   TorpedoLaunch,
+  DepthChargeLaunch,
   TorpedoSteer,
   PlayerBuild,
   VehicleEntry,
@@ -2462,6 +2463,7 @@ export default defineComponent({
     const shellLaunches = ref<ShellLaunchEvent[]>([]);
     const explosions = ref<ExplosionEvent[]>([]);
     const torpedoes = ref<TorpedoLaunch[]>([]);
+  const depthCharges = ref<DepthChargeLaunch[]>([]);
     const torpedoSteers = ref<TorpedoSteer[]>([]);
     const weaponLocks = ref<WeaponLockEvent[]>([]);
     const battleResults = ref<string | null>(null);
@@ -2882,6 +2884,7 @@ export default defineComponent({
         shellLaunches.value = [];
         explosions.value = [];
         torpedoes.value = [];
+        depthCharges.value = [];
         torpedoSteers.value = [];
         weaponLocks.value = [];
         battleResults.value = null;
@@ -2946,6 +2949,7 @@ export default defineComponent({
         shellLaunches.value = stream.shellLaunches ?? [];
         explosions.value = stream.explosions ?? [];
         torpedoes.value = stream.torpedoes ?? [];
+        depthCharges.value = stream.depthCharges ?? [];
         torpedoSteers.value = stream.torpedoSteers ?? [];
         weaponLocks.value = stream.weaponLocks ?? [];
         battleResults.value = stream.battleResults ?? null;
@@ -3611,6 +3615,7 @@ export default defineComponent({
                   shellLaunches={shellLaunches.value}
                   explosions={explosions.value}
                   torpedoes={torpedoes.value}
+                  depthCharges={depthCharges.value}
                   torpedoSteers={torpedoSteers.value}
                   weaponLocks={weaponLocks.value}
                   battleResults={battleResults.value ?? undefined}

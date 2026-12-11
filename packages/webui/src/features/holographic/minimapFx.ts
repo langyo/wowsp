@@ -207,3 +207,71 @@ export function torpedoPosAt(
     mapRect,
   );
 }
+
+// ── Submarine depth tag ────────────────────────────────────────────────
+/** The 2D twin of the 3D draft gauge (depthGauge.ts): a tiny cyan "N m"
+ *  under a submerged submarine's glyph. The plan-view map has no vertical
+ *  axis to draw the leader line on, so the meters ride the glyph instead
+ *  — same threshold and same rounding as the 3D readout (markerUpdate:
+ *  submerged = altitude below −0.5 m, display = rounded metres). */
+export const DEPTH_TAG_SUBMERGED_Y = -0.5;
+export const DEPTH_TAG_COLOR = "rgba(125, 211, 252, 0.95)";
+
+export function isSubmergedSub(type: unknown, y: number): boolean {
+  return (
+    typeof type === "string" && type.toLowerCase().includes("submarine") && y < DEPTH_TAG_SUBMERGED_Y
+  );
+}
+
+export function drawDepthTag(
+  c2d: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  meters: number,
+): void {
+  c2d.fillStyle = DEPTH_TAG_COLOR;
+  c2d.font = "bold 8px sans-serif";
+  c2d.textAlign = "center";
+  c2d.textBaseline = "middle";
+  c2d.fillText(Math.round(meters) + " m", cx, cy);
+}
+
+// ── Depth charges ──────────────────────────────────────────────────────
+// The decoded stream (receiveDepthChargesPacks, E29) carries ONE snapshot
+// per charge — the rack-drop point and heading — with no sink timeline,
+// so the motion below the surface is this module's small deterministic
+// model, shared verbatim by the 3D leader-line pass (markerUpdate), the
+// 3D builder (shellWarfare) and the 2D dots (minimapPainter): a charge
+// sinks at a constant rate from the splash point until its fuse expires,
+// or until a shot-kill joins its detonation, whichever comes first.
+// (User request 2026-12-11: depth charges were never visible at all.)
+/** Sink rate in metres per battle second — a real rack charge settles
+ *  ~3-4 m/s; 4 keeps the descent readable against the sub's own gauge. */
+export const DEPTH_CHARGE_SINK_M_S = 4;
+/** Fuse lifetime in battle seconds — charges arm and detonate within a
+ *  few seconds of the splash; the marker never outlives it. */
+export const DEPTH_CHARGE_LIFE_S = 4.5;
+/** The orange ordnance accent (the HUD fire tint #ff9f43). The 3D scene
+ *  consumes 0xff9f43 (shellWarfare's numeric twin of this constant). */
+export const DEPTH_CHARGE_COLOR_CSS = "rgba(255, 159, 67, 0.95)";
+
+/** Depth below the surface at "age" seconds after the splash — linear
+ *  sink from 0, bounded by the fuse (4.5 s x 4 m/s = 18 m). */
+export function depthChargeYAt(age: number): number {
+  // "0 -" (not "-") keeps age 0 at positive zero: the dot starts exactly
+  // on the surface line instead of a -0 that reads as a different value.
+  return 0 - Math.min(
+    DEPTH_CHARGE_SINK_M_S * Math.max(0, age),
+    DEPTH_CHARGE_SINK_M_S * DEPTH_CHARGE_LIFE_S,
+  );
+}
+
+/** Detonation instant: a joined shot-kill ends the marker at the hit;
+ *  anything else rides out the fuse. The join can never EXTEND the
+ *  marker past the fuse — a late shot-id recycle (ids reuse across
+ *  salvos) must not resurrect a charge that already went off. */
+export function depthChargeEndT(t0: number, killT: number | null): number {
+  return killT != null && killT > t0
+    ? Math.min(killT, t0 + DEPTH_CHARGE_LIFE_S)
+    : t0 + DEPTH_CHARGE_LIFE_S;
+}

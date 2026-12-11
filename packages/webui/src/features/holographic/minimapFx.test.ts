@@ -2,6 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   activeWards,
+  depthChargeEndT,
+  depthChargeYAt,
+  DEPTH_CHARGE_LIFE_S,
+  DEPTH_CHARGE_SINK_M_S,
   planeRawPosAt,
   planeSmoothPosAt,
   TORPEDO_SPEED_UNITS_S,
@@ -193,5 +197,29 @@ describe("torpedoPosAt", () => {
   it("does not clamp without a rect", () => {
     const p = torpedoPosAt(run, 1000);
     expect(p.x).toBeCloseTo(7000, 6);
+  });
+});
+
+describe("depth charges (sink model)", () => {
+  it("sinks linearly from the splash and stops at the fuse depth", () => {
+    expect(depthChargeYAt(0)).toBe(0);
+    expect(depthChargeYAt(1)).toBe(-DEPTH_CHARGE_SINK_M_S);
+    // Past the fuse the depth never grows — the charge has detonated.
+    const floor = depthChargeYAt(DEPTH_CHARGE_LIFE_S);
+    expect(floor).toBeCloseTo(-DEPTH_CHARGE_SINK_M_S * DEPTH_CHARGE_LIFE_S, 6);
+    expect(depthChargeYAt(DEPTH_CHARGE_LIFE_S * 10)).toBe(floor);
+    // A negative age (playhead before the drop) parks at the surface.
+    expect(depthChargeYAt(-3)).toBe(0);
+  });
+
+  it("ends a charge at its kill join but never past the fuse", () => {
+    // A hit at 3 s cuts the fuse short.
+    expect(depthChargeEndT(10, 13)).toBe(13);
+    // A late shot-id recycle at +60 s must NOT resurrect the charge.
+    expect(depthChargeEndT(10, 70)).toBe(10 + DEPTH_CHARGE_LIFE_S);
+    // No join at all rides out the fuse.
+    expect(depthChargeEndT(10, null)).toBe(10 + DEPTH_CHARGE_LIFE_S);
+    // A kill timestamp before the drop is ignored, not honoured.
+    expect(depthChargeEndT(10, 9)).toBe(10 + DEPTH_CHARGE_LIFE_S);
   });
 });

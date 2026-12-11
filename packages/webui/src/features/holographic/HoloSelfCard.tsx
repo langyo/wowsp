@@ -2,15 +2,17 @@
  * Recorder ship health plaque (shared HoloShipCard) plus the self battle
  * stats strip beside it, extracted verbatim from HolographicMap.tsx as a
  * self-contained leaf component. The parent owns the derived data (card +
- * live stats + depth) and the visibility conditions; this only renders
- * them. A submerged recorder submarine additionally shows a compact depth
- * pill between plaque and stats strip (see the depth prop).
+ * live stats) and the visibility conditions; this only renders them.
+ *
+ * The recorder submarine's dive readout deliberately does NOT live here
+ * (the old pill above the playback bar is gone): the ship-anchored draft
+ * gauge (depthGauge.ts) plus the floating HoloLabel's "N m" chip now
+ * carry it at the ship itself (user request, 2026-12-11).
  */
 import { defineComponent, type PropType } from "vue";
-import { ArrowDownFromLine, Crosshair, Shield, Skull, Swords } from "@lucide/vue";
+import { Crosshair, Shield, Skull, Swords } from "@lucide/vue";
 import { HoloShipCard, type HoloShipCardData } from "@wowsp/holo";
 import { t as i18nT } from "@/i18n";
-import "./HoloSelfCard.scss";
 
 /** Live self statistics under the plaque (hits / frags / damage / taken). */
 export interface HoloSelfStats {
@@ -26,10 +28,6 @@ export default defineComponent({
   props: {
     card: { type: Object as PropType<HoloShipCardData>, required: true },
     stats: { type: Object as PropType<HoloSelfStats | null>, default: null },
-    /** Recorder submarine depth: positive rounded meters below the surface
-     *  (parent mirrors ShipLabel.depthMeters into this shape per playhead
-     *  tick). null = surface ship / not a submarine — no badge renders. */
-    depth: { type: Object as PropType<{ meters: number } | null>, default: null },
   },
   setup(props) {
     return () => (
@@ -38,18 +36,6 @@ export default defineComponent({
             the ship sinks — the plaque's fixed readout slot keeps the row
             width stable across the flip. */}
         <HoloShipCard data={props.card} deadText={i18nT("replay.shipSunk")} />
-        {/* Submerged recorder submarine: compact depth pill between the
-            plaque and the stats strip (icon pattern matches the stat
-            icons; styling lives in HoloSelfCard.scss — the shared HUD
-            tokens keep it on-theme in both modes). */}
-        {props.depth ? (
-          <span class="holo-map__depthbadge">
-            <ArrowDownFromLine size={14} class="holo-map__depthbadge-ico" />
-            <b class="holo-map__depthbadge-num">
-              {i18nT("replay.selfDepth", { meters: props.depth.meters })}
-            </b>
-          </span>
-        ) : null}
         {/* Self battle stats ride to the right of the hull plaque:
             icon + short label + number per stat, bottom-aligned with
             the plaque, content centred inside. Exactly four segments

@@ -29,6 +29,24 @@ describe("decodeReplayStreamPacked", () => {
         },
       ],
       recorderVehicleId: 42,
+      // Depth-charge launches (E29) ride the same packed leg as torpedoes:
+      // camelCase keys, the full per-charge field set.
+      depthCharges: [
+        {
+          time: 38.5,
+          ownerId: 42,
+          paramsId: 4158636752,
+          salvoId: 9,
+          shotId: 3,
+          x: 102.5,
+          y: 0,
+          z: -2048.25,
+          dirX: 0,
+          dirY: 0,
+          dirZ: 1,
+          armed: true,
+        },
+      ],
       leaves: { "42": 55.5 },
     };
     const out = decodeReplayStreamPacked(pack(wire));
@@ -39,6 +57,17 @@ describe("decodeReplayStreamPacked", () => {
     expect(out.recorderVehicleId).toBe(42);
     // Both legs must agree on the leaves record shape consumers index into.
     expect(out.leaves).toEqual({ "42": 55.5 });
+    // The depth-charge pack survives the msgpack leg field-for-field.
+    expect(out.depthCharges?.length).toBe(1);
+    const dc = out.depthCharges![0]!;
+    expect(dc.ownerId).toBe(42);
+    expect(dc.salvoId).toBe(9);
+    expect(dc.shotId).toBe(3);
+    expect(dc.paramsId).toBe(4158636752);
+    expect(dc.x).toBeCloseTo(102.5, 5);
+    expect(dc.z).toBeCloseTo(-2048.25, 5);
+    expect(dc.dirZ).toBe(1);
+    expect(dc.armed).toBe(true);
   });
 
   it("keeps the defensive leaves fold a no-op for the v3 record shape", () => {

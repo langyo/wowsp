@@ -437,7 +437,6 @@
   "selfFrags": "Frags",
   "selfDamage": "Damage",
   "selfTaken": "Taken",
-  "selfDepth": "Dived {meters} m",
   "selfPlane": "Aircraft",
   "shipSunk": "Sunk",
   "tactical": {

@@ -532,6 +532,29 @@ export interface TorpedoLaunch {
   armed: boolean;
 }
 
+/** A depth-charge launch (receiveDepthChargesPacks on the avatar, E29): the
+ *  torpedo launch field set without the homing-dict extras — a depth charge
+ *  neither maneuvers nor acoustic-homes. Mirrors
+ *  wowsp_tauri_shared::DepthChargeLaunch. The wire layout is def-derived and
+ *  not yet wire-verified, so the Rust decoder plausibility-gates every
+ *  charge: a misparse degrades to an empty list, never garbage. */
+export interface DepthChargeLaunch {
+  time: number;
+  /** Dropping vehicle entity id (joins EntityTrajectory.entityId). */
+  ownerId: number;
+  paramsId: number;
+  salvoId: number;
+  shotId: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Drop direction (world space, not normalized). */
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  armed: boolean;
+}
+
 /** A guidance update for a homing torpedo (receiveTorpedoDirection). */
 export interface TorpedoSteer {
   time: number;
@@ -1043,6 +1066,9 @@ export interface ReplayStream {
   shellLaunches?: ShellLaunchEvent[];
   explosions?: ExplosionEvent[];
   torpedoes?: TorpedoLaunch[];
+  /** Depth-charge launches (receiveDepthChargesPacks, E29). Absent on
+   *  versions whose exposed method id isn't pinned. */
+  depthCharges?: DepthChargeLaunch[];
   torpedoSteers?: TorpedoSteer[];
   weaponLocks?: WeaponLockEvent[];
   /** Raw post-battle statistics JSON (BattleResults 0x22). */

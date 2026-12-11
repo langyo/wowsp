@@ -39,6 +39,9 @@ function ellipsizeToWidth(
 }
 import {
   activeWards,
+  DEPTH_CHARGE_COLOR_CSS,
+  drawDepthTag,
+  isSubmergedSub,
   planeSmoothPosAt,
   TORPEDO_TRI_PX_ENLARGED,
   TORPEDO_TRI_PX_THUMB,
@@ -322,6 +325,34 @@ function drawTorpedoes(
     g.fill();
     g.stroke();
     g.restore();
+  }
+}
+
+/** Sinking depth charges on the 2D map: a small orange dot at each
+ *  charge's splash point while it lives (drop → detonation), the plan
+ *  view's stand-in for the 3D leader line — the sink model is the shared
+ *  minimapFx one, so the 2D dot and the 3D orange body always agree on
+ *  when a charge is in the water. */
+function drawDepthCharges(
+  g: CanvasRenderingContext2D,
+  ctx: MapInternals,
+  t: number,
+  projX: (x: number) => number,
+  projZ: (zScene: number) => number,
+  dotPx: number,
+): void {
+  for (const dc of ctx.depthCharges) {
+    const age = t - dc.t0;
+    if (age < 0 || t > dc.endT) continue;
+    const px = projX(dc.x);
+    const py = projZ(-dc.z);
+    g.beginPath();
+    g.arc(px, py, dotPx, 0, Math.PI * 2);
+    g.fillStyle = DEPTH_CHARGE_COLOR_CSS;
+    g.strokeStyle = "rgba(0, 0, 0, 0.65)";
+    g.lineWidth = 0.8;
+    g.fill();
+    g.stroke();
   }
 }
 
@@ -761,6 +792,11 @@ export function drawMinimap(
     c2d.rotate((m.userData.yaw as number ?? 0) - Math.PI / 2);
     drawShipGlyph(c2d, m.userData.type as string | undefined, 0, 0, dead ? 11 : 13, color);
     c2d.restore();
+    // Submerged submarine: the 2D depth tag (the plan view's stand-in for
+    // the 3D draft gauge — see minimapFx.drawDepthTag).
+    if (isSubmergedSub(m.userData.type, m.position.y)) {
+      drawDepthTag(c2d, cx, cz + 11, m.position.y);
+    }
   }
 
   // Smoke screens (entityType 4): the alive puffs union-fill ONCE as one
@@ -839,6 +875,7 @@ export function drawMinimap(
   // (the in-game minimap marker), at the shared thumb half-width so a
   // salvo reads as markers instead of burying the fleet.
   drawTorpedoes(c2d, ctx, t, wx, wz, TORPEDO_TRI_PX_THUMB);
+  drawDepthCharges(c2d, ctx, t, wx, wz, 2);
 
   // Camera frustum — hidden while the enlarged 2D view covers the
   // scene: the 3D camera is not what the user is looking at (and the
@@ -1166,6 +1203,11 @@ export function paintEnlargedMap(
     g.rotate((m.userData.yaw as number ?? 0) - Math.PI / 2);
     drawShipGlyph(g, m.userData.type as string | undefined, 0, 0, dead ? 26 : 34, color);
     g.restore();
+    // Submerged submarine: the 2D depth tag (the plan view's stand-in for
+    // the 3D draft gauge — see minimapFx.drawDepthTag).
+    if (isSubmergedSub(m.userData.type, m.position.y)) {
+      drawDepthTag(g, cx, cz + 22, m.position.y);
+    }
   }
   // Ship labels (the replay clip's HUD): player name over ship name in a
   // rounded dark pill above every OBSERVED marker. Drawn in the world
@@ -1315,6 +1357,7 @@ export function paintEnlargedMap(
   // at the shared enlarged half-width — smaller than the old 8 px
   // wedges, which buried the fleets under a full salvo.
   drawTorpedoes(g, ctx, t, zwx, zwz, TORPEDO_TRI_PX_ENLARGED);
+  drawDepthCharges(g, ctx, t, zwx, zwz, 3);
   // AI fire-suggestion overlay (G4-b) — rings / dashed fire lines /
   // target reticles over the glyphs, through the same projection.
   drawDecisionSuggestions(g, ctx, t, zwx, zwz, rotRad, DECISION_TEAM_PROB_MIN);

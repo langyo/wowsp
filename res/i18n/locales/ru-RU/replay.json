@@ -437,7 +437,6 @@
   "selfFrags": "Фраги",
   "selfDamage": "Урон",
   "selfTaken": "Получено",
-  "selfDepth": "Погружение {meters} м",
   "selfPlane": "Авиация",
   "shipSunk": "Затонул",
   "tactical": {

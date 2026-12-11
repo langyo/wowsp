@@ -12,6 +12,15 @@
 pub struct MethodIds {
     pub avatar_receive_artillery_shots: i32,
     pub avatar_receive_torpedoes: i32,
+    /// Depth-charge pack launches (receiveDepthChargesPacks, E29): the
+    /// torpedo pack family shape without its two nullable homing dicts —
+    /// a 17-byte pack header (u32 paramsID, i32 ownerID, i32 salvoID,
+    /// u32 skinID, u8 count) then per charge a fixed 27-byte element
+    /// (VECTOR3 pos, VECTOR3 dir, u16 shotID, u8 armed). The layout is
+    /// def-derived and NOT yet wire-verified: `None` on versions without
+    /// a pinned id, and the decoder degrades to an empty stream on any
+    /// implausible payload instead of surfacing garbage.
+    pub avatar_receive_depth_charges_packs: Option<i32>,
     pub avatar_receive_explosions: i32,
     pub avatar_receive_torpedo_direction: i32,
     pub avatar_receive_add_squadron: i32,
@@ -84,6 +93,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 101,
@@ -115,6 +125,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 101,
@@ -146,6 +157,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 105,
             avatar_receive_torpedoes: 106,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 108,
             avatar_receive_torpedo_direction: 97,
             avatar_receive_add_squadron: 99,
@@ -177,6 +189,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 108,
             avatar_receive_torpedoes: 109,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 111,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 102,
@@ -208,6 +221,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 108,
             avatar_receive_torpedoes: 109,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 111,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 102,
@@ -239,6 +253,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 108,
             avatar_receive_torpedoes: 109,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 111,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 102,
@@ -270,6 +285,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 106,
             avatar_receive_torpedoes: 107,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 109,
             avatar_receive_torpedo_direction: 98,
             avatar_receive_add_squadron: 100,
@@ -301,6 +317,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 106,
             avatar_receive_torpedoes: 107,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 109,
             avatar_receive_torpedo_direction: 98,
             avatar_receive_add_squadron: 100,
@@ -332,6 +349,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 106,
             avatar_receive_torpedoes: 107,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 109,
             avatar_receive_torpedo_direction: 98,
             avatar_receive_add_squadron: 100,
@@ -363,6 +381,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 108,
             avatar_receive_torpedoes: 109,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 111,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 102,
@@ -394,6 +413,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 99,
             avatar_receive_add_squadron: 101,
@@ -425,6 +445,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 99,
             avatar_receive_add_squadron: 101,
@@ -456,6 +477,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 108,
             avatar_receive_torpedoes: 109,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 111,
             avatar_receive_torpedo_direction: 100,
             avatar_receive_add_squadron: 102,
@@ -487,6 +509,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 99,
             avatar_receive_add_squadron: 101,
@@ -518,6 +541,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 99,
             avatar_receive_add_squadron: 101,
@@ -549,6 +573,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 107,
             avatar_receive_torpedoes: 108,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 110,
             avatar_receive_torpedo_direction: 99,
             avatar_receive_add_squadron: 101,
@@ -580,6 +605,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 110,
             avatar_receive_torpedoes: 111,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 113,
             avatar_receive_torpedo_direction: 101,
             avatar_receive_add_squadron: 103,
@@ -611,6 +637,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 111,
             avatar_receive_torpedoes: 112,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 114,
             avatar_receive_torpedo_direction: 102,
             avatar_receive_add_squadron: 104,
@@ -642,6 +669,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 111,
             avatar_receive_torpedoes: 112,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 114,
             avatar_receive_torpedo_direction: 102,
             avatar_receive_add_squadron: 104,
@@ -673,6 +701,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 111,
             avatar_receive_torpedoes: 112,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 114,
             avatar_receive_torpedo_direction: 102,
             avatar_receive_add_squadron: 104,
@@ -704,6 +733,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 111,
             avatar_receive_torpedoes: 112,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 114,
             avatar_receive_torpedo_direction: 102,
             avatar_receive_add_squadron: 104,
@@ -735,6 +765,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -766,6 +797,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -797,6 +829,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -828,6 +861,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -859,6 +893,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -890,6 +925,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -921,6 +957,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -952,6 +989,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -983,6 +1021,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -1014,6 +1053,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 112,
             avatar_receive_torpedoes: 113,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 115,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 105,
@@ -1045,6 +1085,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1076,6 +1117,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1107,6 +1149,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1138,6 +1181,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1169,6 +1213,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1200,6 +1245,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1231,6 +1277,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 115,
             avatar_receive_torpedoes: 116,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 119,
             avatar_receive_torpedo_direction: 105,
             avatar_receive_add_squadron: 108,
@@ -1262,6 +1309,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1293,6 +1341,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 114,
             avatar_receive_torpedoes: 115,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 118,
             avatar_receive_torpedo_direction: 104,
             avatar_receive_add_squadron: 107,
@@ -1324,6 +1373,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 113,
             avatar_receive_torpedoes: 114,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 117,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 106,
@@ -1355,6 +1405,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 113,
             avatar_receive_torpedoes: 114,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 117,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 106,
@@ -1386,6 +1437,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 113,
             avatar_receive_torpedoes: 114,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 117,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 106,
@@ -1417,6 +1469,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 113,
             avatar_receive_torpedoes: 114,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 117,
             avatar_receive_torpedo_direction: 103,
             avatar_receive_add_squadron: 106,
@@ -1448,6 +1501,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 119,
             avatar_receive_torpedoes: 120,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 125,
             avatar_receive_torpedo_direction: 108,
             avatar_receive_add_squadron: 112,
@@ -1479,6 +1533,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 119,
             avatar_receive_torpedoes: 120,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 125,
             avatar_receive_torpedo_direction: 108,
             avatar_receive_add_squadron: 112,
@@ -1510,6 +1565,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 119,
             avatar_receive_torpedoes: 120,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 125,
             avatar_receive_torpedo_direction: 108,
             avatar_receive_add_squadron: 112,
@@ -1541,6 +1597,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 118,
             avatar_receive_torpedoes: 119,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 123,
             avatar_receive_torpedo_direction: 108,
             avatar_receive_add_squadron: 111,
@@ -1572,6 +1629,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 120,
             avatar_receive_torpedoes: 121,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 125,
             avatar_receive_torpedo_direction: 111,
             avatar_receive_add_squadron: 139,
@@ -1603,6 +1661,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 121,
             avatar_receive_torpedoes: 122,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 126,
             avatar_receive_torpedo_direction: 111,
             avatar_receive_add_squadron: 114,
@@ -1634,6 +1693,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 121,
             avatar_receive_torpedoes: 122,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 126,
             avatar_receive_torpedo_direction: 111,
             avatar_receive_add_squadron: 114,
@@ -1665,6 +1725,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 121,
             avatar_receive_torpedoes: 122,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 126,
             avatar_receive_torpedo_direction: 111,
             avatar_receive_add_squadron: 114,
@@ -1696,6 +1757,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 121,
             avatar_receive_torpedoes: 122,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 126,
             avatar_receive_torpedo_direction: 111,
             avatar_receive_add_squadron: 114,
@@ -1727,6 +1789,7 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
         MethodIds {
             avatar_receive_artillery_shots: 123,
             avatar_receive_torpedoes: 124,
+            avatar_receive_depth_charges_packs: None,
             avatar_receive_explosions: 128,
             avatar_receive_torpedo_direction: 113,
             avatar_receive_add_squadron: 116,
@@ -1785,11 +1848,17 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
     // 15.8.0 pins for every previously shipped field),
     // updateSquadron/artillery/damageStat anchors matched; this row serves
     // 15.8 and 15.9 alike (15.9 replays ride it via the era floor).
+    // The E29 depth-charge pin (receiveDepthChargesPacks=135) reads
+    // straight off the same build-13187581 Avatar table; its pack layout
+    // is def-derived only (no 15.8+ ASW capture yet), so the decoder
+    // shape-gates every charge and degrades to an empty stream on a
+    // misparse.
     (
         (15, 8, 0),
         MethodIds {
             avatar_receive_artillery_shots: 126,
             avatar_receive_torpedoes: 127,
+            avatar_receive_depth_charges_packs: Some(135),
             avatar_receive_explosions: 131,
             avatar_receive_torpedo_direction: 113,
             avatar_receive_add_squadron: 116,
@@ -1834,11 +1903,15 @@ pub static METHOD_TABLES: &[((u16, u16, u16), MethodIds)] = &[
     // scripts/experiments/exposed_index.py); anchors updateSquadron=146 /
     // artillery=127 / damageStat=164 / chat=152 reproduce the shipped row
     // exactly, and the shield insert at 87 explains every id that moved.
+    // The E29 depth-charge pin rides the same insert:
+    // receiveDepthChargesPacks 135→136 (def-derived, wire-unverified,
+    // decoder shape-gated — see the 15.8 row).
     (
         (15, 10, 0),
         MethodIds {
             avatar_receive_artillery_shots: 127,
             avatar_receive_torpedoes: 128,
+            avatar_receive_depth_charges_packs: Some(136),
             avatar_receive_explosions: 132,
             avatar_receive_torpedo_direction: 114,
             avatar_receive_add_squadron: 117,
@@ -1963,10 +2036,11 @@ mod tests {
             ] {
                 assert!(id > 0, "unpopulated id in table {v:?}");
             }
-            // The E27 squadron-state fields are Option: a def that predates a
-            // method legitimately resolves None, so only the rows that PIN
-            // them (the 15.8/15.9 and 15.10 empirical overrides) must carry
-            // a live id — never a plain `> 0` over every row.
+            // The E27 squadron-state (and E29 depth-charge) fields are
+            // Option: a def that predates a method legitimately resolves
+            // None, so only the rows that PIN them (the 15.8/15.9 and 15.10
+            // empirical overrides) must carry a live id — never a plain
+            // `> 0` over every row.
             if matches!(v, (15, 8, 0) | (15, 10, 0)) {
                 for id in [
                     t.avatar_receive_squadron_health,
@@ -1978,8 +2052,9 @@ mod tests {
                     t.avatar_receive_plane_death,
                     t.avatar_receive_squadron_notify,
                     t.avatar_receive_deactivate_squadron,
+                    t.avatar_receive_depth_charges_packs,
                 ] {
-                    assert!(id.unwrap_or(0) > 0, "unpinned E27 id in table {v:?}");
+                    assert!(id.unwrap_or(0) > 0, "unpinned id in table {v:?}");
                 }
             }
         }
@@ -2316,6 +2391,12 @@ mod tests {
         assert_eq!(
             avatar_method_name_15_8_0(row.avatar_receive_torpedoes),
             Some("receiveTorpedoes")
+        );
+        // E29: the depth-charge pin reads off the same def-derived table
+        // (135 — wire verification pending a 15.8+ ASW capture).
+        assert_eq!(
+            avatar_method_name_15_8_0(row.avatar_receive_depth_charges_packs.unwrap()),
+            Some("receiveDepthChargesPacks")
         );
         assert_eq!(
             avatar_method_name_15_8_0(row.avatar_receive_torpedo_direction),

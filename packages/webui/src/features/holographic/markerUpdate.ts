@@ -16,6 +16,8 @@ import { sampleAt, hpAtTime, angleDiff, samplesUpTo, UNSEEN_GAP_S } from "./traj
 import { SCENE_THEMES, scenePalette } from "./useThreeScene";
 import { clampXZ } from "./sceneUtils";
 import { SHELL_TRACE_SAMPLES, shellTrailAlpha } from "./shellWarfare";
+import { hideDepthGauges, SEA_SURFACE_Y, updateDepthGauge } from "./depthGauge";
+import { depthChargeYAt } from "./minimapFx";
 import type { TeamRole } from "./teamColors";
 import { paintCapSprite, paintSmokeCountdown } from "./screenOverlays";
 import {
@@ -260,6 +262,10 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
   }
   ctx.allyAlive.value = allyAliveNow;
   ctx.enemyAlive.value = enemyAliveNow;
+  // Draft gauges default to hidden every tick; the ship loop below re-shows
+  // one only while its submarine is observed, alive and submerged — the
+  // early-exit branches (unobserved / dead / ghost) then strand nothing.
+  hideDepthGauges(ctx.shipMarkers);
   for (let i = 0; i < ctx.shipMarkers.length; i++) {
     const marker = ctx.shipMarkers[i];
     const label = labels[i];
@@ -565,6 +571,14 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
     const depthY = isSub ? Math.max(-35, Math.min(0, s.y)) : 0;
     marker.position.set(s.x, depthY, -s.z);
     marker.rotation.y = Math.PI - s.yaw;
+    // Draft gauge (depthGauge.ts): the surface tick + drop line down to
+    // this hull while it is genuinely submerged — the ship-anchored dive
+    // readout (the floating card carries the meters chip beside it).
+    const gauge = marker.userData.depthGauge as THREE.Line | undefined;
+    if (gauge && isSub && s.y < -0.5) {
+      gauge.visible = true;
+      updateDepthGauge(gauge, s);
+    }
     // Keep the minimap's heading in sync — userData.yaw must track the
     // playhead, not just the initial load.
     marker.userData.yaw = s.yaw;
@@ -1227,6 +1241,24 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
       wakeAttr.setXYZ(1, p.x, 0.4, p.z);
       wakeAttr.needsUpdate = true;
     }
+  }
+  // Depth charges: the orange body sinks straight down from the splash
+  // while the leader line ties it to the surface (the sub gauge's
+  // underwater twin — user request 2026-12-11). The sink model is the
+  // shared deterministic one (minimapFx), so scrubbing back and forth
+  // re-plays the descent exactly.
+  for (const dc of ctx.depthCharges) {
+    const age = t - dc.t0;
+    const on = age >= 0 && t <= dc.endT;
+    dc.dot.visible = on;
+    dc.line.visible = on;
+    if (!on) continue;
+    const y = depthChargeYAt(age);
+    dc.dot.position.set(dc.x, y, -dc.z);
+    const lineAttr = dc.line.geometry.getAttribute("position") as THREE.BufferAttribute;
+    lineAttr.setXYZ(0, dc.x, SEA_SURFACE_Y, -dc.z);
+    lineAttr.setXYZ(1, dc.x, y, -dc.z);
+    lineAttr.needsUpdate = true;
   }
   // Fighter-patrol wards: alive between their add and remove events.
   for (const w of ctx.wardRings) {

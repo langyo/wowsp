@@ -240,6 +240,7 @@ import type {
   SquadronCreate,
   SquadronPlane,
   TorpedoLaunch,
+  DepthChargeLaunch,
   TorpedoSteer,
   VehicleEntry,
   WeaponLockEvent,
@@ -627,6 +628,8 @@ export default defineComponent({
     explosions: { type: Array as () => ExplosionEvent[], default: () => [] },
     /** Torpedo launches (receiveTorpedoes on the avatar). */
     torpedoes: { type: Array as () => TorpedoLaunch[], default: () => [] },
+    /** Depth-charge drops (receiveDepthChargesPacks, E29). */
+    depthCharges: { type: Array as () => DepthChargeLaunch[], default: () => [] },
     /** Homing-torpedo guidance updates (receiveTorpedoDirection). */
     torpedoSteers: { type: Array as () => TorpedoSteer[], default: () => [] },
     /** Recorder weapon-lock timeline (SetWeaponLock 0x30). */
@@ -2091,13 +2094,9 @@ const RECORDED_DOLLY_MIN = -40;
       };
     });
 
-    /** Recorder submarine depth for the shipcard's depth pill — mirrors
-     *  ShipLabel.depthMeters (positive meters below surface; null while
-     *  surfaced or on a non-submarine hull, refreshed per playhead tick). */
-    const selfDepth = computed<{ meters: number } | null>(() => {
-      const l = shipLabels.value.find((x) => x.role === "self");
-      return l?.depthMeters != null ? { meters: l.depthMeters } : null;
-    });
+    // The recorder submarine's dive readout moved to the ship itself
+    // (depthGauge.ts draft gauge + the HoloLabel depth chip); the bottom
+    // bar no longer carries a depth pill (user request, 2026-12-11).
 
     // ── Hold-Tab roster (the map's ONE Tab consumer) ──────────────────
     // Tab is CLAIMED for as long as the map is mounted: the listener sits
@@ -5578,11 +5577,7 @@ const RECORDED_DOLLY_MIN = -40;
                 <HoloSquadronPanel state={squadronPanelState.value} />
               ) : null}
               {selfCard.value ? (
-                <HoloSelfCard
-                  card={selfCard.value}
-                  stats={selfStats.value}
-                  depth={selfDepth.value}
-                />
+                <HoloSelfCard card={selfCard.value} stats={selfStats.value} />
               ) : null}
             </div>
           ) : null}
