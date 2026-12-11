@@ -397,6 +397,41 @@ describe("usePluginUpdatesStore.updateAll", () => {
     await run;
   });
 
+  it("never lets a late tick drag the item percent backward", async () => {
+    // Ticks ride a lossy async event channel: a late chunk or a
+    // mirror-failover echo can land after a newer one. The bar only ever
+    // moves forward inside an item (the item boundary resets it).
+    let emit:
+      | ((p: { id: string; kind: string; phase: string; received: number; total: number }) => void)
+      | undefined;
+    vi.spyOn(useDownloadsStore(), "onTick").mockImplementationOnce((_kind, handler) => {
+      emit = handler as never;
+      return () => undefined;
+    });
+    let release!: (v?: unknown) => void;
+    mocked.install.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({} as never);
+          setTimeout(() => {
+            emit?.({ id: "a", kind: "mod-package", phase: "download", received: 50, total: 100 });
+            emit?.({ id: "a", kind: "mod-package", phase: "download", received: 20, total: 100 });
+          }, 0);
+        }) as never,
+    );
+    const updates = usePluginUpdatesStore();
+    updates.perInstall = {
+      [GAME]: { mods: [{ id: "a", name: "mod-a", preset: null }], probeOutdated: false },
+    };
+
+    const run = updates.updateAll();
+    await vi.waitFor(() => expect(updates.percent).toBe(50));
+    // The late smaller tick landed — and changed nothing.
+    await vi.waitFor(() => expect(updates.percent).toBe(50));
+    release({});
+    await run;
+  });
+
   it("captures the per-item download speed and drops it on a zero-rate tick", async () => {
     let emit:
       | ((p: {

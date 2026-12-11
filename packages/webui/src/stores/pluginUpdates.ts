@@ -814,10 +814,18 @@ export const usePluginUpdatesStore = defineStore("pluginUpdates", () => {
           if (!running.value || p.id !== currentId) return;
           if (p.phase === "download") {
             phase.value = "download";
-            percent.value =
+            // MONOTONE within the item: the transfer's byte counts are
+            // cumulative Rust-side, but ticks arrive over a lossy async
+            // event channel — a late chunk or a mirror-failover echo can
+            // land after a newer one and would otherwise drag the bar
+            // backward mid-item. The bar only ever moves forward inside
+            // an item; the item boundary resets the number by itself
+            // (percent.value = null in the task loop).
+            const next =
               p.total > 0
                 ? Math.min(100, Math.round((p.received / p.total) * 100))
                 : null;
+            percent.value = next == null ? null : Math.max(percent.value ?? 0, next);
             // bytes/sec EWMA from the unified bus; 0 = no sample yet.
             speedBps.value = p.speedBps > 0 ? p.speedBps : null;
           } else if (p.phase === "installing") {
