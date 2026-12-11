@@ -841,5 +841,10 @@
     "fighterCover": "전투기 엄호"
   },
   "railRescanned": "리플레이 목록을 다시 스캔했습니다 · {n}개",
-  "railRescanFailed": "리플레이 목록 다시 스캔 실패: {error}"
+  "railRescanFailed": "리플레이 목록 다시 스캔 실패: {error}",
+  "airdrop": {
+    "strike": "공습",
+    "mine": "기뢰",
+    "missile": "미사일"
+  }
 }

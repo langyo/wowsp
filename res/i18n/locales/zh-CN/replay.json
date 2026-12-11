@@ -841,5 +841,10 @@
     "fighterCover": "战斗机掩护"
   },
   "railRescanned": "录像列表已重新扫描 · {n} 份录像",
-  "railRescanFailed": "录像列表重新扫描失败：{error}"
+  "railRescanFailed": "录像列表重新扫描失败：{error}",
+  "airdrop": {
+    "strike": "空袭",
+    "mine": "水雷",
+    "missile": "导弹"
+  }
 }

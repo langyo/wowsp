@@ -241,6 +241,7 @@ import type {
   SquadronPlane,
   TorpedoLaunch,
   DepthChargeLaunch,
+  PlaneBombLaunch,
   TorpedoSteer,
   VehicleEntry,
   WeaponLockEvent,
@@ -630,6 +631,9 @@ export default defineComponent({
     torpedoes: { type: Array as () => TorpedoLaunch[], default: () => [] },
     /** Depth-charge drops (receiveDepthChargesPacks, E29). */
     depthCharges: { type: Array as () => DepthChargeLaunch[], default: () => [] },
+    /** Plane bomb packs (receivePlaneProjectilePack, E29) — the strike-
+     *  zone markers' feed. */
+    planeBombs: { type: Array as () => PlaneBombLaunch[], default: () => [] },
     /** Homing-torpedo guidance updates (receiveTorpedoDirection). */
     torpedoSteers: { type: Array as () => TorpedoSteer[], default: () => [] },
     /** Recorder weapon-lock timeline (SetWeaponLock 0x30). */

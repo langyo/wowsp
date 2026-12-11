@@ -841,5 +841,10 @@
     "fighterCover": "戰鬥機掩護"
   },
   "railRescanned": "錄像清單已重新掃描 · {n} 份錄像",
-  "railRescanFailed": "錄像清單重新掃描失敗：{error}"
+  "railRescanFailed": "錄像清單重新掃描失敗：{error}",
+  "airdrop": {
+    "strike": "空襲",
+    "mine": "水雷",
+    "missile": "飛彈"
+  }
 }

@@ -180,6 +180,8 @@ export type {
   ShellLaunchEvent,
   TorpedoLaunch,
   DepthChargeLaunch,
+  PlaneBombImpact,
+  PlaneBombLaunch,
   TorpedoSteer,
   WeaponLockEvent,
   CameraSample,

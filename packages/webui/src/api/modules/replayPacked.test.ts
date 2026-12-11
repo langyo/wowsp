@@ -47,6 +47,24 @@ describe("decodeReplayStreamPacked", () => {
           armed: true,
         },
       ],
+      // Plane-projectile bomb packs (E29) ride the same leg: camelCase
+      // keys, the full per-pack header and nested per-bomb impacts.
+      planeBombs: [
+        {
+          time: 120.5,
+          bombParamsId: 4158636752,
+          squadronId: 631854,
+          x: 102.5,
+          y: 30,
+          z: -2048.25,
+          fallTime: 6.5,
+          timeLeft: 4,
+          impacts: [
+            { shotId: 0, x: 150, y: 5, z: -2100.5, planeIndex: 1 },
+            { shotId: 1, x: 152, y: 6, z: -2102.5, planeIndex: 2 },
+          ],
+        },
+      ],
       leaves: { "42": 55.5 },
     };
     const out = decodeReplayStreamPacked(pack(wire));
@@ -68,6 +86,26 @@ describe("decodeReplayStreamPacked", () => {
     expect(dc.z).toBeCloseTo(-2048.25, 5);
     expect(dc.dirZ).toBe(1);
     expect(dc.armed).toBe(true);
+    // The plane-bomb pack survives the msgpack leg field-for-field, incl.
+    // the nested impact list.
+    expect(out.planeBombs?.length).toBe(1);
+    const pb = out.planeBombs![0]!;
+    expect(pb.time).toBeCloseTo(120.5, 5);
+    expect(pb.bombParamsId).toBe(4158636752);
+    expect(pb.squadronId).toBe(631854);
+    expect(pb.x).toBeCloseTo(102.5, 5);
+    expect(pb.y).toBeCloseTo(30, 5);
+    expect(pb.z).toBeCloseTo(-2048.25, 5);
+    expect(pb.fallTime).toBeCloseTo(6.5, 5);
+    expect(pb.timeLeft).toBe(4);
+    expect(pb.impacts.length).toBe(2);
+    expect(pb.impacts[0]!.shotId).toBe(0);
+    expect(pb.impacts[0]!.x).toBeCloseTo(150, 5);
+    expect(pb.impacts[0]!.z).toBeCloseTo(-2100.5, 5);
+    expect(pb.impacts[0]!.planeIndex).toBe(1);
+    expect(pb.impacts[1]!.shotId).toBe(1);
+    expect(pb.impacts[1]!.y).toBeCloseTo(6, 5);
+    expect(pb.impacts[1]!.planeIndex).toBe(2);
   });
 
   it("keeps the defensive leaves fold a no-op for the v3 record shape", () => {

@@ -27,6 +27,7 @@ import type {
   DecisionSuggestionReport,
   DepthChargeLaunch,
   EntityTrajectory,
+  PlaneBombLaunch,
   ExplosionEvent,
   MinimapSquadronAdd,
   MinimapSquadronMove,
@@ -86,6 +87,9 @@ export interface HoloMapDataProps {
   torpedoes: TorpedoLaunch[];
   /** Depth-charge drops (receiveDepthChargesPacks, E29). */
   depthCharges: DepthChargeLaunch[];
+  /** Plane bomb packs (receivePlaneProjectilePack, E29) — the area-
+   *  bombing family behind CV strikes and PvE bomber-call consumables. */
+  planeBombs: PlaneBombLaunch[];
   /** Homing-torpedo guidance updates (receiveTorpedoDirection). */
   torpedoSteers: TorpedoSteer[];
   /** Recorder weapon-lock timeline (SetWeaponLock 0x30). */
@@ -385,6 +389,31 @@ export interface DepthChargeMarker {
   line: THREE.Line;
 }
 
+/** One consumable strike-zone marker (the hollow area outline + label
+ *  tag, user request 2026-12-11): any consumable-projected ordnance onto
+ *  a designated area — plane bomb packs now, minefields and special-mode
+ *  missiles ride the same shape later. The outline is WORLD-sized (the
+ *  zone is a real patch of water) and shaped/sized by its own ordnance
+ *  spread: rect for the bombing reticle (impact-point extent), circle
+ *  for minefields/missiles. The team tint rides minimapFx's palette
+ *  (red enemy / green ally / grey unknown; white reserved for own). */
+export interface StrikeZoneMarker {
+  kind: "bomb" | "mine" | "missile";
+  shape: "rect" | "circle";
+  /** rect: full width/depth (world m); circle: d = diameter, w unused. */
+  w: number;
+  d: number;
+  t0: number;
+  /** Impact instant (countdown target); Infinity = persistent zone. */
+  endT: number;
+  /** Area centre, world coordinates (scene draw mirrors z). */
+  x: number;
+  z: number;
+  tint: "self" | "ally" | "enemy" | "unknown";
+  loop: THREE.LineLoop;
+  sprite: THREE.Sprite;
+}
+
 /** The shared context handed to every extracted map function. Field-for-
  *  field these are the setup-closure holders HolographicMap.tsx used to
  *  keep as loose `let`/`const` variables. */
@@ -426,6 +455,9 @@ export interface MapInternals extends MapInternalsDeps {
   /** Depth-charge markers — body dot + surface leader line each (see
    *  DepthChargeMarker); motion rides minimapFx's sink model. */
   depthCharges: DepthChargeMarker[];
+  /** Consumable strike zones — hollow square/circle area markers with
+   *  countdown + label (see StrikeZoneMarker). */
+  strikeZones: StrikeZoneMarker[];
   /** Per-ship below-hull combat status index (see shipStatusModel.ts),
    *  rebuilt alongside the actors and queried per playhead tick. */
   shipStatus: Map<number, ShipStatusIndex>;
@@ -682,6 +714,7 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     wardRings: [],
     torpedoMeshes: [],
     depthCharges: [],
+    strikeZones: [],
     shipStatus: new Map(),
     firingBlooms: new Map(),
     visionByEntity: new Map(),
@@ -876,6 +909,15 @@ export function clearActors(ctx: MapInternals) {
     (dc.line.material as THREE.Material).dispose();
   }
   ctx.depthCharges = [];
+  for (const z of ctx.strikeZones) {
+    scene.remove(z.loop);
+    z.loop.geometry.dispose();
+    (z.loop.material as THREE.Material).dispose();
+    scene.remove(z.sprite);
+    z.sprite.material.map?.dispose();
+    (z.sprite.material as THREE.SpriteMaterial).dispose();
+  }
+  ctx.strikeZones = [];
   for (const pool of ctx.planeMeshes.values()) {
     for (const g of pool) {
       scene.remove(g);

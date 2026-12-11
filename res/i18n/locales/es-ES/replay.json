@@ -841,5 +841,10 @@
     "fighterCover": "Cobertura de cazas"
   },
   "railRescanned": "Lista de repeticiones reescaneada · {n}",
-  "railRescanFailed": "No se pudo reescanear la lista de repeticiones: {error}"
+  "railRescanFailed": "No se pudo reescanear la lista de repeticiones: {error}",
+  "airdrop": {
+    "strike": "Ataque aéreo",
+    "mine": "Minas",
+    "missile": "Misil"
+  }
 }

@@ -841,5 +841,10 @@
     "fighterCover": "戦闘機援護"
   },
   "railRescanned": "リプレイ一覧を再スキャンしました · {n} 件",
-  "railRescanFailed": "リプレイ一覧の再スキャンに失敗しました: {error}"
+  "railRescanFailed": "リプレイ一覧の再スキャンに失敗しました: {error}",
+  "airdrop": {
+    "strike": "空襲",
+    "mine": "機雷",
+    "missile": "ミサイル"
+  }
 }
