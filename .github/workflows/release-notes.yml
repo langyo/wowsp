@@ -10,6 +10,6 @@ jobs:
   release-notes:
     permissions:
       contents: write
-    uses: celestia-island/celestia-devtools/.github/workflows/release-notes.yml@26011fe6efd9b8f76df7a0456c69b48868ef364c
+    uses: celestia-island/celestia-devtools/.github/workflows/release-notes.yml@2e48179968f0791900353dead533a7299810faa8
     with:
-      devtools-ref: 26011fe6efd9b8f76df7a0456c69b48868ef364c
+      devtools-ref: 2e48179968f0791900353dead533a7299810faa8
