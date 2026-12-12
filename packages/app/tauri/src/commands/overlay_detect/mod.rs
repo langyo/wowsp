@@ -102,6 +102,12 @@ const GREEN_ONLY_NARROW_MIN_W_FRAC: f32 = 0.15;
 const GREEN_ONLY_MAX_CENTER_OFF_FRAC: f32 = 0.08;
 /// Header-bar height bounds in working px (the real bar is ~14 px at 800-wide).
 const HEADER_MIN_H: usize = 4;
+/// The assumed bar height for the shared-top DETECTION PRIOR's search
+/// window (the threaded hint carries the top alone): the measured fixture
+/// bar height, which makes the prior window ±max(2 × 14, 24) = ±28 working
+/// px around the hint — wide enough for a couple of band-heights of drift
+/// between the classes, far narrower than the 6%-55% full scan.
+const PRIOR_BAND_HEIGHT: usize = 14;
 /// White-text density bands below 22% of the row peak are noise (e.g. our
 /// own hint box, which GDI captures include as a layered window).
 const ROW_TEXT_FRACTION: f32 = 0.22;

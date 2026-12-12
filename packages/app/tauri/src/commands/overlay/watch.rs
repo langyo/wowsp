@@ -218,8 +218,9 @@ pub(super) struct WatchFsm {
     /// [`StripBaseline`]) — the previous probe's thumbs at the pinned grid.
     pub(super) strip_baseline: Option<StripBaseline>,
     /// Persistent anchor calibration (see `calibration.rs`): the loaded
-    /// per-client store, the screen fingerprint, the battle class the
-    /// cached geometry belongs to and the per-press stability vote.
+    /// per-client store, the LIVE screen-scheme id (which scheme's records
+    /// the lookups address), the battle class the cached geometry belongs
+    /// to and the per-press stability vote.
     pub(super) calibration: CalibrationCtx,
     /// When the hardware screen fingerprint was last recomputed.
     pub(super) last_screen_check: Option<Instant>,
@@ -459,11 +460,18 @@ pub(super) fn apply_watch_command(
             // The settings calibration editor wrote this client's store:
             // reload it when the watcher is bound to the same client and
             // forget the battle-class alignment so the next battle-known
-            // tick re-seeds the geometry cache from the fresh entries.
-            if fsm.calibration.client_key.as_deref() == Some(client_key.as_str()) {
+            // tick re-seeds the geometry cache from the fresh entries. An
+            // EMPTY key means a screen-scheme delete pruned EVERY client
+            // file (see `screen_schemes.rs`) — reload whatever is bound.
+            let hits = client_key.is_empty()
+                || fsm.calibration.client_key.as_deref() == Some(client_key.as_str());
+            if hits {
                 fsm.calibration.force_reload();
                 fsm.calibration.cache_class = None;
-                tracing::info!(client = %client_key, "anchor calibration reloaded after an editor write");
+                tracing::info!(
+                    client = %client_key,
+                    "anchor calibration reloaded after an editor write"
+                );
             }
             None
         },
@@ -642,9 +650,15 @@ pub(super) fn live_calibration_key(
 ///   gate proves the table moved.
 /// - PERIODIC (5 s cadence): the historical watchdog while the geometry
 ///   is NOT yet certified.
-/// - PERIODIC-SLOW (60 s cadence): once CERTIFIED stable the watchdog
-///   slows down instead of standing down (review H-1) — a grid-level
-///   drift the band verify cannot see still heals within a minute.
+/// - PERIODIC-SLOW (300 s cadence): once CERTIFIED stable the watchdog
+///   slows down instead of standing down (review H-1). With the persistent
+///   calibration in place the reactive paths already heal every real
+///   table move — the 500 ms sink-probe band gate drops the cache after
+///   three misses and forces one immediate revalidation, a
+///   `BattleChanged` voids the pin, a window-mode change voids the cache
+///   — so the certified watchdog exists ONLY for grid-level drift the
+///   band verify cannot see, and five minutes bounds that heal without
+///   paying a capture+detect every minute for the whole steady state.
 pub(super) fn revalidate_due(last: Option<Instant>, certified: bool, now: Instant) -> bool {
     match last {
         None => true,
@@ -664,6 +678,10 @@ pub(super) fn revalidate_due(last: Option<Instant>, certified: bool, now: Instan
 /// coordinates): seed the cache from the new class's STORED entry when the
 /// window mode matches, otherwise drop the old class's cache — its band
 /// would only buy three failed verifies before the full scan anyway.
+/// (Since the shared-top unify, a class flip re-seeds from the SAME
+/// scheme's own-class entry — a pure band-verify hit with no scan at all —
+/// or, when no stored entry exists, the capture path detects cheaply with
+/// the scheme's shared band top as the search prior.)
 #[cfg(target_os = "windows")]
 pub(super) fn align_geometry_cache_to_class(
     fsm: &mut WatchFsm,
@@ -747,8 +765,11 @@ fn watch_tab_tick(app: &AppHandle, fsm: &mut WatchFsm) {
 
     // Anchor-calibration bookkeeping (per-client persistent geometry, see
     // `calibration.rs`): bind the store to the running install, and keep
-    // the hardware screen fingerprint fresh — a changed layout retires
-    // every entry (they stop matching) and detection re-arms.
+    // the live SCREEN SCHEME id fresh — a changed monitor layout no longer
+    // re-arms anything wholesale: the store is scheme-keyed, so the switch
+    // simply re-scopes which records the lookups address (the screen-scheme
+    // registry keeps every layout's calibration alive — see
+    // `screen_schemes.rs`).
     if let Some(g) = game.as_ref() {
         fsm.calibration.bind_client(&g.install_key);
         if fsm
@@ -760,7 +781,7 @@ fn watch_tab_tick(app: &AppHandle, fsm: &mut WatchFsm) {
             if fingerprint != fsm.calibration.screen {
                 tracing::info!(
                     screen = %fingerprint,
-                    "screen configuration changed — anchor calibration re-armed"
+                    "screen scheme switched — anchor calibration re-scoped"
                 );
                 fsm.calibration.screen = fingerprint;
                 // A changed monitor layout can also change the composition
@@ -770,6 +791,16 @@ fn watch_tab_tick(app: &AppHandle, fsm: &mut WatchFsm) {
                 // broadcasts again instead of being swallowed.
                 fsm.verify = VerifyMachine::default();
                 fsm.last_diag = None;
+                // Re-scope the in-memory geometry cache: the NEW scheme's
+                // stored entry (same window mode) seeds it — a pure
+                // band-verify hit — while a scheme with no matching entry
+                // drops the cache so the stale pixels of the old layout
+                // never anchor a frame; the capture path then detects
+                // cheaply with the scheme's shared top as prior (or scans
+                // full-frame when none exists yet).
+                if let (Some(g), Some(class)) = (game.as_ref(), fsm.calibration.cache_class) {
+                    align_geometry_cache_to_class(fsm, g, class);
+                }
             }
         }
     }

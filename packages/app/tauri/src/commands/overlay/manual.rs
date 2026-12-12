@@ -496,18 +496,19 @@ fn build_picker_context(
     team_sizes: (usize, usize),
     profile: overlay_detect::DetectProfile,
 ) -> ManualLocateContext {
-    let guides = match overlay_detect::detect_roster_with_band(rgba, w, h, team_sizes, &profile) {
-        Some((_, det)) => {
-            let seam = (det.rect.x as f64 + f64::from(det.rect.width) * det.team_split as f64)
-                .round() as i32;
-            ManualLocateGuides {
-                table_rect: Some(det.rect),
-                row_lines: det.row_centers,
-                seam_x: Some(seam),
-            }
-        },
-        None => ManualLocateGuides::default(),
-    };
+    let guides =
+        match overlay_detect::detect_roster_with_band(rgba, w, h, team_sizes, &profile, None) {
+            Some((_, det)) => {
+                let seam = (det.rect.x as f64 + f64::from(det.rect.width) * det.team_split as f64)
+                    .round() as i32;
+                ManualLocateGuides {
+                    table_rect: Some(det.rect),
+                    row_lines: det.row_centers,
+                    seam_x: Some(seam),
+                }
+            },
+            None => ManualLocateGuides::default(),
+        };
     let (image_base64, image_width, image_height) = encode_picker_image(rgba, w, h);
     ManualLocateContext {
         image_base64,

@@ -144,17 +144,43 @@ fn kind_str(kind: &wowsp_tauri_shared::GameInstallKind) -> &'static str {
     }
 }
 
+/// One enumerated monitor: physical-px rect + effective DPI + primary
+/// marker. The structured half of [`screen_fingerprint`] — the screen
+/// scheme registry persists THIS (the fingerprint string alone would
+/// force every consumer to re-parse it), and the fingerprint string is
+/// formatted from it so the two can never drift apart.
+#[cfg(target_os = "windows")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScreenMonitor {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub dpi: u32,
+    pub primary: bool,
+}
+
 /// Fingerprint of the HARDWARE screen configuration: every monitor's
 /// origin, resolution and effective DPI, plus the primary marker, sorted
 /// by origin — e.g. `p2560x1440@0,0:96;1920x1080@2560,0:144`. The anchor
-/// calibration stores the fingerprint it was measured under and refuses an
-/// entry when the layout changed: docking/undocking, a resolution switch
-/// or a monitor-scale change all move or rescale the game window's table,
-/// and the origin/size keys alone cannot see a scale change that keeps
-/// sizes but re-renders the client's UI. Cheap (one enumeration of a
-/// handful of monitors), called on the watcher's screen-refresh cadence.
+/// calibration keys its per-scheme geometry on it: docking/undocking, a
+/// resolution switch or a monitor-scale change all move or rescale the
+/// game window's table, and the origin/size keys alone cannot see a
+/// scale change that keeps sizes but re-renders the client's UI. Cheap
+/// (one enumeration of a handful of monitors), called on the watcher's
+/// screen refresh cadence and by the ~10 s screen-scheme poller. Empty
+/// on non-Windows builds (the poller and the scheme registry are gated
+/// off there — there is nothing to remember).
 #[cfg(target_os = "windows")]
 pub(super) fn screen_fingerprint() -> String {
+    format_screen_fingerprint(&screen_monitors())
+}
+
+/// Enumerate the monitors in the canonical order the fingerprint string
+/// has always used (the historical tuple sort: rect fields, then dpi,
+/// then the primary flag). Pure data collection, no formatting.
+#[cfg(target_os = "windows")]
+pub(super) fn screen_monitors() -> Vec<ScreenMonitor> {
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::{LPARAM, RECT};
@@ -164,10 +190,6 @@ pub(super) fn screen_fingerprint() -> String {
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::core::BOOL;
 
-    // (left, top, right, bottom, dpi, primary) per monitor.
-    struct Ctx {
-        monitors: Vec<(i32, i32, i32, i32, u32, bool)>,
-    }
     unsafe extern "system" fn enum_cb(
         hmon: HMONITOR,
         _dc: HDC,
@@ -184,18 +206,22 @@ pub(super) fn screen_fingerprint() -> String {
                 let raw = if rect.is_null() { mi.rcMonitor } else { *rect };
                 let (mut dx, mut dy) = (0u32, 0u32);
                 let _ = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-                ctx.monitors.push((
-                    raw.left,
-                    raw.top,
-                    raw.right,
-                    raw.bottom,
-                    dx,
+                ctx.monitors.push(ScreenMonitor {
+                    left: raw.left,
+                    top: raw.top,
+                    right: raw.right,
+                    bottom: raw.bottom,
+                    dpi: dx,
                     // MONITORINFOF_PRIMARY = 1.
-                    mi.dwFlags & 1 == 1,
-                ));
+                    primary: mi.dwFlags & 1 == 1,
+                });
             }
         }
         BOOL(1)
+    }
+
+    struct Ctx {
+        monitors: Vec<ScreenMonitor>,
     }
 
     let mut ctx = Ctx {
@@ -205,16 +231,35 @@ pub(super) fn screen_fingerprint() -> String {
         let lparam = &mut ctx as *mut Ctx as *mut c_void;
         let _ = EnumDisplayMonitors(None, None, Some(enum_cb), LPARAM(lparam as isize));
     }
-    ctx.monitors.sort();
+    // Canonical order = the historical tuple sort (rect fields, then dpi,
+    // then the primary flag — `false` sorts before `true`, matching the
+    // old `(l, t, r, b, dpi, primary)` tuple order exactly).
+    ctx.monitors
+        .sort_by_key(|m| (m.left, m.top, m.right, m.bottom, m.dpi, m.primary));
+    ctx.monitors
+}
+
+/// Format the canonical fingerprint string FROM the structured monitor
+/// list — the single writer of the format both the calibration store's
+/// scheme keys and the screen-scheme registry's identity use.
+#[cfg(target_os = "windows")]
+pub(super) fn format_screen_fingerprint(monitors: &[ScreenMonitor]) -> String {
     let mut out = String::new();
-    for (i, (l, t, r, b, dpi, primary)) in ctx.monitors.iter().enumerate() {
+    for (i, m) in monitors.iter().enumerate() {
         if i > 0 {
             out.push(';');
         }
-        if *primary {
+        if m.primary {
             out.push('p');
         }
-        out.push_str(&format!("{}x{}@{},{}:{}", r - l, b - t, l, t, dpi));
+        out.push_str(&format!(
+            "{}x{}@{},{}:{}",
+            m.right - m.left,
+            m.bottom - m.top,
+            m.left,
+            m.top,
+            m.dpi
+        ));
     }
     out
 }
@@ -223,7 +268,6 @@ pub(super) fn screen_fingerprint() -> String {
 pub(super) fn screen_fingerprint() -> String {
     String::new()
 }
-
 /// Window bounds in physical screen px: DWM extended frame bounds (visible
 /// bounds, excludes the invisible resize border) with a `GetWindowRect`
 /// fallback, intersected with the window's monitor — so the BitBlt source

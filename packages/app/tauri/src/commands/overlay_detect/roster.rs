@@ -1,4 +1,6 @@
-use super::band::{HeaderBand, find_header_band_detect, refine_roster_native};
+use super::band::{
+    HeaderBand, find_header_band_detect, find_header_band_prior, refine_roster_native,
+};
 use super::pixel::{downscale_rgba, is_text_white};
 use super::profile::DetectProfile;
 use super::*;
@@ -51,19 +53,29 @@ pub(crate) fn detect_roster(
     team_sizes: (usize, usize),
     profile: &DetectProfile,
 ) -> Option<DetectedRoster> {
-    detect_roster_with_band(rgba, width, height, team_sizes, profile).map(|(_, det)| det)
+    detect_roster_with_band(rgba, width, height, team_sizes, profile, None).map(|(_, det)| det)
 }
 
 /// [`detect_roster`] plus the located [`HeaderBand`] — the cacheable
 /// geometry half the Tab watcher stores so later captures only need a cheap
 /// band re-verification ([`verify_header_band`]) and a geometric rebuild
 /// ([`rebuild_roster_from_band`]) instead of a full-frame scan.
+///
+/// `top_hint` threads the SHARED-TOP prior (the capture path passes the
+/// live scheme's shared band top when the sibling class already
+/// established it): the header search then runs in a narrow vertical
+/// window around the hint ([`find_header_band_prior`]) instead of the
+/// full 6%-55% scan, falling back to the full scan when the narrow pass
+/// refuses. `None` (or 0 — a placeholder band) keeps the historical
+/// full-frame search. The hint only ever moves WHERE the header is
+/// searched; the acceptance gates and the result shape are identical.
 pub(crate) fn detect_roster_with_band(
     rgba: &[u8],
     width: u32,
     height: u32,
     team_sizes: (usize, usize),
     profile: &DetectProfile,
+    top_hint: Option<usize>,
 ) -> Option<(HeaderBand, DetectedRoster)> {
     let (expected_allies, expected_enemies) = team_sizes;
     let scale = width.div_ceil(MAX_WORK_WIDTH).max(1);
@@ -84,7 +96,15 @@ pub(crate) fn detect_roster_with_band(
     //    green bar plus either the adjacent red one or nothing at all (see
     //    `find_header_band`; the band's bar height — the row pitch's
     //    source — is measured inside it too) ────────────────────────────────
-    let band = find_header_band_detect(&px, w, h)?;
+    //    With a shared-top hint the search runs in a narrow vertical
+    //    window around the prior first (cheap sibling-class first
+    //    detection); the prior HEIGHT uses the measured fixture bar height
+    //    (~14 working px — the tolerance window doubles it) since the
+    //    threaded hint carries the top alone.
+    let band = match top_hint {
+        Some(top) if top > 0 => find_header_band_prior(&px, w, h, top, PRIOR_BAND_HEIGHT),
+        _ => find_header_band_detect(&px, w, h),
+    }?;
     let (prof_top, pitch, first) = grid_origin(band, h, profile);
     let gx0 = band.green.0;
     let gx1 = band.green.1;

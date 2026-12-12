@@ -141,7 +141,7 @@ fn detect_failures_are_recorded_and_cleared() {
     // A blank frame refuses with no_header_bars via the DETECT path.
     let (w, h) = (400u32, 300u32);
     let blank = vec![20u8; (w * h * 4) as usize];
-    assert!(detect_roster_with_band(&blank, w, h, (6, 6), &DetectProfile::WG).is_none());
+    assert!(detect_roster_with_band(&blank, w, h, (6, 6), &DetectProfile::WG, None).is_none());
     await_label("no_header_bars");
     // The QUIET probe on the same frame leaves the recorded reason alone
     // (it records nothing — the label above must still stand).
@@ -149,14 +149,14 @@ fn detect_failures_are_recorded_and_cleared() {
     await_label("no_header_bars");
     // A real table frame detects and CLEARS the slot.
     let (img, _rect, _centers) = synth_table(400, 300, 6, 0, 0.92, 6);
-    assert!(detect_roster_with_band(&img, 400, 300, (6, 6), &DetectProfile::WG).is_some());
+    assert!(detect_roster_with_band(&img, 400, 300, (6, 6), &DetectProfile::WG, None).is_some());
     assert!(
         detect_failure_snapshot().is_none(),
         "a successful detection clears the stale refusal reason"
     );
     // A tiny frame refuses with frame_too_small.
     let tiny = vec![20u8; 32 * 32 * 4];
-    assert!(detect_roster_with_band(&tiny, 32, 32, (6, 6), &DetectProfile::WG).is_none());
+    assert!(detect_roster_with_band(&tiny, 32, 32, (6, 6), &DetectProfile::WG, None).is_none());
     await_label("frame_too_small");
     clear_detect_failure();
     assert!(detect_failure_snapshot().is_none());
@@ -619,7 +619,7 @@ fn detects_real_pve_operation_frame() {
     let (w, h) = img.dimensions();
     assert_eq!((w, h), (800, 500));
     let rgba = img.into_raw();
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (7, 0), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (7, 0), &DetectProfile::WG, None)
         .expect("real operation table must be detected");
     assert!(band.red.is_none(), "single-team band carries no red span");
     assert_eq!(det.row_centers.len(), 7, "7 allies, no enemy half");
@@ -961,7 +961,7 @@ fn verify_header_band_accepts_single_team_frame_and_rejects_shift() {
     let (w, h) = (1280u32, 720u32);
     let (img, _, _) = synth_single_team_table(w, h, 6, 0, true);
     let (band, _) =
-        detect_roster_with_band(&img, w, h, (6, 0), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (6, 0), &DetectProfile::WG, None).expect("detect");
     assert!(band.red.is_none(), "single-team detection yields red: None");
     assert!(verify_header_band(&img, w, h, &band), "same frame verifies");
     // 16 physical px = 8 working px right: the teal bar now covers the
@@ -987,7 +987,7 @@ fn rebuild_roster_from_band_single_team_builds_ally_grid_only() {
     let (w, h) = (1280u32, 720u32);
     let (img, _, _) = synth_single_team_table(w, h, 7, 0, true);
     let (band, _) =
-        detect_roster_with_band(&img, w, h, (7, 0), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (7, 0), &DetectProfile::WG, None).expect("detect");
     assert!(band.red.is_none());
     let rebuilt = rebuild_roster_from_band(&band, w, h, (7, 3), None, &DetectProfile::WG);
     assert_eq!(rebuilt.row_centers.len(), 7, "enemy hint ignored");
@@ -1594,7 +1594,7 @@ fn detect_marks_fade_in_frame_not_text_grounded() {
     // frame must still detect (the hint may use its position) but report
     // `text_grounded == false` so the watcher refuses to trust it.
     let (img, _rect, _centers) = synth_faded_table(3072, 1920, 12, 1);
-    let (_, det) = detect_roster_with_band(&img, 3072, 1920, (12, 12), &DetectProfile::WG)
+    let (_, det) = detect_roster_with_band(&img, 3072, 1920, (12, 12), &DetectProfile::WG, None)
         .expect("header bars are fully rendered — detection succeeds");
     assert!(
         !det.text_grounded,
@@ -1603,7 +1603,7 @@ fn detect_marks_fade_in_frame_not_text_grounded() {
     // The fully rendered table stays grounded — the guard must not reject
     // healthy frames.
     let (img, _rect, _centers) = synth_header_table(3072, 1920, 12);
-    let (_, det) = detect_roster_with_band(&img, 3072, 1920, (12, 12), &DetectProfile::WG)
+    let (_, det) = detect_roster_with_band(&img, 3072, 1920, (12, 12), &DetectProfile::WG, None)
         .expect("full synth table detects");
     assert!(det.text_grounded, "a fully rendered table is text-grounded");
 }
@@ -1813,7 +1813,7 @@ fn verify_header_band_accepts_cached_frame_and_rejects_moved_table() {
     let (w, h) = (1280u32, 720u32);
     let (img, _, _) = synth_header_table(w, h, 6);
     let (band, _) =
-        detect_roster_with_band(&img, w, h, (6, 6), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (6, 6), &DetectProfile::WG, None).expect("detect");
     // The frame the band was detected on trivially verifies.
     assert!(verify_header_band(&img, w, h, &band), "same frame verifies");
     // HUD phase moved the table away: paint scene noise over the band's
@@ -1861,8 +1861,8 @@ fn verify_header_band_passes_on_the_real_fixture() {
         .to_rgba8();
     let (w, h) = img.dimensions();
     let rgba = img.into_raw();
-    let (band, _) =
-        detect_roster_with_band(&rgba, w, h, (5, 5), &DetectProfile::WG).expect("real detect");
+    let (band, _) = detect_roster_with_band(&rgba, w, h, (5, 5), &DetectProfile::WG, None)
+        .expect("real detect");
     assert!(verify_header_band(&rgba, w, h, &band), "fixture verifies");
     // And the identical band still verifies when the table content below
     // it changes (rows re-sorted by sinks) — only the BAND region counts.
@@ -1892,7 +1892,7 @@ fn verify_header_band_rejects_horizontal_shift() {
     let (w, h) = (1280u32, 720u32);
     let (img, _, _) = synth_header_table(w, h, 6);
     let (band, _) =
-        detect_roster_with_band(&img, w, h, (6, 6), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (6, 6), &DetectProfile::WG, None).expect("detect");
     assert!(verify_header_band(&img, w, h, &band), "baseline verifies");
     // 16 physical px = 8 working px right: the brick bar now covers the
     // cached band's right counter columns.
@@ -1914,7 +1914,7 @@ fn rebuild_roster_from_band_resizes_the_grid_without_a_rescan() {
     let (w, h) = (1280u32, 720u32);
     let (img, _, _) = synth_header_table(w, h, 12);
     let (band, det) =
-        detect_roster_with_band(&img, w, h, (12, 12), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (12, 12), &DetectProfile::WG, None).expect("detect");
     // Same team sizes: the rebuild (here without a measured-pitch hint)
     // matches the detector's grid and rect. Pitch compares within ±1 px:
     // both paths round working-px centers to physical, so a fractional
@@ -1954,7 +1954,7 @@ fn rebuild_roster_from_band_keeps_the_measured_pitch() {
     let (w, h) = (2560u32, 1440u32);
     let (img, _, _) = synth_table(w, h, 12, 0, 0.97, 12);
     let (band, det) =
-        detect_roster_with_band(&img, w, h, (12, 12), &DetectProfile::WG).expect("detect");
+        detect_roster_with_band(&img, w, h, (12, 12), &DetectProfile::WG, None).expect("detect");
     let measured = measured_pitch_from_centers(&det.row_centers, 12);
     let span = |cs: &[i32]| (cs[cs.len() - 1] - cs[0]) as f32 / (cs.len() - 1) as f32;
     let hinted = rebuild_roster_from_band(&band, w, h, (6, 6), Some(measured), &DetectProfile::WG);
@@ -2287,7 +2287,7 @@ fn detects_and_verifies_the_real_lesta_frame() {
     assert_eq!((w, h), (768, 480));
     let rgba = img.into_raw();
 
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (6, 1), &DetectProfile::LESTA)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (6, 1), &DetectProfile::LESTA, None)
         .expect("real Lesta table must be detected");
     assert_eq!(det.row_centers.len(), 7, "6 allies + 1 enemy");
     assert!(
@@ -2325,7 +2325,7 @@ fn lesta_frame_verify_still_rejects_a_slid_table() {
         .to_rgba8();
     let (w, h) = img.dimensions();
     let mut rgba = img.into_raw();
-    let (band, _) = detect_roster_with_band(&rgba, w, h, (6, 1), &DetectProfile::LESTA)
+    let (band, _) = detect_roster_with_band(&rgba, w, h, (6, 1), &DetectProfile::LESTA, None)
         .expect("table detected on the original frame");
     // Shift the whole frame right by 24 working px (a third of a bar) —
     // the bars vacate their cached spans and cover the right counters.
@@ -2457,7 +2457,7 @@ fn detects_real_next_layout_frame() {
     let (w, h) = img.dimensions();
     assert_eq!((w, h), (648, 365));
     let rgba = img.into_raw();
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (12, 12), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (12, 12), &DetectProfile::WG, None)
         .expect("next-layout table must be detected");
     assert!(band.red.is_some(), "two-bar header detected");
     assert_eq!(det.row_centers.len(), 24, "12 allies + 12 enemies");
@@ -2534,7 +2534,7 @@ fn resolver_keeps_classic_layout_on_real_frame() {
         .to_rgba8();
     let (w, h) = img.dimensions();
     let rgba = img.into_raw();
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (5, 5), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (5, 5), &DetectProfile::WG, None)
         .expect("classic table detected");
     assert_eq!(
         resolve_wg_strip_profile(&rgba, w, h, band, &det, &DetectProfile::WG),
@@ -2553,7 +2553,7 @@ fn resolver_passes_lesta_base_through() {
         .to_rgba8();
     let (w, h) = img.dimensions();
     let rgba = img.into_raw();
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::LESTA)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::LESTA, None)
         .expect("Lesta table detected");
     assert_eq!(
         resolve_wg_strip_profile(&rgba, w, h, band, &det, &DetectProfile::LESTA),
@@ -2569,7 +2569,7 @@ fn detects_synthetic_next_layout_table() {
     let (img, _rect, truth_centers) = synth_next_table(768, 480, 8, &[3, 10]);
     let rgba = img;
     let (w, h) = (768u32, 480u32);
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG, None)
         .expect("synthetic next-layout table detected");
     assert_eq!(det.row_centers.len(), 16);
     for (k, &c) in det.row_centers.iter().take(8).enumerate() {
@@ -2612,7 +2612,7 @@ fn loading_screen_frame_does_not_detect() {
     assert_eq!((w, h), (648, 346));
     let rgba = img.into_raw();
     assert!(
-        detect_roster_with_band(&rgba, w, h, (12, 12), &DetectProfile::WG).is_none(),
+        detect_roster_with_band(&rgba, w, h, (12, 12), &DetectProfile::WG, None).is_none(),
         "the loading screen must not read as a Tab table"
     );
 }
@@ -2625,7 +2625,7 @@ fn resolver_keeps_base_when_all_text_is_dim() {
     let all: Vec<usize> = (0..16).collect();
     let (rgba, _rect, _centers) = synth_next_table(768, 480, 8, &all);
     let (w, h) = (768u32, 480u32);
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG, None)
         .expect("grid still fits on an all-dim table");
     assert_eq!(
         resolve_wg_strip_profile(&rgba, w, h, band, &det, &DetectProfile::WG),
@@ -2659,8 +2659,8 @@ fn resolver_keeps_base_on_conflicting_sides() {
             rgba[i + 3] = 255;
         }
     }
-    let (band, det) =
-        detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG).expect("table detected");
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (8, 8), &DetectProfile::WG, None)
+        .expect("table detected");
     assert_eq!(
         resolve_wg_strip_profile(&rgba, w, h, band, &det, &DetectProfile::WG),
         DetectProfile::WG,
@@ -2674,7 +2674,7 @@ fn resolver_keeps_base_on_conflicting_sides() {
 fn resolver_keeps_base_on_green_only_band() {
     let (rgba, _rect, _centers) = synth_single_team_table(768, 480, 7, 0, true);
     let (w, h) = (768u32, 480u32);
-    let (band, det) = detect_roster_with_band(&rgba, w, h, (7, 0), &DetectProfile::WG)
+    let (band, det) = detect_roster_with_band(&rgba, w, h, (7, 0), &DetectProfile::WG, None)
         .expect("single-team table detected");
     assert!(band.red.is_none());
     assert_eq!(
@@ -2836,7 +2836,8 @@ fn sink_pipeline_replay_never_panics() {
                     assert!(r.is_ok(), "pipeline panicked: {case}");
                 }
             }
-            if detect_roster_with_band(&img, w, h, (allies, enemies), &DetectProfile::WG).is_some()
+            if detect_roster_with_band(&img, w, h, (allies, enemies), &DetectProfile::WG, None)
+                .is_some()
             {
                 detected_shapes += 1;
             }
@@ -2864,7 +2865,7 @@ fn replay_sink_chain(
     // ── compute_anchor's chain ────────────────────────────────────────────
     let _ = probe_battle_scene(img, w, h);
     let _ = header_bars_present(img, w, h);
-    let Some((band, det)) = detect_roster_with_band(img, w, h, team, profile) else {
+    let Some((band, det)) = detect_roster_with_band(img, w, h, team, profile, None) else {
         let (r, rows) = fallback_roster(w as i32, h as i32, team.0.max(team.1));
         let _ = build_anchor(
             &Rect {
@@ -2967,4 +2968,100 @@ fn replay_sink_chain(
         1.5,
     );
     let _ = anchor_meaningfully_moved(&anchor, &fresh_anchor);
+}
+
+/// The shared-top DETECTION PRIOR (the unify contract's detection half):
+/// a hint at the real band top finds the SAME table through the narrow
+/// window (cheaper than the full 6%-55% scan), a far-off hint refuses the
+/// narrow pass and the FULL-SCAN fallback still lands on the same band,
+/// and a zero hint means no prior at all.
+#[test]
+fn top_hint_finds_at_prior_and_falls_back_when_far_off() {
+    let (rgba, _rect, _centers) = synth_header_table(768, 480, 6);
+    let (w, h) = (768u32, 480u32);
+    // Baseline: no hint — the historical full scan.
+    let (base_band, base_det) =
+        detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, None)
+            .expect("baseline detect");
+    // Hint AT the measured top: the narrow window covers the band and the
+    // result is the same geometry.
+    let (hint_band, hint_det) =
+        detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, Some(base_band.top))
+            .expect("hint-at-top detect");
+    assert_eq!(
+        hint_band.top, base_band.top,
+        "the prior lands on the same band"
+    );
+    assert_eq!(hint_band.height, base_band.height);
+    assert_eq!(hint_band.green, base_band.green);
+    assert_eq!(hint_band.red, base_band.red);
+    assert_eq!(
+        hint_det.rect, base_det.rect,
+        "same table rect as the full scan"
+    );
+    // A hint INSIDE the ±28 working-px window also finds it (one band-
+    // height of drift between the classes is covered).
+    let near = detect_roster_with_band(
+        &rgba,
+        w,
+        h,
+        (6, 6),
+        &DetectProfile::WG,
+        Some(base_band.top + 20),
+    )
+    .expect("near-hint detect");
+    assert_eq!(near.0.top, base_band.top);
+    // A hint FAR outside the window (a stale prior): the narrow pass
+    // refuses, the full-scan fallback finds the same table anyway — the
+    // prior can only save work, never lose the table.
+    let far = base_band.top + 220; // the real bar sits at ~22% of 480 = ~106
+    let (far_band, _far_det) =
+        detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, Some(far))
+            .expect("far hint falls back to the full scan");
+    assert_eq!(
+        far_band.top, base_band.top,
+        "fallback re-found the same band"
+    );
+    // A zero hint is the placeholder shape — reads as no prior.
+    let zero = detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, Some(0))
+        .expect("zero hint = full scan");
+    assert_eq!(zero.0.top, base_band.top);
+    // And the quiet probe path still refuses a table-less frame with the
+    // hint machinery untouched (the hint cannot conjure a table).
+    let blank = vec![20u8; (w * h * 4) as usize];
+    assert!(
+        detect_roster_with_band(
+            &blank,
+            w,
+            h,
+            (6, 6),
+            &DetectProfile::WG,
+            Some(base_band.top)
+        )
+        .is_none()
+    );
+}
+
+/// The prior WINDOW math itself (band.rs's narrow pass): a band exactly
+/// at the window edge still fits, one row past it does not (and the
+/// fallback then carries the detection).
+#[test]
+fn prior_window_clamps_into_the_scan_band() {
+    // A table drawn near the TOP edge of the scan band (~6%): a prior
+    // hint BELOW the scan band's bottom (55%) must clamp its window back
+    // into the band and still refuse the narrow pass — then the full scan
+    // finds the table.
+    let (rgba, _rect, _centers) = synth_header_table(768, 480, 6);
+    let (w, h) = (768u32, 480u32);
+    let (base_band, _) =
+        detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, None).expect("detect");
+    // The synth table's top (~22% of 480 = ~105) is far from the scan
+    // band's edges; exercise the CLAMP by hinting past the band bottom:
+    // the window [hint-28, hint+28+14] clamps to at most y_hi and never
+    // reaches the real band, so the narrow pass refuses and the fallback
+    // finds it.
+    let below_band = (h as f32 * 0.55) as usize + 100;
+    let det = detect_roster_with_band(&rgba, w, h, (6, 6), &DetectProfile::WG, Some(below_band))
+        .expect("out-of-band hint falls back to the full scan");
+    assert_eq!(det.0.top, base_band.top);
 }

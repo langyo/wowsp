@@ -193,6 +193,17 @@ pub mod overlay {
     }
 
     #[tauri::command]
+    pub async fn overlay_screen_scheme_list()
+    -> CommandResult<Vec<wowsp_tauri_shared::ScreenSchemeInfo>> {
+        Err(anyhow!(OVERLAY).into())
+    }
+
+    #[tauri::command]
+    pub async fn overlay_screen_scheme_delete(_fingerprint: String) -> CommandResult<()> {
+        Err(anyhow!(OVERLAY).into())
+    }
+
+    #[tauri::command]
     pub async fn set_calibration_anchor(
         _client_key: String,
         _class: String,

@@ -12,11 +12,12 @@
 //! - RETIRE THE PERIODIC RE-DETECTION once the geometry has proven STABLE:
 //!   every Tab press that confirms the cached band (capture + verify, no
 //!   scan) casts one vote; after [`STABLE_PRESSES_TO_CERTIFY`] consecutive
-//!   presses the entry is CERTIFIED and the watcher stops scheduling the
-//!   5 s anchor revalidations (see `watch_tab_tick`'s revalidate gate) —
-//!   the sink probe's band gate keeps watching reactively, so a table that
-//!   genuinely moves (HUD phase switch) still drops the cache, forces one
-//!   revalidation and restarts the streak.
+//!   presses the entry is CERTIFIED and the watcher slows the periodic
+//!   anchor revalidation to the certified cadence (the reactive paths —
+//!   the sink probe's 500 ms band gate, `BattleChanged` voiding the pin,
+//!   a window-mode change voiding the cache — heal every real table move;
+//!   the certified watchdog exists only for grid-level drift the band
+//!   verify cannot see).
 //!
 //! The store is keyed so that everything the pixel geometry actually
 //! depends on — plus everything the OWNER asked to treat as a hard
@@ -25,16 +26,35 @@
 //! - CLIENT ISOLATION: one file per game install
 //!   (`overlay-anchors/<install-key>.toml`), so twin installs (a WG and a
 //!   Lesta client, two Steam libraries) never share coordinates;
-//! - BATTLE CLASS: PvP and PvE tables are different layouts (the PvE
-//!   variant renders a single centered team header), so each class keeps
-//!   its OWN entry (`[pvp]` / `[pve]` sections);
+//! - SCREEN SCHEME (schema v2): the monitor-layout fingerprint
+//!   (`game_window::screen_fingerprint()`) selects a
+//!   [`SchemeCalibration`] record — docking/undocking or a resolution /
+//!   scale change switches schemes instead of wiping the calibration, and
+//!   every layout the machine has seen keeps its OWN measured geometry
+//!   (the registry of known schemes lives in
+//!   `overlay-anchors/screen-schemes.toml`, see `screen_schemes.rs`);
+//! - SHARED BAND TOP: within one scheme, PvP and PvE Tab tables sit at the
+//!   SAME vertical position — the header band's top/height is ONE shared
+//!   value both classes use, and each class's entry keeps only the
+//!   horizontal identity (bar x-spans, roster rect, row grid). The first
+//!   detection of a class establishes the shared top; the sibling class's
+//!   first detection then runs its header search in a narrow vertical
+//!   window around it (the prior) instead of the full scan, and a class
+//!   flip re-seeds from that class's own stored entry — a pure band-verify
+//!   hit. A manual calibration editor write pins its class's
+//!   band top/height as an explicit override and the shared record DEFERS
+//!   to it; automatic detections move the shared top only within a small
+//!   tolerance ([`SchemeCalibration::shared_tolerance`]), a beyond-tolerance
+//!   divergence re-measures that class wholesale (the entry pins its own
+//!   measured placement as the override) instead of silently dragging the
+//!   sibling;
+//! - BATTLE CLASS: PvP and PvE tables are still different layouts in the
+//!   horizontal half (the PvE variant renders a single centered team
+//!   header), so each class keeps its OWN entry inside the scheme;
 //! - GAME-WINDOW GEOMETRY: origin, size and style bits — a moved, resized
 //!   or re-styled window re-arms detection (the origin deliberately IS
 //!   part of the identity here, unlike the in-memory cache, whose
 //!   capture-relative geometry is origin-independent);
-//! - HARDWARE SCREEN CONFIGURATION: a fingerprint of the monitor layout
-//!   (origins, resolutions, per-monitor DPI), so docking/undocking, a
-//!   resolution change or a scale change retires every entry at once;
 //! - CLIENT KIND: the Lesta scoreboard pitches differently than WG's at
 //!   the same window size.
 //!
@@ -47,6 +67,7 @@
 
 use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::overlay_detect::{self, DetectProfile, DetectedRoster, HeaderBand, MAX_WORK_WIDTH};
@@ -61,8 +82,9 @@ use wowsp_tauri_shared::{CommandResult, GameInstallKind, Rect};
 pub(super) const STABLE_PRESSES_TO_CERTIFY: u32 = 3;
 
 /// Directory (under the appdata root) holding one calibration file per
-/// game install.
-const CALIBRATION_DIR: &str = "overlay-anchors";
+/// game install — plus the screen-scheme registry file
+/// (screen_schemes.rs).
+pub(super) const CALIBRATION_DIR: &str = "overlay-anchors";
 
 /// DWM frame-bounds jitter the origin comparison tolerates — the same
 /// tolerance the pin and manual-anchor checks apply, so a phantom 1–4 px
@@ -212,8 +234,14 @@ pub(super) struct AnchorEntry {
     pub origin: (i32, i32),
     pub size: (i32, i32),
     pub style_bits: u64,
-    /// Monitor-configuration fingerprint at measurement time.
+    /// Monitor-layout fingerprint the entry was measured under (schema v1
+    /// only — v2 keys entries by scheme, so this is read for the MIGRATION
+    /// and never written back).
+    #[serde(default, skip_serializing)]
     pub screen: String,
+    /// The entry's band; top/height always mirror the EFFECTIVE placement
+    /// (the scheme's shared value, or this entry's explicit override
+    /// below), so verification and cache seeding can read them directly.
     pub band: StoredBand,
     pub roster: StoredRoster,
     pub team_sizes: (usize, usize),
@@ -236,24 +264,64 @@ pub(super) struct AnchorEntry {
     /// manual draw) rewrites a manual entry.
     #[serde(default)]
     pub manual: bool,
+    /// Explicit per-class band-top override (working px). 0/absent = the
+    /// entry FOLLOWS the scheme's shared top/height (the stored band
+    /// mirrors them). Only the manual calibration editor (and a fresh
+    /// detection diverging beyond the scheme's shared tolerance, see
+    /// [`SchemeCalibration::shared_tolerance`]) writes one — the stored
+    /// [`band`] always carries the same values so every consumer reads the
+    /// effective placement off the band.
+    #[serde(default)]
+    pub band_top: usize,
+    #[serde(default)]
+    pub band_height: usize,
 }
 
 impl AnchorEntry {
     pub(super) fn certified(&self) -> bool {
         !self.suspect && self.stable_presses >= STABLE_PRESSES_TO_CERTIFY
     }
+
+    /// Whether this entry explicitly pins its own band placement (vs
+    /// following the scheme's shared record).
+    pub(super) fn pins_top(&self) -> bool {
+        self.band_top != 0
+    }
 }
 
-/// One client's calibration file: PvP and PvE keep independent entries.
+/// One screen scheme's calibration slice (schema v2): the SHARED header
+/// band every battle class of this monitor layout anchors to, plus the
+/// per-class horizontal entries. The shared top/height is the unify
+/// contract — PvP and PvE tables sit at the SAME vertical position, so the
+/// vertical half is ONE value per scheme while each class keeps its own
+/// bar x-spans / roster rect / row grid.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct ClientCalibration {
+pub(super) struct SchemeCalibration {
+    /// Game-window mode the geometry was measured under (physical px).
+    #[serde(default)]
+    pub size: (i32, i32),
+    /// Window-style bits captured with the geometry.
+    #[serde(default)]
+    pub style_bits: u64,
+    /// THE shared header-band top, working px — the vertical anchor both
+    /// classes use (and the prior a first-time sibling detection searches
+    /// around, see `capture.rs`).
+    #[serde(default)]
+    pub shared_top: usize,
+    /// Shared header-band height, working px.
+    #[serde(default)]
+    pub shared_height: usize,
+    /// Newest write stamp (unix ms) — orders the schemes in the settings
+    /// calibration list.
+    #[serde(default)]
+    pub updated_at_ms: u64,
     #[serde(default)]
     pub pvp: Option<AnchorEntry>,
     #[serde(default)]
     pub pve: Option<AnchorEntry>,
 }
 
-impl ClientCalibration {
+impl SchemeCalibration {
     pub(super) fn entry(&self, class: BattleClass) -> Option<&AnchorEntry> {
         match class {
             BattleClass::Pvp => self.pvp.as_ref(),
@@ -261,16 +329,182 @@ impl ClientCalibration {
         }
     }
 
-    fn entry_mut(&mut self, class: BattleClass) -> &mut Option<AnchorEntry> {
+    pub(super) fn entry_mut(&mut self, class: BattleClass) -> &mut Option<AnchorEntry> {
         match class {
             BattleClass::Pvp => &mut self.pvp,
             BattleClass::Pve => &mut self.pve,
         }
     }
+
+    /// How far a fresh detection's band top may sit from the shared value
+    /// and still count as "the same band, re-measured" — automatic
+    /// detections move the shared record only within this window: twice
+    /// the band height (a one-row-scale slide; the real bar is ~14 working
+    /// px tall) with a working-px floor of 8. Anything beyond it is a
+    /// different layout, not jitter: the diverging class re-measures
+    /// wholesale (its entry pins the measured placement as an explicit
+    /// override) instead of silently dragging the sibling's shared anchor.
+    fn shared_tolerance(&self) -> usize {
+        (2 * self.shared_height).max(8)
+    }
+
+    /// Whether ANY entry in the scheme pins a MANUAL band override — the
+    /// shared record DEFERS to the hand-drawn placement and automatic
+    /// detections (of either class) may never move it away from that.
+    fn manual_pinned(&self) -> bool {
+        [BattleClass::Pvp, BattleClass::Pve]
+            .into_iter()
+            .any(|c| self.entry(c).is_some_and(|e| e.manual && e.pins_top()))
+    }
+
+    /// Adopt a fresh detection's band placement under the unify contract
+    /// (see the module docs): returns true when the detection FOLLOWS the
+    /// shared record (which — freshly established, re-measured within the
+    /// tolerance, or already equal to it — is (re)written to the measured
+    /// values and every non-pinning sibling entry re-synced), false when
+    /// the detection pins its own measured placement as an explicit
+    /// override (beyond the tolerance, or a manual pin forbids the move).
+    fn adopt_shared_band(&mut self, top: usize, height: usize) -> bool {
+        let fresh = self.shared_top == 0 && self.shared_height == 0;
+        let within = fresh || top.abs_diff(self.shared_top) <= self.shared_tolerance();
+        let manual = self.manual_pinned();
+        let use_shared = if manual {
+            // Manual pin: the shared record may not move. The detection
+            // follows it only when it measured exactly the pinned value.
+            top == self.shared_top && height == self.shared_height
+        } else {
+            within
+        };
+        if use_shared && !manual {
+            self.shared_top = top;
+            self.shared_height = height;
+        }
+        if use_shared {
+            // The INVARIANT: every non-pinning entry's effective band
+            // equals the scheme's shared value — re-sync the sibling(s)
+            // the way the shared record just moved.
+            for slot in [&mut self.pvp, &mut self.pve] {
+                if let Some(e) = slot
+                    && !e.pins_top()
+                {
+                    e.band.top = top;
+                    e.band.height = height;
+                }
+            }
+        }
+        use_shared
+    }
+}
+
+/// One client's calibration file (schema v2): the scheme-keyed map is the
+/// store; the flat `pvp`/`pve` pair is the schema v1 shape, kept ONLY as
+/// the migration input (never serialized — see `normalize`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct ClientCalibration {
+    /// Schema version on disk (2 = scheme-keyed). Defaults to 1 when
+    /// absent so a v1 file reads, migrates and rewrites as v2.
+    #[serde(default = "default_schema")]
+    pub schema: u8,
+    /// Per-screen-scheme calibration slices, keyed by the monitor-layout
+    /// fingerprint (a BTreeMap so the TOML quoted keys round-trip in a
+    /// stable order).
+    #[serde(default)]
+    pub schemes: BTreeMap<String, SchemeCalibration>,
+    /// Legacy flat entries (schema v1) — migration input only.
+    #[serde(default, skip_serializing)]
+    pub pvp: Option<AnchorEntry>,
+    #[serde(default, skip_serializing)]
+    pub pve: Option<AnchorEntry>,
+}
+
+fn default_schema() -> u8 {
+    1
+}
+
+impl Default for ClientCalibration {
+    fn default() -> Self {
+        ClientCalibration {
+            schema: 2,
+            schemes: BTreeMap::new(),
+            pvp: None,
+            pve: None,
+        }
+    }
+}
+
+impl ClientCalibration {
+    pub(super) fn scheme(&self, fingerprint: &str) -> Option<&SchemeCalibration> {
+        self.schemes.get(fingerprint)
+    }
+
+    /// The live scheme's record, created on first use (only mutation paths
+    /// call this — lookups keep `scheme`).
+    pub(super) fn scheme_mut(&mut self, fingerprint: &str) -> &mut SchemeCalibration {
+        self.schemes.entry(fingerprint.to_string()).or_default()
+    }
+
+    /// Normalize a parsed file in place: a store already carrying scheme
+    /// records is v2 as-is; a v1 flat pair ({pvp}/{pve}, each entry with a
+    /// `screen` field) migrates into schemes keyed by each entry's stored
+    /// screen — shared top/height taken from whichever entry exists, and
+    /// empty-screen placeholder entries (the settings editor's pre-edit
+    /// creations) land under the scheme key `""`. The next save writes v2.
+    fn normalize(&mut self) {
+        if !self.schemes.is_empty() {
+            // Presence-driven: scheme records win over any legacy pair.
+            self.schema = 2;
+            self.pvp = None;
+            self.pve = None;
+            return;
+        }
+        if self.pvp.is_some() || self.pve.is_some() {
+            self.schemes = migrate_v1(self.pvp.take(), self.pve.take());
+        }
+        self.schema = 2;
+    }
+}
+
+/// Schema v1 → v2 migration: one scheme per distinct stored `screen`
+/// fingerprint; the class entry lands under its own scheme and donates the
+/// shared band placement (whichever entry exists establishes it). Entries
+/// migrate WITHOUT an explicit override (band_top/band_height stay 0): the
+/// v1 per-entry tops become the shared records verbatim, which is exactly
+/// the unify contract's starting state.
+fn migrate_v1(
+    pvp: Option<AnchorEntry>,
+    pve: Option<AnchorEntry>,
+) -> BTreeMap<String, SchemeCalibration> {
+    let mut out: BTreeMap<String, SchemeCalibration> = BTreeMap::new();
+    for (class, entry) in [(BattleClass::Pvp, pvp), (BattleClass::Pve, pve)] {
+        let Some(entry) = entry else {
+            continue;
+        };
+        // Empty-screen placeholder entries (editor creations) land under
+        // the scheme key "" — they never match a live window and are
+        // replaced wholesale by the next real detection.
+        let key = entry.screen.clone();
+        let scheme = out.entry(key).or_default();
+        if scheme.entry_mut(class).is_none() {
+            // First class entry under this scheme: it donates the shared
+            // band placement.
+            if scheme.shared_top == 0 && scheme.shared_height == 0 {
+                scheme.shared_top = entry.band.top;
+                scheme.shared_height = entry.band.height;
+            }
+            scheme.size = entry.size;
+            scheme.style_bits = entry.style_bits;
+            *scheme.entry_mut(class) = Some(entry);
+        }
+    }
+    out
 }
 
 /// Everything the watcher knows about the current moment, assembled per
-/// capture/tick and matched against the stored entries.
+/// capture/tick and matched against the stored entries. `screen` is the
+/// LIVE scheme id (the current monitor-layout fingerprint) — it selects
+/// the [`SchemeCalibration`] the class entry is looked up in, so the
+/// entry comparison itself never needs to compare screens (the scheme
+/// addressing implies them).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct LiveKey {
     pub class: BattleClass,
@@ -284,24 +518,25 @@ pub(super) struct LiveKey {
 
 /// Strict identity: every field must match (origin within jitter). This is
 /// the CERTIFICATION check — an entry may only stand in for the live
-/// geometry when the window sits where the entry was measured and the
-/// screen is the screen it was measured on.
+/// geometry when the window sits where the entry was measured, under the
+/// scheme the entry is stored in.
 pub(super) fn entry_matches_strict(entry: &AnchorEntry, key: &LiveKey) -> bool {
     entry_matches_geometry(entry, key) && origin_within_jitter(entry.origin, key.origin)
 }
 
-/// Geometry identity WITHOUT the origin: class, client, kind, window size,
-/// style bits and screen fingerprint. The in-memory geometry cache is
-/// capture-relative (origin-independent), so a press that verifies the
-/// band after a pure window MOVE still confirms the geometry — but the
-/// streak re-baselines at the new origin (see
+/// Geometry identity WITHOUT the origin: class, client, kind, window size
+/// and style bits — the screen fingerprint is deliberately NOT compared
+/// (schema v2 addresses entries BY scheme; the caller looks the entry up
+/// under the live scheme, which implies the screen). The in-memory
+/// geometry cache is capture-relative (origin-independent), so a press
+/// that verifies the band after a pure window MOVE still confirms the
+/// geometry — but the streak re-baselines at the new origin (see
 /// [`CalibrationCtx::note_stable`]).
 pub(super) fn entry_matches_geometry(entry: &AnchorEntry, key: &LiveKey) -> bool {
     entry.client_key == key.client_key
         && entry.kind == key.kind
         && entry.size == key.size
         && entry.style_bits == key.style_bits
-        && entry.screen == key.screen
 }
 
 fn origin_within_jitter(a: (i32, i32), b: (i32, i32)) -> bool {
@@ -340,6 +575,14 @@ fn fnv1a(bytes: &[u8]) -> u32 {
     h
 }
 
+/// Wall-clock unix-ms stamp for the scheme records' newest-write ordering.
+pub(super) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Path of a client's calibration file under the given data root.
 pub(super) fn client_file_path(data_dir: &Path, client_key: &str) -> PathBuf {
     data_dir
@@ -348,11 +591,16 @@ pub(super) fn client_file_path(data_dir: &Path, client_key: &str) -> PathBuf {
 }
 
 /// Load a client's calibration; any missing/corrupt file resolves to an
-/// empty store (the watcher detects fresh and rewrites it).
+/// empty store (the watcher detects fresh and rewrites it). A schema v1
+/// file (flat `{pvp}/{pve}` with per-entry screens) migrates into the
+/// scheme-keyed v2 shape on load — the next save writes v2.
 pub(super) fn load(path: &Path) -> ClientCalibration {
     match std::fs::read_to_string(path) {
-        Ok(raw) => match toml::from_str(&raw) {
-            Ok(cal) => cal,
+        Ok(raw) => match toml::from_str::<ClientCalibration>(&raw) {
+            Ok(mut cal) => {
+                cal.normalize();
+                cal
+            },
             Err(e) => {
                 tracing::warn!(file = %path.display(), error = %e, "anchor calibration unreadable — starting empty");
                 ClientCalibration::default()
@@ -383,8 +631,9 @@ pub(super) fn save(path: &Path, cal: &ClientCalibration) {
         },
     };
     let content = format!(
-        "# WoWSP anchor calibration (auto-managed; stable Tab-table geometry per battle class).\n\
-         # Safe to delete — the app re-detects and rewrites it on the next battles.\n{body}"
+        "# WoWSP anchor calibration (schema 2: per-screen-scheme geometry; each\n\
+         # scheme shares ONE header-band top between the PvP and PvE entries).\n\
+         # Auto-managed — safe to delete, the app re-detects and rewrites it.\n{body}"
     );
     if let Err(e) = crate::atomic_file::write(path, &content) {
         tracing::warn!(file = %path.display(), error = %e, "anchor calibration write failed");
@@ -479,7 +728,10 @@ fn entry_info(class: BattleClass, e: &AnchorEntry) -> wowsp_tauri_shared::Calibr
         .into(),
         game_origin: e.origin,
         game_size: e.size,
-        screen: e.screen.clone(),
+        top_override: e.pins_top(),
+        // The stored band always mirrors the EFFECTIVE placement (shared,
+        // or the entry's own override) — read it straight off the band.
+        effective_top: e.band.top,
         certified: e.certified(),
         manual: e.manual,
         suspect: e.suspect,
@@ -492,7 +744,8 @@ fn entry_info(class: BattleClass, e: &AnchorEntry) -> wowsp_tauri_shared::Calibr
 }
 
 /// The settings calibration list: one row per client install that has a
-/// stored calibration file, newest write first. Pure read — the watcher's
+/// stored calibration file, newest write first; each client's schemes
+/// sorted newest scheme write first inside it. Pure read — the watcher's
 /// own store is untouched.
 #[tauri::command]
 pub async fn overlay_calibration_list()
@@ -506,6 +759,9 @@ pub async fn overlay_calibration_list()
         for ent in entries.flatten() {
             let path = ent.path();
             if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+                // The screen-scheme registry (screen-schemes.toml) and any
+                // future neighbor files are skipped by the same extension
+                // + shape check the flat pair used to make.
                 continue;
             }
             let updated_at_ms = ent
@@ -515,16 +771,51 @@ pub async fn overlay_calibration_list()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as u64);
             let cal = load(&path);
-            let (client_key, kind) = match (cal.pvp.as_ref(), cal.pve.as_ref()) {
-                (Some(e), _) => (e.client_key.clone(), e.kind),
-                (None, Some(e)) => (e.client_key.clone(), e.kind),
-                (None, None) => continue,
+            // Client identity off the newest scheme's first entry (every
+            // entry in the file describes the same install).
+            let identity = cal
+                .schemes
+                .values()
+                .flat_map(|s| [s.entry(BattleClass::Pvp), s.entry(BattleClass::Pve)])
+                .flatten()
+                .next()
+                .map(|e| (e.client_key.clone(), e.kind))
+                .or_else(|| {
+                    cal.pvp
+                        .as_ref()
+                        .or(cal.pve.as_ref())
+                        .map(|e| (e.client_key.clone(), e.kind))
+                });
+            let Some((client_key, kind)) = identity else {
+                continue;
             };
+            let mut schemes: Vec<(u64, wowsp_tauri_shared::CalibrationSchemeInfo)> = cal
+                .schemes
+                .iter()
+                .map(|(fp, s)| {
+                    (
+                        s.updated_at_ms,
+                        wowsp_tauri_shared::CalibrationSchemeInfo {
+                            screen: fp.clone(),
+                            game_size: s.size,
+                            style_bits: s.style_bits,
+                            shared_top: s.shared_top,
+                            shared_height: s.shared_height,
+                            pvp: s
+                                .entry(BattleClass::Pvp)
+                                .map(|e| entry_info(BattleClass::Pvp, e)),
+                            pve: s
+                                .entry(BattleClass::Pve)
+                                .map(|e| entry_info(BattleClass::Pve, e)),
+                        },
+                    )
+                })
+                .collect();
+            schemes.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
             out.push(wowsp_tauri_shared::CalibrationClientInfo {
                 client_key,
                 kind: kind_name(&kind).into(),
-                pvp: cal.pvp.as_ref().map(|e| entry_info(BattleClass::Pvp, e)),
-                pve: cal.pve.as_ref().map(|e| entry_info(BattleClass::Pve, e)),
+                schemes: schemes.into_iter().map(|(_, info)| info).collect(),
                 updated_at_ms,
             });
         }
@@ -592,6 +883,25 @@ pub async fn set_calibration_anchor(
     let dir = crate::paths::data_dir()?;
     let path = client_file_path(&dir, &client_key);
     let mut cal = load(&path);
+    // The write target's SCHEME: an EXISTING entry stays in the scheme it
+    // was measured under (identity kept — editing never depends on the
+    // client or layout currently live); a CREATED entry lands under the
+    // CURRENT monitor-layout fingerprint (Windows) — never the old empty
+    // string, which would strand it in the migration-placeholder scheme.
+    let existing = cal
+        .schemes
+        .iter()
+        .find_map(|(fp, s)| s.entry(class).map(|e| (fp.clone(), e.clone())));
+    let scheme_key = existing.clone().map(|(fp, _)| fp).unwrap_or_else(|| {
+        #[cfg(target_os = "windows")]
+        {
+            super::game_window::screen_fingerprint()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            String::new()
+        }
+    });
     // Resolve the reference frame the drawing was made against FIRST — a
     // created entry's placeholder window size comes from its pixels.
     let Some((rgba, fw, fh)) = resolve_reference_frame(&source)? else {
@@ -611,7 +921,7 @@ pub async fn set_calibration_anchor(
         height,
     };
     super::manual::validate_manual_selection(&sel_frame, &frame_rect)?;
-    let (entry, created) = match cal.entry(class).cloned() {
+    let (entry, created) = match existing.map(|(_, e)| e) {
         Some(entry) => (entry, false),
         None => {
             // No sibling entry to inherit the client kind from either, so
@@ -619,10 +929,13 @@ pub async fn set_calibration_anchor(
             // entry could never remap (kind is the remap's one identity
             // check).
             let kind = cal
-                .entry(match class {
+                .schemes
+                .values()
+                .filter_map(|s| s.entry(match class {
                     BattleClass::Pvp => BattleClass::Pve,
                     BattleClass::Pve => BattleClass::Pvp,
-                })
+                }))
+                .next()
                 .map(|sibling| sibling.kind)
                 .or_else(|| kind.as_deref().and_then(kind_from_name))
                 .ok_or_else(|| {
@@ -656,6 +969,8 @@ pub async fn set_calibration_anchor(
                 stable_presses: 0,
                 suspect: false,
                 manual: false,
+                band_top: 0,
+                band_height: 0,
             };
             (placeholder, true)
         },
@@ -685,12 +1000,16 @@ pub async fn set_calibration_anchor(
     // back to a synthetic band derived from the drawn rect (verify will
     // validate or retire it later).
     let profile = entry.profile.resolve(&entry.kind);
-    let detected = overlay_detect::detect_roster_with_band(&rgba, fw, fh, team_sizes, &profile);
+    // No shared-top prior here: the editor's band is scaled from the
+    // reference frame's own pixels, and a stale prior must never nudge a
+    // hand-drawn placement.
+    let detected =
+        overlay_detect::detect_roster_with_band(&rgba, fw, fh, team_sizes, &profile, None);
     let band = match detected.as_ref().map(|(b, _)| *b) {
         Some(b) => scale_band(b, fw, fx, fy, entry.size.0),
         None => synthetic_band(&sel, split, team_sizes, entry.size.0),
     };
-    let updated = AnchorEntry {
+    let mut updated = AnchorEntry {
         band: band.into(),
         roster: StoredRoster {
             rect: sel,
@@ -702,7 +1021,36 @@ pub async fn set_calibration_anchor(
         manual: true,
         ..entry
     };
-    *cal.entry_mut(class) = Some(updated);
+    // MANUAL WRITE-PROTECTION, v2 form: the hand-drawn entry PINS its own
+    // band placement (an explicit override — no automatic detection may
+    // move it, see the manual guard in `CalibrationCtx::note_geometry`)
+    // and the scheme's shared record DEFERS to it: the sibling class's
+    // geometry re-aligns to the shared value the hand drew, instead of the
+    // two classes' vertical anchors drifting apart.
+    updated.band_top = updated.band.top;
+    updated.band_height = updated.band.height;
+    let band_top = updated.band.top;
+    let band_height = updated.band.height;
+    {
+        let scheme = cal.scheme_mut(&scheme_key);
+        scheme.size = updated.size;
+        scheme.style_bits = updated.style_bits;
+        *scheme.entry_mut(class) = Some(updated);
+        scheme.shared_top = band_top;
+        scheme.shared_height = band_height;
+        // Re-sync any non-pinning sibling to the new shared record (the
+        // entry just written pins, so this only ever touches the OTHER
+        // class).
+        for slot in [&mut scheme.pvp, &mut scheme.pve] {
+            if let Some(e) = slot
+                && !e.pins_top()
+            {
+                e.band.top = band_top;
+                e.band.height = band_height;
+            }
+        }
+        scheme.updated_at_ms = now_ms();
+    }
     save(&path, &cal);
     super::manual::clear_picker_open();
     tracing::info!(client = %client_key, class = ?class, created,
@@ -937,11 +1285,35 @@ impl CalibrationCtx {
     }
 
     /// Whether the live geometry's entry is CERTIFIED — the watcher's
-    /// signal to stand down its periodic anchor revalidations.
+    /// signal to slow its periodic anchor revalidation to the certified
+    /// cadence. The lookup is SCHEME-SCOPED: the live screen fingerprint
+    /// selects the scheme record the class entry is read from.
     pub(super) fn certified(&self, key: &LiveKey) -> bool {
-        self.store
-            .entry(key.class)
+        self.scheme_of(key.class)
             .is_some_and(|e| entry_matches_strict(e, key) && e.certified())
+    }
+
+    /// The live scheme's entry for a battle class, if the scheme record
+    /// exists.
+    fn scheme_of(&self, class: BattleClass) -> Option<&AnchorEntry> {
+        self.store.scheme(&self.screen)?.entry(class)
+    }
+
+    /// The shared band placement of the live scheme — the detection prior
+    /// the capture path feeds the header search when the OTHER class
+    /// already established it. `None` while the scheme is unknown or has
+    /// no band yet (and the placeholder 0/0 band reads as none — a real
+    /// header never sits at working y=0).
+    pub(super) fn shared_top_prior(&self, class: BattleClass) -> Option<usize> {
+        let scheme = self.store.scheme(&self.screen)?;
+        let sibling = match class {
+            BattleClass::Pvp => BattleClass::Pve,
+            BattleClass::Pve => BattleClass::Pvp,
+        };
+        scheme
+            .entry(sibling)
+            .filter(|_| scheme.shared_top > 0)
+            .map(|_| scheme.shared_top)
     }
 
     /// Cast the current press's STABLE vote: a detection pass confirmed
@@ -964,7 +1336,10 @@ impl CalibrationCtx {
         // (streak re-baselined at a moved origin, new press count) — the
         // borrow ends before the disk write below.
         let outcome = {
-            let Some(entry) = self.store.entry_mut(class) else {
+            let Some(scheme) = self.store.schemes.get_mut(&self.screen) else {
+                return;
+            };
+            let Some(entry) = scheme.entry_mut(class).as_mut() else {
                 return;
             };
             if entry.suspect || !entry_matches_geometry(entry, key) {
@@ -983,6 +1358,9 @@ impl CalibrationCtx {
                 Some((true, 1))
             }
         };
+        if outcome.is_some() {
+            self.store.scheme_mut(&self.screen).updated_at_ms = now_ms();
+        }
         if let Some((moved, presses)) = outcome {
             self.persist();
             if moved {
@@ -1027,8 +1405,7 @@ impl CalibrationCtx {
         // aligned exactly one battle, the next battle's automatic
         // detection overwrote it and the chips went crooked again).
         if self
-            .store
-            .entry(key.class)
+            .scheme_of(key.class)
             .is_some_and(|e| e.manual && entry_matches_geometry(e, key))
         {
             tracing::info!(
@@ -1037,24 +1414,52 @@ impl CalibrationCtx {
             );
             return;
         }
+        // SHARED-BAND UNIFY (see the module docs): adopt the detected
+        // placement under the scheme's shared record. `use_shared == true`
+        // means the detection follows the shared band (which this call
+        // established or re-measured within tolerance, re-syncing the
+        // non-pinning siblings); `false` means the divergence is beyond the
+        // tolerance — or a manual pin forbids the move — so the entry pins
+        // its own measured placement as an explicit override and the
+        // shared record stays where it is.
+        let stored_band: StoredBand = band.into();
+        let use_shared = {
+            let scheme = self.store.scheme_mut(&key.screen);
+            scheme.size = key.size;
+            scheme.style_bits = key.style_bits;
+            scheme.adopt_shared_band(stored_band.top, stored_band.height)
+        };
         let entry = AnchorEntry {
             kind: key.kind,
             client_key: key.client_key.clone(),
             origin: key.origin,
             size: key.size,
             style_bits: key.style_bits,
-            screen: key.screen.clone(),
-            band: band.into(),
+            // v2 keeps no per-entry screen: the SCHEME addressing carries
+            // the layout identity (the field exists for the v1 migration
+            // read only).
+            screen: String::new(),
+            band: stored_band,
             roster: roster.into(),
             team_sizes,
             profile,
             stable_presses: 0,
             suspect: false,
             manual: false,
+            band_top: if use_shared { 0 } else { stored_band.top },
+            band_height: if use_shared { 0 } else { stored_band.height },
         };
-        *self.store.entry_mut(key.class) = Some(entry);
+        {
+            let scheme = self.store.scheme_mut(&key.screen);
+            *scheme.entry_mut(key.class) = Some(entry);
+            scheme.updated_at_ms = now_ms();
+        }
         self.persist();
-        tracing::info!(class = ?key.class, "anchor calibration: fresh geometry stored");
+        tracing::info!(
+            class = ?key.class,
+            shared = use_shared,
+            "anchor calibration: fresh geometry stored"
+        );
     }
 
     /// Record INSTABILITY — the cached band kept failing verification. The
@@ -1071,14 +1476,17 @@ impl CalibrationCtx {
             return;
         }
         self.sync_with_disk();
-        let slot = self.store.entry_mut(key.class);
-        if slot
-            .as_ref()
-            .is_some_and(|e| entry_matches_geometry(e, key) && !e.suspect && !e.manual)
+        let slot = self
+            .store
+            .schemes
+            .get_mut(&self.screen)
+            .and_then(|s| s.entry_mut(key.class).as_mut());
+        if let Some(entry) =
+            slot.filter(|e| entry_matches_geometry(e, key) && !e.suspect && !e.manual)
         {
-            let entry = slot.as_mut().expect("checked above");
             entry.suspect = true;
             entry.stable_presses = 0;
+            self.store.scheme_mut(&self.screen).updated_at_ms = now_ms();
             self.persist();
             tracing::info!(
                 class = ?key.class,
@@ -1109,7 +1517,10 @@ impl CalibrationCtx {
         self.sync_with_disk();
         let class = key.class;
         let changed = {
-            let Some(entry) = self.store.entry_mut(class) else {
+            let Some(scheme) = self.store.schemes.get_mut(&self.screen) else {
+                return;
+            };
+            let Some(entry) = scheme.entry_mut(class).as_mut() else {
                 return;
             };
             if entry.suspect
@@ -1127,6 +1538,7 @@ impl CalibrationCtx {
             true
         };
         if changed {
+            self.store.scheme_mut(&self.screen).updated_at_ms = now_ms();
             self.persist();
             tracing::info!(
                 class = ?class,
@@ -1150,7 +1562,7 @@ impl CalibrationCtx {
         size: (i32, i32),
         team_sizes: (usize, usize),
     ) -> Option<(wowsp_tauri_shared::Rect, Vec<i32>, f32)> {
-        let entry = self.store.entry(class)?;
+        let entry = self.scheme_of(class)?;
         if entry.kind != *kind || entry.size.0 <= 0 || entry.size.1 <= 0 {
             return None;
         }
@@ -1201,7 +1613,7 @@ impl CalibrationCtx {
         size: (i32, i32),
         style_bits: u64,
     ) -> Option<(HeaderBand, DetectedRoster, (usize, usize), DetectProfile)> {
-        let entry = self.store.entry(class)?;
+        let entry = self.scheme_of(class)?;
         if entry.suspect
             || entry.kind != *kind
             || entry.size != size
@@ -1263,6 +1675,8 @@ mod tests {
             stable_presses,
             suspect: false,
             manual: false,
+            band_top: 0,
+            band_height: 0,
         }
     }
 
@@ -1272,8 +1686,23 @@ mod tests {
             path: Some(PathBuf::from("N:/nonexistent/ignored.toml")),
             ..Default::default()
         };
-        *ctx.store.entry_mut(key.class) = Some(entry(key, stable_presses));
+        ctx.screen = key.screen.clone();
+        let scheme = ctx.store.scheme_mut(&ctx.screen);
+        scheme.size = key.size;
+        scheme.style_bits = key.style_bits;
+        scheme.shared_top = 40;
+        scheme.shared_height = 14;
+        *scheme.entry_mut(key.class) = Some(entry(key, stable_presses));
         ctx
+    }
+
+    /// Scheme-scoped entry read (the live scheme's record for the class).
+    fn ent(ctx: &CalibrationCtx, class: BattleClass) -> &AnchorEntry {
+        ctx.store
+            .scheme(&ctx.screen)
+            .expect("live scheme record")
+            .entry(class)
+            .expect("entry exists")
     }
 
     #[test]
@@ -1371,7 +1800,7 @@ mod tests {
             text_grounded: true,
         };
         ctx.note_shape(&k, (10, 10), &rebuilt);
-        let e = ctx.store.entry(BattleClass::Pvp).unwrap();
+        let e = ent(&ctx, BattleClass::Pvp);
         assert_eq!(e.team_sizes, (10, 10));
         assert_eq!(e.roster.row_centers, rebuilt.row_centers);
         assert_eq!(e.roster.rect, rebuilt.rect);
@@ -1384,10 +1813,7 @@ mod tests {
         let mut resized = k.clone();
         resized.size = (1920, 1080);
         ctx.note_shape(&resized, (8, 8), &rebuilt);
-        assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().team_sizes,
-            (10, 10)
-        );
+        assert_eq!(ent(&ctx, BattleClass::Pvp).team_sizes, (10, 10));
     }
 
     #[test]
@@ -1443,16 +1869,18 @@ mod tests {
                 style_bits: 99,
                 ..k.clone()
             },
-            LiveKey {
-                screen: "1920x1080@0,0".into(),
-                ..k.clone()
-            },
         ] {
             assert!(
                 !entry_matches_geometry(&e, &mutated),
                 "mutation must break the geometry match"
             );
         }
+        // The screen fingerprint is NOT part of the entry match anymore —
+        // schema v2 addresses entries BY scheme, so the caller looks the
+        // entry up under the live scheme and the fingerprint cannot drift.
+        let mut other_screen = k.clone();
+        other_screen.screen = "1920x1080@0,0".into();
+        assert!(entry_matches_geometry(&e, &other_screen));
         // The battle class selects a different entry, not a mismatch.
         let pve = key(BattleClass::Pve);
         assert!(!entry_matches_geometry(&e, &pve) || pve.client_key == e.client_key);
@@ -1465,10 +1893,7 @@ mod tests {
         for expected in 1..=STABLE_PRESSES_TO_CERTIFY {
             ctx.hold_counted = false; // a new Tab press
             ctx.note_stable(&k);
-            assert_eq!(
-                ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses,
-                expected
-            );
+            assert_eq!(ent(&ctx, BattleClass::Pvp).stable_presses, expected);
         }
         assert!(ctx.certified(&k));
         // Extra presses neither overflow the counter nor re-vote within
@@ -1476,12 +1901,12 @@ mod tests {
         ctx.hold_counted = false;
         ctx.note_stable(&k);
         assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses,
+            ent(&ctx, BattleClass::Pvp).stable_presses,
             STABLE_PRESSES_TO_CERTIFY
         );
         ctx.note_stable(&k);
         assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses,
+            ent(&ctx, BattleClass::Pvp).stable_presses,
             STABLE_PRESSES_TO_CERTIFY
         );
     }
@@ -1492,11 +1917,11 @@ mod tests {
         let mut ctx = ctx_with_entry(&k, 0);
         ctx.note_stable(&k);
         ctx.note_stable(&k);
-        assert_eq!(ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses, 1);
+        assert_eq!(ent(&ctx, BattleClass::Pvp).stable_presses, 1);
         // The key coming up re-arms the vote.
         ctx.hold_counted = false;
         ctx.note_stable(&k);
-        assert_eq!(ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses, 2);
+        assert_eq!(ent(&ctx, BattleClass::Pvp).stable_presses, 2);
     }
 
     #[test]
@@ -1511,7 +1936,7 @@ mod tests {
         assert!(!ctx.certified(&moved));
         // …and the first stable press there re-baselines.
         ctx.note_stable(&moved);
-        let e = ctx.store.entry(BattleClass::Pvp).unwrap();
+        let e = ent(&ctx, BattleClass::Pvp);
         assert_eq!(e.origin, (600, 200));
         assert_eq!(e.stable_presses, 1);
     }
@@ -1546,7 +1971,7 @@ mod tests {
             (7, 0),
             StoredProfile::WgNext,
         );
-        let e = ctx.store.entry(BattleClass::Pvp).unwrap();
+        let e = ent(&ctx, BattleClass::Pvp);
         assert_eq!(e.size, (1920, 1080));
         assert_eq!(e.stable_presses, 0);
         assert_eq!(e.team_sizes, (7, 0));
@@ -1560,11 +1985,13 @@ mod tests {
         let k = key(BattleClass::Pvp);
         let mut ctx = ctx_with_entry(&k, STABLE_PRESSES_TO_CERTIFY);
         let other = key(BattleClass::Pve);
-        *ctx.store.entry_mut(BattleClass::Pve) = Some(entry(&other, 0));
+        *ctx.store
+            .scheme_mut(&ctx.screen)
+            .entry_mut(BattleClass::Pve) = Some(entry(&other, 0));
         ctx.note_unstable(&k);
         // The geometry is KEPT (it feeds the remap fallback) but suspect:
         // not certified, never re-seeded, never re-voted.
-        let e = ctx.store.entry(BattleClass::Pvp).expect("entry kept");
+        let e = ent(&ctx, BattleClass::Pvp);
         assert!(e.suspect);
         assert_eq!(e.stable_presses, 0);
         assert!(!ctx.certified(&k));
@@ -1577,11 +2004,11 @@ mod tests {
             )
             .is_some()
         );
-        assert!(!ctx.store.entry(BattleClass::Pve).unwrap().manual);
+        assert!(!ent(&ctx, BattleClass::Pve).manual);
         ctx.hold_counted = false;
         ctx.note_stable(&k);
         assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().stable_presses,
+            ent(&ctx, BattleClass::Pvp).stable_presses,
             0,
             "a suspect entry never accumulates votes"
         );
@@ -1601,6 +2028,7 @@ mod tests {
         let k = key(BattleClass::Pvp);
         let mut ctx = ctx_with_entry(&k, STABLE_PRESSES_TO_CERTIFY);
         ctx.store
+            .scheme_mut(&ctx.screen)
             .entry_mut(BattleClass::Pvp)
             .as_mut()
             .unwrap()
@@ -1623,7 +2051,7 @@ mod tests {
             text_grounded: true,
         };
         ctx.note_geometry(&k, band, det, (12, 12), StoredProfile::WgNext);
-        let e = ctx.store.entry(BattleClass::Pvp).unwrap();
+        let e = ent(&ctx, BattleClass::Pvp);
         assert!(e.manual, "the manual flag survives");
         assert_eq!(
             e.roster.row_centers,
@@ -1634,7 +2062,7 @@ mod tests {
         assert_eq!(e.stable_presses, STABLE_PRESSES_TO_CERTIFY);
         // A fade-driven instability note must not retire it either…
         ctx.note_unstable(&k);
-        assert!(!ctx.store.entry(BattleClass::Pvp).unwrap().suspect);
+        assert!(!ent(&ctx, BattleClass::Pvp).suspect);
         // …and neither must a shape rewrite.
         ctx.note_shape(
             &k,
@@ -1652,7 +2080,7 @@ mod tests {
             },
         );
         assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().team_sizes,
+            ent(&ctx, BattleClass::Pvp).team_sizes,
             (7, 7),
             "manual entries are never re-shaped"
         );
@@ -1678,11 +2106,11 @@ mod tests {
             StoredProfile::WgNext,
         );
         assert_eq!(
-            ctx.store.entry(BattleClass::Pvp).unwrap().size,
+            ent(&ctx, BattleClass::Pvp).size,
             (1920, 1080),
             "a different window mode overwrites as before"
         );
-        assert!(!ctx.store.entry(BattleClass::Pvp).unwrap().manual);
+        assert!(!ent(&ctx, BattleClass::Pvp).manual);
     }
 
     #[test]
@@ -1756,12 +2184,15 @@ mod tests {
         // The settings editor's write path (set_calibration_anchor) marks
         // the entry manual + certified; model the same fields here.
         {
-            let slot = ctx.store.entry_mut(BattleClass::Pvp);
+            let slot = ctx
+                .store
+                .scheme_mut(&ctx.screen)
+                .entry_mut(BattleClass::Pvp);
             let e = slot.as_mut().expect("entry exists");
             e.manual = true;
             e.stable_presses = STABLE_PRESSES_TO_CERTIFY;
         }
-        let e = ctx.store.entry(BattleClass::Pvp).unwrap();
+        let e = ent(&ctx, BattleClass::Pvp);
         assert!(e.manual);
         assert!(e.certified(), "a hand-drawn entry starts certified");
         assert!(ctx.certified(&k));
@@ -1831,9 +2262,29 @@ mod tests {
         let path = client_file_path(&dir, "d:\\games\\wows");
         let k = key(BattleClass::Pvp);
         let mut cal = ClientCalibration::default();
-        *cal.entry_mut(BattleClass::Pvp) = Some(entry(&k, 2));
+        let scheme = cal.scheme_mut(&k.screen);
+        scheme.shared_top = 40;
+        scheme.shared_height = 14;
+        let stored = {
+            let slot = scheme.entry_mut(BattleClass::Pvp);
+            *slot = Some(entry(&k, 2));
+            // v2 keeps NO per-entry screen on disk (the scheme addressing
+            // carries it) — the field is the v1 migration read only.
+            slot.as_mut().unwrap().screen = String::new();
+            slot.as_ref().unwrap().clone()
+        };
         save(&path, &cal);
         assert_eq!(load(&path), cal);
+        assert_eq!(stored.screen, "");
+        // A v2 save writes the schema marker and NO legacy flat pair.
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("schema = 2"), "v2 schema marker: {raw}");
+        assert!(!raw.contains("pvp = "), "no legacy flat pair on disk");
+        // And the saved file TOML-round-trips the quoted scheme key.
+        assert!(
+            raw.contains(&format!("schemes.\"{}\"", k.screen)),
+            "quoted key: {raw}"
+        );
         // A corrupt file degrades to an empty store instead of erroring.
         std::fs::write(&path, "not = [a toml document").unwrap();
         assert_eq!(load(&path), ClientCalibration::default());
@@ -1912,6 +2363,311 @@ mod tests {
         assert_eq!(
             StoredProfile::WgNext.resolve(&GameInstallKind::Steam),
             DetectProfile::WG_NEXT
+        );
+    }
+
+    /// A realistic schema v1 file: PvP measured on one monitor layout,
+    /// PvE as an editor-created placeholder (empty screen), different
+    /// band placements per class. Migration keys each entry's OWN stored
+    /// screen, donates the shared band per scheme, and the next save
+    /// writes v2 with no legacy pair left on disk.
+    #[test]
+    fn v1_file_migrates_into_scheme_keyed_v2() {
+        let k = key(BattleClass::Pvp);
+        let mut pvp = entry(&k, STABLE_PRESSES_TO_CERTIFY);
+        pvp.screen = "p2560x1440@0,0:96;1920x1080@2560,0:144".into();
+        // The PvE side: a placeholder the settings editor pre-created —
+        // empty screen, zero band, never matched a live window.
+        let mut pve_key = key(BattleClass::Pve);
+        pve_key.screen = String::new();
+        let mut pve = entry(&pve_key, 0);
+        pve.band = StoredBand {
+            top: 0,
+            height: 0,
+            green: (0, 0),
+            red: None,
+        };
+        pve.origin = (0, 0);
+        pve.style_bits = 0;
+        let mut v1 = ClientCalibration {
+            schema: 1,
+            schemes: BTreeMap::new(),
+            pvp: Some(pvp.clone()),
+            pve: Some(pve.clone()),
+        };
+        v1.normalize();
+        assert_eq!(v1.schema, 2);
+        assert!(v1.pvp.is_none() && v1.pve.is_none());
+        assert_eq!(v1.schemes.len(), 2, "one scheme per distinct screen");
+        // v2 semantics: the migration CONSUMED the per-entry screens — the
+        // scheme keys carry them from here on, so clear the (now unused)
+        // fields before the save/load comparison below.
+        for s in v1.schemes.values_mut() {
+            for slot in [&mut s.pvp, &mut s.pve] {
+                if let Some(e) = slot {
+                    e.screen = String::new();
+                }
+            }
+        }
+        let docked = v1
+            .scheme("p2560x1440@0,0:96;1920x1080@2560,0:144")
+            .expect("pvp scheme under its own fingerprint");
+        assert_eq!(
+            docked.entry(BattleClass::Pvp).unwrap().client_key,
+            pvp.client_key
+        );
+        assert_eq!(docked.shared_top, pvp.band.top);
+        assert_eq!(docked.shared_height, pvp.band.height);
+        assert!(docked.entry(BattleClass::Pve).is_none());
+        let placeholder = v1
+            .scheme("")
+            .expect("empty-screen entry lands under key \"\"");
+        let pe = placeholder.entry(BattleClass::Pve).unwrap();
+        assert_eq!(pe.band, pve.band);
+        assert_eq!(
+            placeholder.shared_top, 0,
+            "placeholder donates its zero band"
+        );
+        // Migrated entries carry NO explicit override: the v1 per-entry
+        // tops BECAME the shared records.
+        assert!(!docked.entry(BattleClass::Pvp).unwrap().pins_top());
+        // And the migrated store saves + reloads identically (v2 shape).
+        let dir = std::env::temp_dir().join(format!(
+            "wowsp-test-calibration-mig-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = client_file_path(&dir, "d:\\games\\wows");
+        save(&path, &v1);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("schema = 2"));
+        assert!(!raw.contains("pvp = "), "legacy pair not rewritten");
+        assert_eq!(load(&path), v1, "migration result round-trips");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The shared-top unify contract: PvP establishes the scheme's band,
+    /// then a fresh PvE detection WITHIN the shared tolerance re-measures
+    /// the same band — the shared record moves, the PvP entry (no explicit
+    /// override) re-syncs to it, and the sibling lookup exposes the shared
+    /// top as the detection prior.
+    #[test]
+    fn fresh_detection_within_tolerance_unifies_the_shared_top() {
+        let k = key(BattleClass::Pvp);
+        let mut ctx = ctx_with_entry(&k, 0);
+        assert_eq!(ctx.shared_top_prior(BattleClass::Pve), Some(40));
+        // PvE measures at top 48 (within ±max(2*14, 8) = ±28 of 40):
+        let mut pve_key = k.clone();
+        pve_key.class = BattleClass::Pve;
+        let band = HeaderBand {
+            top: 48,
+            height: 14,
+            green: (310, 510),
+            red: None,
+        };
+        let roster = DetectedRoster {
+            rect: wowsp_tauri_shared::Rect {
+                x: 310,
+                y: 48,
+                width: 200,
+                height: 400,
+            },
+            row_centers: vec![80, 120],
+            team_split: 1.0,
+            text_grounded: true,
+        };
+        ctx.note_geometry(&pve_key, band, roster.clone(), (9, 0), StoredProfile::Kind);
+        let scheme = ctx.store.scheme(&ctx.screen).unwrap();
+        assert_eq!(
+            scheme.shared_top, 48,
+            "shared moved to the fresh measurement"
+        );
+        let pvp = scheme.entry(BattleClass::Pvp).unwrap();
+        assert_eq!(
+            pvp.band.top, 48,
+            "non-pinning sibling re-synced to the shared"
+        );
+        assert_eq!(pvp.band.height, 14);
+        assert!(!pvp.pins_top(), "within tolerance = no explicit override");
+        let pve = scheme.entry(BattleClass::Pve).unwrap();
+        assert!(!pve.pins_top());
+        assert_eq!(pve.band.top, 48);
+        // The prior stays exposed for the NEXT first-time class.
+        assert_eq!(ctx.shared_top_prior(BattleClass::Pvp), Some(48));
+    }
+
+    /// A detection diverging BEYOND the shared tolerance never drags the
+    /// shared record (the sibling class keeps its anchor): the diverging
+    /// class re-measures wholesale and pins its own placement as an
+    /// explicit override instead.
+    #[test]
+    fn beyond_tolerance_divergence_pins_an_override() {
+        let k = key(BattleClass::Pvp);
+        let mut ctx = ctx_with_entry(&k, 0);
+        let mut pve_key = k.clone();
+        pve_key.class = BattleClass::Pve;
+        let band = HeaderBand {
+            top: 220,
+            height: 16,
+            green: (310, 510),
+            red: None,
+        };
+        let roster = DetectedRoster {
+            rect: wowsp_tauri_shared::Rect {
+                x: 310,
+                y: 220,
+                width: 200,
+                height: 400,
+            },
+            row_centers: vec![250, 290],
+            team_split: 1.0,
+            text_grounded: true,
+        };
+        ctx.note_geometry(&pve_key, band, roster, (9, 0), StoredProfile::Kind);
+        let scheme = ctx.store.scheme(&ctx.screen).unwrap();
+        assert_eq!(
+            scheme.shared_top, 40,
+            "shared untouched by the divergent detection"
+        );
+        assert_eq!(scheme.shared_height, 14);
+        let pve = scheme.entry(BattleClass::Pve).unwrap();
+        assert!(pve.pins_top(), "the divergence pins its own placement");
+        assert_eq!(pve.band_top, 220);
+        assert_eq!(pve.band_height, 16);
+        assert_eq!(
+            pve.band.top, 220,
+            "stored band mirrors the effective placement"
+        );
+        let pvp = scheme.entry(BattleClass::Pvp).unwrap();
+        assert_eq!(pvp.band.top, 40, "sibling keeps its anchor");
+    }
+
+    /// Manual write-protection, v2 form: the hand-drawn entry pins its own
+    /// band placement AND the shared record defers to it — a later sibling
+    /// automatic detection (even one measuring elsewhere) may not move the
+    /// shared top away from the manual value.
+    #[test]
+    fn manual_pin_defers_the_shared_record() {
+        let k = key(BattleClass::Pvp);
+        let mut ctx = ctx_with_entry(&k, STABLE_PRESSES_TO_CERTIFY);
+        // The editor's write: the PvP entry pins its hand-drawn band.
+        {
+            let scheme = ctx.store.scheme_mut(&ctx.screen);
+            let e = scheme.entry_mut(BattleClass::Pvp).as_mut().unwrap();
+            e.manual = true;
+            e.band.top = 44;
+            e.band_top = 44;
+            e.band_height = 14;
+            scheme.shared_top = 44;
+        }
+        // A PvE automatic detection measuring at 70 (within tolerance of
+        // nothing) must neither move the shared record nor the manual pin:
+        let mut pve_key = k.clone();
+        pve_key.class = BattleClass::Pve;
+        let band = HeaderBand {
+            top: 70,
+            height: 14,
+            green: (310, 510),
+            red: None,
+        };
+        let roster = DetectedRoster {
+            rect: wowsp_tauri_shared::Rect {
+                x: 310,
+                y: 70,
+                width: 200,
+                height: 400,
+            },
+            row_centers: vec![100, 140],
+            team_split: 1.0,
+            text_grounded: true,
+        };
+        ctx.note_geometry(&pve_key, band, roster, (9, 0), StoredProfile::Kind);
+        let scheme = ctx.store.scheme(&ctx.screen).unwrap();
+        assert_eq!(
+            scheme.shared_top, 44,
+            "the manual pin holds the shared record"
+        );
+        let pvp = scheme.entry(BattleClass::Pvp).unwrap();
+        assert!(pvp.manual && pvp.pins_top());
+        assert_eq!(pvp.band.top, 44, "the hand-drawn geometry survives");
+        let pve = scheme.entry(BattleClass::Pve).unwrap();
+        assert!(pve.pins_top() && pve.band_top == 70);
+        // A detection that measures EXACTLY the pinned shared value follows
+        // it (no override needed) without moving anything.
+        let mut pve_key2 = pve_key.clone();
+        pve_key2.size = (1920, 1080);
+        let band2 = HeaderBand {
+            top: 44,
+            height: 14,
+            green: (240, 400),
+            red: None,
+        };
+        let roster2 = DetectedRoster {
+            rect: wowsp_tauri_shared::Rect {
+                x: 240,
+                y: 44,
+                width: 160,
+                height: 300,
+            },
+            row_centers: vec![70, 100],
+            team_split: 1.0,
+            text_grounded: true,
+        };
+        ctx.note_geometry(&pve_key2, band2, roster2, (9, 0), StoredProfile::Kind);
+        let scheme = ctx.store.scheme(&ctx.screen).unwrap();
+        assert_eq!(scheme.shared_top, 44);
+        let pve2 = scheme.entry(BattleClass::Pve).unwrap();
+        assert!(
+            !pve2.pins_top(),
+            "measured the pinned value: follows the shared"
+        );
+    }
+
+    /// The sibling prior is unavailable until the OTHER class established
+    /// a scheme record (and a 0/0 placeholder band reads as none).
+    #[test]
+    fn shared_prior_requires_a_sibling_entry() {
+        let k = key(BattleClass::Pvp);
+        let mut ctx = CalibrationCtx {
+            client_key: Some(k.client_key.clone()),
+            path: Some(PathBuf::from("N:/nonexistent/ignored.toml")),
+            ..Default::default()
+        };
+        ctx.screen = k.screen.clone();
+        assert_eq!(
+            ctx.shared_top_prior(BattleClass::Pve),
+            None,
+            "no scheme yet"
+        );
+        {
+            let scheme = ctx.store.scheme_mut(&ctx.screen);
+            scheme.shared_top = 40;
+            scheme.shared_height = 14;
+        }
+        assert_eq!(
+            ctx.shared_top_prior(BattleClass::Pve),
+            None,
+            "scheme exists but the sibling class has no entry"
+        );
+        {
+            let scheme = ctx.store.scheme_mut(&ctx.screen);
+            *scheme.entry_mut(BattleClass::Pvp) = Some(entry(&k, 0));
+        }
+        assert_eq!(ctx.shared_top_prior(BattleClass::Pve), Some(40));
+        // The mirror direction: the prior serves the class whose sibling
+        // holds the entry — it never reads the class's OWN entry.
+        let mut suspect = entry(&k, 0);
+        suspect.suspect = true;
+        *ctx.store
+            .scheme_mut(&ctx.screen)
+            .entry_mut(BattleClass::Pvp) = Some(suspect);
+        assert_eq!(
+            ctx.shared_top_prior(BattleClass::Pve),
+            Some(40),
+            "a suspect sibling still donates the (once-confirmed) shared top as the prior"
         );
     }
 }
