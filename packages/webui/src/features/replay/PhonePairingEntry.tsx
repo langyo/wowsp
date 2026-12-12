@@ -37,7 +37,6 @@ import {
   HkTag,
 } from "@celestia-island/hikari";
 
-import AppTag, { type AppTagTone } from "@/components/base/AppTag";
 import { t, tError } from "@/i18n";
 import { isMobileApp } from "@/utils/platform";
 import { useSettingsUiStore } from "@/stores/settingsUi";
@@ -45,10 +44,12 @@ import { useSettingsGatewayState } from "@/components/settings/useSettingsGatewa
 import { phaseVoice } from "@/components/settings/sections/PairingSection";
 import "./PhonePairingEntry.scss";
 
-/** The publish-phase voice mapped onto AppTag's tones (the label logic —
- * phaseVoice — is shared with the settings section; only the primitive
- * differs, so a phase rename lands on both surfaces). */
-const PHASE_TONE: Record<string, AppTagTone> = {
+/** The publish-phase voice mapped onto HkTag's standard variants (the
+ * label logic — phaseVoice — is shared with the settings section; only
+ * the primitive differs, so a phase rename lands on both surfaces).
+ * 2026-12-12 query-surface direction: the phase pill left AppTag's soft
+ * face for the plain component — same four voices, standard anatomy. */
+const PHASE_TONE: Record<string, "default" | "primary" | "success" | "warning" | "danger" | "info"> = {
   pending: "warning",
   online: "success",
   error: "danger",
@@ -101,13 +102,15 @@ const PhonePairingModal = defineComponent({
               <HkTag variant="default" size="sm">
                 {gw.shownPlayer.value.nickname}
               </HkTag>
-              <AppTag
-                face="soft"
-                tone={PHASE_TONE[phase.value.tone] ?? "default"}
+              {/* data-hint rides Vue's attr fallthrough onto the HkTag span
+                  (single root, fallthrough intact). */}
+              <HkTag
+                variant={PHASE_TONE[phase.value.tone] ?? "default"}
+                size="sm"
                 data-hint={gateway.pubDetail ?? undefined}
               >
                 {phase.value.label}
-              </AppTag>
+              </HkTag>
               {gateway.pubPhase === "error" && gateway.pubDetail ? (
                 <span class="phone-pairing__detail">{tError(gateway.pubDetail)}</span>
               ) : null}
@@ -198,18 +201,24 @@ export default defineComponent({
       const hint = t("replay.live.pairingEntryHintDesktop");
       return (
         <>
-          <AppTag
+          {/* Bare button wrapper (HkTag is a span): the click, the
+              accessible name and the tooltip ride the button; the STANDARD
+              HkTag face (quiet default variant, sm) lives inside. */}
+          <button
+            type="button"
             {...attrs}
-            interactive
-            face="outline"
             class={["phone-pairing-entry", attrs.class]}
             aria-label={hint}
             data-hint={hint}
             onClick={onClick}
           >
-            <Smartphone size={13} />
-            {props.labeled ? t("replay.live.pairingEntry") : null}
-          </AppTag>
+            <HkTag variant="default" size="sm">
+              {{
+                icon: () => <Smartphone size={13} />,
+                default: () => (props.labeled ? t("replay.live.pairingEntry") : null),
+              }}
+            </HkTag>
+          </button>
           <PhonePairingModal
             modelValue={open.value}
             onUpdate:modelValue={(v: boolean) => (open.value = v)}

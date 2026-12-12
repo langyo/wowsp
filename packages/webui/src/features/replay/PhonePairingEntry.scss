@@ -1,10 +1,31 @@
 /* Styles for the live view's phone-pairing entry (PhonePairingEntry).
-   Two faces share one sheet: the entry pill itself rides the live
-   panel's existing action-pill voice (AppTag's outline face carries the
-   anatomy — nothing to restate here), and the desktop compact pairing
+   Two faces share one sheet: the entry pill itself is a BARE wrapper
+   button around the standard hikari HkTag face (2026-12-12 query-surface
+   direction — the pill left AppTag's outline voice for the plain
+   component; the retired .app-tag-btn recipe restated here: zeroed chrome
+   so the tag face IS the hit target), and the desktop compact pairing
    modal's body is this sheet's own `phone-pairing` block. HkModal
    renders its panel at body level, so the flat class names reach it
    without any host wrapping. */
+
+.phone-pairing-entry {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  line-height: 0;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.phone-pairing-entry:focus-visible {
+  outline: 2px solid rgb(var(--color-primary));
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 
 .phone-pairing {
   display: flex;

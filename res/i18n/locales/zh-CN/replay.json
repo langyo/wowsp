@@ -124,6 +124,7 @@
     "teamAvgPr": "平均 PR",
     "compactMode": "紧凑模式",
     "fullMode": "完整模式",
+    "moreActions": "更多操作",
     "kills": "击杀",
     "sunkAt": "沉没于 {time}",
     "hitSource": "来自 {name} ×{n}",

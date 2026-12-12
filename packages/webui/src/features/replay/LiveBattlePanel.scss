@@ -96,13 +96,13 @@
   }
 
 /* (the head's pill family — LIVE/settling/ended, realm, clock, telemetry
-   grades — moved to AppTag faces; 2026-11-03 tag unification. The dead
-   state voices died with their classes.) */
+   grades — moved to AppTag faces at the 2026-11-03 tag unification, then
+   to the STANDARD hikari HkTag at the 2026-12-12 query-surface direction.
+   The dead state voices died with their classes.) */
 
   /* The map tag rides with the head's info group (status and mode pills,
      clock): no auto margin, it just follows the row gap. Its chip face is
-     AppTag's soft accent voice (MapNameTag.tsx) — the standard 18px rung,
-     no override needed. */
+     the standard HkTag (MapNameTag.tsx) — no override needed. */
 
   /* The head's right-corner action cluster starts at the copy-shot pill
      and runs to the locate-status pill — this auto margin pulls the whole
@@ -116,8 +116,34 @@
     margin-inline-start: auto;
   }
 
-  /* (the action pills' and locate pill's faces moved to AppTag —
-     2026-11-03 tag unification) */
+  /* (the action pills' and locate pill's faces moved to AppTag at the
+     2026-11-03 tag unification, then to the standard HkTag at the
+     2026-12-12 query-surface direction) */
+
+  /* The locate pill and the presentation alarm are BARE wrapper buttons
+     around their standard HkTag faces (HkTag is a span and must not take
+     listeners; the retired .app-tag-btn recipe restated per site): zeroed
+     chrome so the tag face IS the hit target, plus the focus ring. */
+  &__locate-btn,
+  &__present-btn {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    line-height: 0;
+    display: inline-flex;
+    cursor: pointer;
+  }
+
+  &__locate-btn:focus-visible,
+  &__present-btn:focus-visible {
+    outline: 2px solid rgb(var(--color-primary));
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
 
   /* Roster scroller — the hikari container owns the scrollbar (auto-hiding
      overlay track over the panel's right edge); the two-column grid and

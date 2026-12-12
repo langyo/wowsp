@@ -38,10 +38,14 @@
  * damage, exactly the shared rosterColumns() grid) so every average sits on
  * its own column, above the stat cells of compact and full rows alike.
  *
- * The head also carries the share actions: a copy-share-shot button (the
+ * The head also carries the share actions: the shared ShareShotButton (the
  * roster painted onto a watermarked PNG, same pipeline as the post-battle
- * panels) and a hide-all-nicknames toggle. Masking is ephemeral share-time
- * state, not a pref — masked nicks never reach the copied image either.
+ * panels — a ghost HkButton, not a bespoke pill) and, behind ONE standard
+ * ⋯ row-actions trigger (HkRowActions — the post-battle share bar's
+ * composition), the head's adjustment controls: manual stats refresh,
+ * roster density and hide-all-nicknames, each a checked/disabled menu row.
+ * Masking is ephemeral share-time state, not a pref — masked nicks never
+ * reach the copied image either.
  *
  * Ships the offline bake predates (new releases / collaboration clones) are
  * backfilled at runtime: every roster refresh resolves unknown shipIds
@@ -63,23 +67,23 @@ import {
 import { useRouter } from "vue-router";
 import {
   BadgeCheck,
-  Camera,
-  Eye,
   EyeOff,
   LocateFixed,
   Plug,
   RefreshCw,
-  Rows2,
   Rows3,
   ScanEye,
   TriangleAlert,
   Unplug,
 } from "@lucide/vue";
-import { HkScrollContainer } from "@celestia-island/hikari";
+import { HkRowActions, HkScrollContainer, HkTag, type HkMenuItem } from "@celestia-island/hikari";
 
 import type { ArenaInfo, OverlayDiag, OverlayStatus, VehicleEntry } from "@/api";
 import { api } from "@/api";
 import BattleIcon from "@/components/base/BattleIcon";
+// AppTag stays for the ROSTER-ROW identity voices (the cross-realm and
+// bot marks) — they are not status pills and keep the app's overload
+// faces per the 2026-12-12 direction, which moves only the status pills.
 import AppTag from "@/components/base/AppTag";
 import { useAccountStore } from "@/stores/account";
 import { useConfigStore } from "@/stores/config";
@@ -92,6 +96,7 @@ import { SETTINGS_ANCHOR_CALIBRATION_LIST, useSettingsUiStore } from "@/stores/s
 import { useLanguage } from "@/i18n/useLanguage";
 import { t } from "@/i18n";
 import { shipNameFromOfflineDb, shipOfflineEntry } from "@/features/holographic/modelLoader";
+import ShareShotButton from "@/features/share/ShareShotButton";
 import { divisionLetters } from "@/utils/divisions";
 import { displayMapName } from "@/utils/mapNames";
 import { branchFromPlayerRealm } from "@/utils/realms";
@@ -125,6 +130,7 @@ import {
 import { realmUsesShipNameOrder } from "@/utils/realms";
 import { sameGamePath } from "@/utils/gamePath";
 import { splitLiveRosterSides } from "@/utils/rosterSides";
+import { hkTagTintStyle } from "@/utils/tagTint";
 import {
   battlesColor,
   careerStamp,
@@ -596,9 +602,19 @@ export default defineComponent({
     let telemetryAuthoritative = false;
     let unlistenSinkAttrib: (() => void) | null = null;
     let unlistenTelemetry: (() => void) | null = null;
-    /** Manual stats-refresh button state (approximate: the composable
-     *  settles row spinners itself, the button just needs a cooldown). */
+    /** Manual stats-refresh state (approximate: the composable settles
+     *  row spinners itself, the ⋯ row only needs a cooldown). */
     const rosterRefreshing = ref(false);
+    /** The ⋯ menu's manual full stats refresh: wipes the backend session
+     *  cache and re-requests the WHOLE roster. Already-loaded rows keep
+     *  their values (a failed re-request must not blank the panel). */
+    function refreshRosterStats() {
+      rosterRefreshing.value = true;
+      void forceRefresh();
+      // Release the cooldown on the next render tick after the request
+      // pipeline drains (the composable flips loading flags per row).
+      setTimeout(() => (rosterRefreshing.value = false), 4000);
+    }
     /** The roster's single-team shape (players listed, NO enemy-side entry).
      *  Inside the pve family that is the story-operation shape (行动) — real
      *  co-op always fields the enemy bot team. The Rust sink solver keys its
@@ -1384,8 +1400,11 @@ export default defineComponent({
       }
 
       const modePill = props.arena.matchGroup ? (
-        <AppTag
-          color={
+        <HkTag
+          size="sm"
+          // Raw mode hex → the standard soft recipe over the color (the
+          // single helper every raw-color tag site calls).
+          style={hkTagTintStyle(
             modeColor(
               props.arena.matchGroup,
               props.arena.scenario,
@@ -1393,8 +1412,8 @@ export default defineComponent({
               props.arena.botCount ?? 0,
               props.arena.scriptedUnitCount ?? 0,
               singleTeamRoster.value,
-            ).color
-          }
+            ).color,
+          )}
         >
           {modeLabelOf(
             props.arena.matchGroup,
@@ -1404,7 +1423,7 @@ export default defineComponent({
             props.arena.scriptedUnitCount ?? 0,
             singleTeamRoster.value,
           )}
-        </AppTag>
+        </HkTag>
       ) : null;
 
       /** PR-tier row wash (a persisted stats pref, default on): rows whose
@@ -1719,6 +1738,34 @@ export default defineComponent({
         );
       };
 
+      // The ⋯ menu's rows, computed fresh per render (postBattleShare's
+      // kebab grammar — a locale switch mid-session re-labels everything,
+      // and the checked flags track their live state). Each row keeps ONE
+      // stable feature-name label and ONE static icon; state speaks
+      // through the checked flag, never the old action-performing label
+      // swap. fullMode reads inverted on purpose: the row is checked while
+      // the FULL card mode is on (compact is the pref flag, not the face).
+      const headMenuItems: HkMenuItem[] = [
+        {
+          key: "refreshStats",
+          label: t("replay.live.refreshStats"),
+          icon: RefreshCw,
+          disabled: rosterRefreshing.value,
+        },
+        {
+          key: "fullMode",
+          label: t("replay.roster.fullMode"),
+          icon: Rows3,
+          checked: !compact.value,
+        },
+        {
+          key: "hideAll",
+          label: t("replay.postbattle.hideAll"),
+          icon: EyeOff,
+          checked: masking.hideAll.value,
+        },
+      ];
+
       return (
         <div class="live-battle" ref={root}>
           <div class="live-battle__head live-battle__head--status">
@@ -1726,11 +1773,11 @@ export default defineComponent({
                 (the "实时对局" name still rides the copy-shot watermark's
                 title). */}
             {props.ended ? (
-              <AppTag tone="default">{t("replay.live.ended")}</AppTag>
+              <HkTag variant="default" size="sm">{t("replay.live.ended")}</HkTag>
             ) : props.settling ? (
-              <AppTag tone="warning">{t("replay.live.settling")}</AppTag>
+              <HkTag variant="warning" size="sm">{t("replay.live.settling")}</HkTag>
             ) : (
-              <AppTag tone="danger">LIVE</AppTag>
+              <HkTag variant="danger" size="sm">LIVE</HkTag>
             )}
             {/* The battle's own server (来源服务器): the roster's stats
                 resolve on THIS cluster for the roster's whole retention,
@@ -1738,10 +1785,12 @@ export default defineComponent({
                 the probe's and the running client's ground truth may still
                 refine it while fresh — but the bottom-left client-version
                 switcher cannot move it once latched (overlay.battleRealm). */}
+            {/* data-hint rides Vue's attr fallthrough onto the HkTag span
+                (single root, fallthrough intact). */}
             {realm.value ? (
-              <AppTag tone="primary" data-hint={t("replay.live.battleRealmHint")}>
+              <HkTag variant="primary" size="sm" data-hint={t("replay.live.battleRealmHint")}>
                 {realmLabelOf(realm.value)}
-              </AppTag>
+              </HkTag>
             ) : null}
             {/* The serving game window used to repeat here as its own pill
                 (kind · realm · PID) — dropped 2026-10-10: the realm pill
@@ -1751,7 +1800,9 @@ export default defineComponent({
                 answered. */}
             {modePill}
             {!props.ended && clockLabel.value ? (
-              <AppTag tone="default" mono>{clockLabel.value}</AppTag>
+              <HkTag variant="default" size="sm" style={{ fontFamily: "var(--font-mono)" }}>
+                {clockLabel.value}
+              </HkTag>
             ) : null}
             {/* The map as a jump tag (shared with the replay-review head):
                 hover previews the map's bundled minimap, click opens the
@@ -1765,78 +1816,40 @@ export default defineComponent({
             {/* Copy-share-shot: the roster as a watermarked PNG straight
                 onto the clipboard — the share path itself, no separate
                 post-battle window in between. Copy feedback rides the
-                app's toast surface. The live-battle__shot-btn class is
-                the head's info/action split hook — the sheet's auto
-                margin on it opens the gap between the info pills and
-                this action cluster. */}
-            <AppTag
-              interactive
-              face="outline"
+                app's toast surface. The shared ShareShotButton ghost
+                HkButton now (2026-12-13 wave — no bespoke pill face); the
+                live-battle__shot-btn class rides Vue's single-root
+                fallthrough onto the HkButton root and stays the head's
+                info/action split hook — the sheet's auto margin on it
+                opens the gap between the info pills and this action
+                cluster. */}
+            <ShareShotButton
               class="live-battle__shot-btn"
-              disabled={shot.busy.value}
-              onClick={() => void shot.copyShot()}
-            >
-              {shot.busy.value ? <HkSpinner size="xs" tone="current" /> : <Camera size={13} />}
-              {t("share.copyShot")}
-            </AppTag>
+              busy={shot.busy.value}
+              onShot={() => void shot.copyShot()}
+            />
             {/* Phone-pairing entry (user-requested): the icon pill beside
                 the share action opens the pairing flow — the desktop's
                 compact handshake surface for the gateway push (the
                 phone build renders nothing; the PIN-pairing wizard is
                 retired). */}
             <PhonePairingEntry />
-            {/* Manual full stats refresh: wipes the backend session cache
-                and re-requests the WHOLE roster. Already-loaded rows keep
-                their values (a failed re-request must not blank the
-                panel); the spinner rides the button while in flight. */}
-            <AppTag
-              interactive
-              face="outline"
-              tone={rosterRefreshing.value ? "success" : "default"}
-              disabled={rosterRefreshing.value}
-              data-hint={t("replay.live.refreshStatsHint")}
-              onClick={() => {
-                rosterRefreshing.value = true;
-                void forceRefresh();
-                // The batch settles spinners itself; release the button on
-                // the next render tick after the request pipeline drains
-                // (the composable flips loading flags per row).
-                setTimeout(() => (rosterRefreshing.value = false), 4000);
+            {/* The head's adjustment controls — manual stats refresh,
+                roster density, nickname mask — fold behind the standard ⋯
+                trigger at the cluster's end (HkRowActions, 2026-12-13
+                wave; the post-battle share bar's composition verbatim).
+                The menu closes itself on selection; dispatch by row key. */}
+            <HkRowActions
+              size={24}
+              placement="bottom-end"
+              label={t("replay.roster.moreActions")}
+              items={headMenuItems}
+              onSelect={(item: HkMenuItem) => {
+                if (item.key === "refreshStats") refreshRosterStats();
+                else if (item.key === "fullMode") prefs.setLiveRosterCompact(!compact.value);
+                else if (item.key === "hideAll") masking.toggleAll();
               }}
-            >
-              {rosterRefreshing.value ? <HkSpinner size="xs" tone="current" /> : <RefreshCw size={13} />}
-              {t("replay.live.refreshStats")}
-            </AppTag>
-            {/* Roster density: the compact row (the post-battle matrix's
-                look) ⇄ the post-battle-style full card (persisted stats
-                pref). Icon and label both show the mode a click switches TO
-                — Rows2 = the compact row, Rows3 = the full card. */}
-            <AppTag
-              interactive
-              face="outline"
-              tone={compact.value ? "success" : "default"}
-              onClick={() => prefs.setLiveRosterCompact(!compact.value)}
-            >
-              {compact.value ? <Rows3 size={13} /> : <Rows2 size={13} />}
-              {compact.value
-                ? t("replay.roster.fullMode")
-                : t("replay.roster.compactMode")}
-            </AppTag>
-            {/* Hide-all-nicknames toggle — the post-battle share bar's
-                masking button, dressed in the head's pill voice. */}
-            <AppTag
-              interactive
-              face="outline"
-              tone={masking.hideAll.value ? "success" : "default"}
-              onClick={() => masking.toggleAll()}
-            >
-              {/* Icon = the action a click performs, matching the
-                  post-battle share bar's toggle exactly. */}
-              {masking.hideAll.value ? <Eye size={13} /> : <EyeOff size={13} />}
-              {masking.hideAll.value
-                ? t("replay.live.showNicks")
-                : t("replay.live.hideNicks")}
-            </AppTag>
+            />
             {/* Telemetry-source grade: staged per the roster mode, the
                 plugin's presence and this battle's sort-key coverage —
                 exact (connected AND the telemetry's game-true sort keys
@@ -1847,15 +1860,15 @@ export default defineComponent({
                 capture inference still runs) > inference (default
                 pipeline). The pill is the honesty marker: the inferred
                 order is never presented as game-truth. */}
-            <AppTag
-              tone={
+            <HkTag
+              variant={
                 telemetryGrade.value === "exact"
                   ? "success"
-                  : telemetryGrade.value === "infer"
-                    ? "default"
-                    : "warning"
+                  : telemetryGrade.value === "partial" || telemetryGrade.value === "incomplete"
+                    ? "warning"
+                    : "default"
               }
-              face={telemetryGrade.value === "infer" ? "outline" : "soft"}
+              size="sm"
               data-hint={
                 t(`replay.live.telemetry${telemetryGrade.value[0].toUpperCase()}${telemetryGrade.value.slice(1)}Hint`)
               }
@@ -1870,7 +1883,7 @@ export default defineComponent({
                 <ScanEye size={12} />
               )}
               {t(`replay.live.telemetry${telemetryGrade.value[0].toUpperCase()}${telemetryGrade.value.slice(1)}`)}
-            </AppTag>
+            </HkTag>
             {/* Locate pill — one widget, four voices, and the manual-locate
                 entry point: idle reads subdued ("manual locate" resting),
                 searching carries the automatic Tab pass's settling spinner,
@@ -1884,28 +1897,34 @@ export default defineComponent({
                 (and battles where Tab was never held) leave no overlay
                 status at all, and dropping the widget there would look
                 flaky. */}
-            <AppTag
-              interactive
-              face={locateState.value.cls === "idle" ? "outline" : "soft"}
-              tone={
-                locateState.value.cls === "manual" || locateState.value.cls === "detected"
-                  ? "success"
-                  : locateState.value.cls === "searching"
-                    ? "warning"
-                    : locateState.value.cls === "failed"
-                      ? "danger"
-                      : "default"
-              }
+            {/* Bare button wrapper (HkTag is a span): the click and the
+                data-hint ride the button, the standard HkTag face inside. */}
+            <button
+              type="button"
+              class="live-battle__locate-btn"
               data-hint={t("replay.live.locateHint")}
               onClick={openLocateSettings}
             >
-              {locateState.value.spin ? (
-                <HkSpinner size="xs" tone="current" />
-              ) : (
-                <LocateFixed size={13} />
-              )}
-              {locateState.value.text}
-            </AppTag>
+              <HkTag
+                variant={
+                  locateState.value.cls === "manual" || locateState.value.cls === "detected"
+                    ? "success"
+                    : locateState.value.cls === "searching"
+                      ? "warning"
+                      : locateState.value.cls === "failed"
+                        ? "danger"
+                        : "default"
+                }
+                size="sm"
+              >
+                {locateState.value.spin ? (
+                  <HkSpinner size="xs" tone="current" />
+                ) : (
+                  <LocateFixed size={13} />
+                )}
+                {locateState.value.text}
+              </HkTag>
+            </button>
             {/* Presentation alarm — rendered ONLY on a failed verify
                 verdict (the watcher showed the overlay window, asked the
                 page to paint a corner marker, and repeatedly photographed
@@ -1915,15 +1934,17 @@ export default defineComponent({
                 flags (MPO / transparency / WebView2 runtime). Hidden while
                 unverified/certified — no alarm without a verdict. */}
             {overlayDiag.value?.presentation === "failed" && (
-              <AppTag
-                interactive
-                tone="danger"
+              <button
+                type="button"
+                class="live-battle__present-btn"
                 data-hint={t("replay.live.presentFailedHint")}
                 onClick={openLocateSettings}
               >
-                <TriangleAlert size={13} />
-                {t("replay.live.presentFailed")}
-              </AppTag>
+                <HkTag variant="danger" size="sm">
+                  <TriangleAlert size={13} />
+                  {t("replay.live.presentFailed")}
+                </HkTag>
+              </button>
             )}
           </div>
           {/* Operations (行动) have no enemy list — the enemy side is all

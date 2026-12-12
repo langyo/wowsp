@@ -20,7 +20,11 @@
  * pinia stores are real so the modal reads the same state the app does;
  * the router and the platform gate are mocked per branch. hikari's
  * HkModal/HkTabs/HkTag stubs mirror the real contracts the host suites
- * stub the same way (HkTabs keeps the no-emit-for-active-key guard).
+ * stub the same way (HkTabs keeps the no-emit-for-active-key guard; the
+ * HkTag stub carries variant/size through as data attributes so the
+ * pill faces stay pinnable — 2026-12-12 query-surface direction: the
+ * entry pill is a bare button around the standard HkTag face, the modal's
+ * phase pill a plain HkTag wearing the PHASE_TONE variant).
  */
 import { createPinia, setActivePinia } from "pinia";
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -137,8 +141,14 @@ const HkTag = defineComponent({
   name: "HkTag",
   props: { variant: { type: String, default: "default" }, size: { type: String, default: "md" } },
   setup(props, { slots }) {
+    // The icon slot renders ahead of the label — HkTag.tsx's own order —
+    // so the entry pill's Smartphone icon stays in the stub's DOM.
     return () =>
-      h("span", { class: "stub-HkTag", "data-variant": props.variant, "data-size": props.size }, slots.default?.() ?? []);
+      h(
+        "span",
+        { class: "stub-HkTag", "data-variant": props.variant, "data-size": props.size },
+        [slots.icon?.(), slots.default?.()],
+      );
   },
 });
 
@@ -184,7 +194,7 @@ function mountEntry(props: { labeled?: boolean } = {}) {
   return wrapper;
 }
 
-/** The entry's interactive pill (AppTag's wrapper button). */
+/** The entry's interactive pill (the bare wrapper button). */
 const entryButton = (wrapper: ReturnType<typeof mountEntry>) =>
   wrapper.find<HTMLButtonElement>("button.phone-pairing-entry");
 
@@ -218,6 +228,14 @@ describe("PhonePairingEntry", () => {
     expect(btn.attributes("aria-label")).toBe(t("replay.live.pairingEntryHintDesktop"));
     expect(btn.attributes("data-hint")).toBe(t("replay.live.pairingEntryHintDesktop"));
     expect(btn.text()).not.toContain(t("replay.live.pairingEntry"));
+    // The pill face is the STANDARD HkTag (quiet default, sm) inside the
+    // bare button — no AppTag overload classes left (2026-12-12
+    // query-surface direction).
+    const tag = btn.find("span.stub-HkTag");
+    expect(tag.exists()).toBe(true);
+    expect(tag.attributes("data-variant")).toBe("default");
+    expect(tag.attributes("data-size")).toBe("sm");
+    expect(btn.classes().some((c) => c.startsWith("app-tag"))).toBe(false);
     // No modal until clicked.
     expect(wrapper.find(".stub-HkModal").exists()).toBe(false);
   });
@@ -265,6 +283,9 @@ describe("PhonePairingEntry", () => {
     expect(text).toContain(t("gateway.phaseOnline"));
     expect(text).toContain(t("tray.phoneLinked", { n: 1 }));
     expect(text).toContain(OFFICIAL_ROOT);
+    // The phase pill wears the PHASE_TONE voice: online → the success
+    // variant, on the plain HkTag (2026-12-12 query-surface direction).
+    expect(modal.find('span.stub-HkTag[data-variant="success"]').exists()).toBe(true);
     expect(wrapper.find('.stub-HkTabs [data-tab="on"]').attributes("data-active")).toBe("");
   });
 

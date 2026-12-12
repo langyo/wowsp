@@ -1,5 +1,5 @@
 /**
- * LiveStatsModeChip — the stats-source tag: an AppTag pill that opens the
+ * LiveStatsModeChip — the stats-source tag: a pill that opens the
  * filter-style popup hosting THE VERY COLUMN EDITOR the settings page
  * renders (OverlayColumnsEditor — the draggable scope × metric cards +
  * the plus-connector's add menu), so the roster's per-column content is
@@ -14,11 +14,21 @@
  * incomplete-results fallback), so both windows offer the identical
  * editor and every edit re-resolves the roster through the shared store.
  *
- * The face rides AppTag's outline voice at the standard HkTag-sm rung —
- * the very 18px every chip in both host rows presses. The hand-rolled
- * `.live-battle__mode-btn` pill this replaced restated the same anatomy
- * just over two CSS px taller (20.2px), so the chip read as a misfit
- * beside the AppTags it sits with (2026-11-16 review).
+ * The face is the STANDARD hikari HkTag (2026-12-12 user direction: the
+ * query surfaces' status pills leave AppTag for the plain component —
+ * standard soft anatomy, sm rung, 4px radius), wrapped in a BARE
+ * `<button>` for the click (HkTag is a span and must not take listeners;
+ * the retired `.app-tag-btn` wrapper went with AppTag itself). The
+ * hand-rolled `.live-battle__mode-btn` pill an earlier pass replaced
+ * restated the same anatomy just over two CSS px taller (20.2px), so the
+ * chip read as a misfit beside its neighbors (2026-11-16 review).
+ *
+ * The chip wears the NEUTRAL default voice at all times — the customized
+ * state speaks through the label flip alone (战绩筛选 ⇄ 显示列), never
+ * through a green success tone (2026-12-12 user direction "别整成绿色":
+ * the chip sits beside neutral pills in both host rows, and a tone
+ * flip read the columns state as an activated toggle instead of an
+ * editable filter).
  *
  * `aiSort` (the results modal's share bar alone) appends a SECOND block
  * under the editor: the AI confidence switch — one knob owning the AI
@@ -43,10 +53,9 @@
  */
 import { computed, defineComponent, ref } from "vue";
 
-import { HkPopover, HkSwitch } from "@celestia-island/hikari";
+import { HkPopover, HkSwitch, HkTag } from "@celestia-island/hikari";
 import { ShipWheel } from "@lucide/vue";
 
-import AppTag from "@/components/base/AppTag";
 import { t } from "@/i18n";
 import { overlayColumnsAreDefault, useStatsPrefsStore } from "@/stores/statsPrefs";
 import OverlayColumnsEditor from "@/components/settings/OverlayColumnsEditor";
@@ -71,8 +80,8 @@ export default defineComponent({
     // the anchor's subtree, and the wrapper owns the whole chip.
     const anchor = ref<HTMLElement | null>(null);
 
-    /** The columns off the shipped defaults — the chip then wears its
-     *  active face, exactly like the head's other toggles. */
+    /** The columns off the shipped defaults — the chip then names what it
+     *  edits (显示列); the tone stays neutral (see the header). */
     const customized = computed(() =>
       !overlayColumnsAreDefault(prefs.prefs.overlayColumns),
     );
@@ -87,16 +96,21 @@ export default defineComponent({
 
     return () => (
       <div ref={anchor} class="live-battle__mode-anchor">
-        <AppTag
-          interactive
-          face="outline"
-          tone={customized.value ? "success" : "default"}
+        {/* Bare button wrapper (HkTag is a span): the click, the accessible
+            name and the cursor live here; the STANDARD HkTag face lives
+            inside. Neutral at all times — the customized state speaks
+            through the label flip alone (2026-12-12 user direction
+            "别整成绿色"). */}
+        <button
+          type="button"
+          class="live-battle__mode-btn"
           aria-label={t("replay.live.statsSourceTitle")}
           onClick={() => (open.value = !open.value)}
         >
-          <ShipWheel size={13} />
-          {label.value}
-        </AppTag>
+          <HkTag variant="default" size="sm">
+            {{ icon: () => <ShipWheel size={13} />, default: () => label.value }}
+          </HkTag>
+        </button>
         <HkPopover
           modelValue={open.value}
           onUpdate:modelValue={(v: boolean) => (open.value = v)}

@@ -124,6 +124,7 @@
     "teamAvgPr": "Средний PR",
     "compactMode": "Компактный режим",
     "fullMode": "Полный режим",
+    "moreActions": "Ещё действия",
     "kills": "Потоплено",
     "sunkAt": "потоплен в {time}",
     "hitSource": "от {name} ×{n}",

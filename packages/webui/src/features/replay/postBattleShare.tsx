@@ -18,10 +18,14 @@
  * length-preserving: a nick's length is itself information.
  */
 import { defineComponent, ref, type PropType, type VNode } from "vue";
-import { Camera, Eye, EyeOff, Rows2, Rows3 } from "@lucide/vue";
-import { HkSpinner } from "@celestia-island/hikari";
-
-import AppTag from "@/components/base/AppTag";
+import { Camera, EyeOff, Rows3, Swords, Users } from "@lucide/vue";
+import {
+  HkButton,
+  HkRowActions,
+  HkSpinner,
+  HkTabs,
+  type HkMenuItem,
+} from "@celestia-island/hikari";
 import { t } from "@/i18n";
 import {
   statsPrefsState,
@@ -379,22 +383,30 @@ export function rosterShotCells(
  *  display view (randoms / ranked / global). */
 export { rosterStatView };
 
-/** Toolbar riding the post-battle panel top: the optional 全员/我的 view
- *  switcher (a segmented pair — hosts without a second view leave it off),
- *  the stats-source chip (the identical selector the live panel's head
- *  carries — one shared statsPrefs store, so a flip here re-resolves the
- *  roster and shows up in the live head / settings immediately; the
- *  results panel's mount also carries the popup's AI confidence switch
- *  block, `showAiSort`), the hide-all-nicknames toggle (with the per-row
- *  eye hint), the optional roster-density toggle (compact rows ⇄ the
- *  expanded full cards — the live roster's richer density carried as a
- *  card here; rendered only when the host passes the props) and the
- *  copy-share-shot action. In the 我的 view the roster-only controls
- *  (stats chip, density, mask hint) sit out; the camera button copies the
- *  ONE combined sheet from EITHER view (the matrix plus the personal
- *  banner — see postBattleShot.ts). Shared by the results panel and the
- *  incomplete-results fallback so both post-battle windows expose the
- *  same controls. */
+/** Toolbar riding the post-battle panel top, hikari components end to end
+ *  (2026-12-12 wave): the optional 全员/我的 view switcher is hikari's own
+ *  segmented HkTabs (the AppTitleBar precedent — hosts without a second
+ *  view leave it off), then the stats-source chip (the identical selector
+ *  the live panel's head carries — one shared statsPrefs store, so a flip
+ *  here re-resolves the roster and shows up in the live head / settings
+ *  immediately; the results panel's mount also carries the popup's AI
+ *  confidence switch block, `showAiSort`), the mask hint as the flex
+ *  filler (roster view only — its basis-0 grow packs the action cluster
+ *  right), the copy-share-shot action as a ghost HkButton (the
+ *  ShareShotButton precedent: `loading` supplies the built-in ring and
+ *  forces disabled) and, at the FAR RIGHT, hikari's standard ⋯ row-actions
+ *  trigger (HkRowActions) hosting the toolbar's adjustment toggles as
+ *  checked menu rows — hide-all-nicknames always, the roster-density
+ *  toggle (compact rows ⇄ the expanded full cards — the live roster's
+ *  richer density carried as a card here) when the host passes
+ *  `showModeToggle`. The rows keep ONE stable feature-name label each and
+ *  speak state through the checked flag (the menu toggle grammar), not
+ *  the old action-performing label swap. In the 我的 view the roster-only
+ *  controls (stats chip, mask hint, density row) sit out; the camera
+ *  button copies the ONE combined sheet from EITHER view (the matrix plus
+ *  the personal banner — see postBattleShot.ts). Shared by the results
+ *  panel and the incomplete-results fallback so both post-battle windows
+ *  expose the same controls. */
 export const PostBattleShareBar = defineComponent({
   name: "PostBattleShareBar",
   props: {
@@ -424,41 +436,56 @@ export const PostBattleShareBar = defineComponent({
       // Re-read per render: the view flips at toolbar level, the captured
       // value would go stale after the first switch.
       const isSelf = props.view === "self";
+      // The ⋯ menu's rows, computed fresh per render (LineupEditorModal's
+      // kebab grammar — a locale switch mid-session re-labels everything).
+      // Each row keeps ONE stable feature-name label and ONE static icon;
+      // state speaks through the checked flag (the menu toggle grammar),
+      // never the old action-performing label swap.
+      const menuItems: HkMenuItem[] = [
+        {
+          key: "hideAll",
+          label: t("replay.postbattle.hideAll"),
+          icon: EyeOff,
+          checked: props.hideAll,
+        },
+      ];
+      if (props.showModeToggle && !isSelf) {
+        menuItems.push({
+          key: "fullMode",
+          label: t("replay.roster.fullMode"),
+          icon: Rows3,
+          checked: props.fullMode,
+        });
+      }
       return (
       <div class="replay-view__postbattle-toolbar">
         {props.view ? (
-          /* Radio grammar, not HkTabs: the track's 18px pill mirrors the
-             HkTag-sm rung the toolbar's AppTags press (one row height —
-             HkTabs ships no size prop and its chrome re-opens the old
-             20.5px "floating 2px proud" segment the SCSS rejected). The
-             hand-set buttons still speak the correct AT semantics: a
-             mutually exclusive view picker is a radiogroup of radios. */
-          <span class="replay-view__postbattle-viewswitch" role="radiogroup">
-            <button
-              class={[
-                "replay-view__postbattle-viewswitch-btn",
-                { "replay-view__postbattle-viewswitch-btn--on": !isSelf },
-              ]}
-              type="button"
-              role="radio"
-              aria-checked={!isSelf}
-              onClick={() => emit("setView", "roster")}
-            >
-              {t("replay.postbattle.viewAll")}
-            </button>
-            <button
-              class={[
-                "replay-view__postbattle-viewswitch-btn",
-                { "replay-view__postbattle-viewswitch-btn--on": isSelf },
-              ]}
-              type="button"
-              role="radio"
-              aria-checked={isSelf}
-              onClick={() => emit("setView", "self")}
-            >
-              {t("replay.postbattle.viewSelf")}
-            </button>
-          </span>
+          /* Hikari's own segmented strip (the AppTitleBar precedent — the
+             exact same roster/mine pair with the Users/Swords glyphs): the
+             sliding-indicator motion and the radiogroup AT semantics come
+             for free, and the toolbar stops hand-rolling a bespoke pill
+             track for what is a stock mutually exclusive view picker. */
+          <HkTabs
+            variant="segmented"
+            scrollable={false}
+            ariaLabel={t("nav.viewSwitch")}
+            modelValue={isSelf ? "self" : "roster"}
+            onUpdate:modelValue={(v: string) =>
+              emit("setView", v === "self" ? "self" : "roster")
+            }
+            tabs={[
+              {
+                key: "roster",
+                label: t("replay.postbattle.viewAll"),
+                icon: <Users size={13} />,
+              },
+              {
+                key: "self",
+                label: t("replay.postbattle.viewSelf"),
+                icon: <Swords size={13} />,
+              },
+            ]}
+          />
         ) : null}
         {/* Stats-source filter: ship/battle/solo dimensions, the same chip
             the live head mounts — the roster rows below already resolve
@@ -467,49 +494,38 @@ export const PostBattleShareBar = defineComponent({
             `showAiSort` adds the popup's second block (the AI confidence
             switch — column + weighted sort, results panel only). */}
         {!isSelf ? <LiveStatsModeChip aiSort={props.showAiSort} /> : null}
-        <AppTag
-          interactive
-          face="outline"
-          tone={props.hideAll ? "primary" : "default"}
-          onClick={() => emit("toggleAll")}
-        >
-          {props.hideAll ? <Eye size={13} /> : <EyeOff size={13} />}
-          {props.hideAll
-            ? t("replay.postbattle.showAll")
-            : t("replay.postbattle.hideAll")}
-        </AppTag>
+        {/* The mask hint doubles as the flex filler (basis 0 — see the
+            SCSS): its grow is what packs the action cluster right. */}
         {!isSelf ? (
           <span class="replay-view__postbattle-toolbar-hint">
             {t("replay.postbattle.maskHint")}
           </span>
         ) : null}
-        {props.showModeToggle && !isSelf ? (
-          <AppTag
-            interactive
-            face="outline"
-            tone={props.fullMode ? "primary" : "default"}
-            onClick={() => emit("toggleMode")}
-          >
-            {/* Icon + label show the mode a click switches TO — Rows2 = the
-                compact row, Rows3 = the full mode (a full card in this panel
-                and the post-battle panel alike; the live roster's full card
-                carries the ship strip in its right block). */}
-            {props.fullMode ? <Rows2 size={13} /> : <Rows3 size={13} />}
-            {props.fullMode
-              ? t("replay.roster.compactMode")
-              : t("replay.roster.fullMode")}
-          </AppTag>
-        ) : null}
-        <AppTag
-          interactive
-          face="outline"
-          tone="accent"
-          disabled={props.shotBusy}
+        {/* Copy-share-shot: the ShareShotButton shape exactly — ghost xs
+            with the Camera glyph at 13; `loading` supplies the built-in
+            ring and forces disabled, so no spinner swap here either. */}
+        <HkButton
+          variant="ghost"
+          size="xs"
+          loading={props.shotBusy}
           onClick={() => emit("shot")}
         >
-          {props.shotBusy ? <HkSpinner size="xs" tone="current" /> : <Camera size={13} />}
+          <Camera size={13} />
           {t("share.copyShot")}
-        </AppTag>
+        </HkButton>
+        {/* The toolbar's adjustment toggles live behind the standard ⋯
+            trigger at the FAR RIGHT (HkRowActions's own HkMenu; the menu
+            closes itself on selection — dispatch by row key). */}
+        <HkRowActions
+          size={24}
+          placement="bottom-end"
+          label={t("replay.roster.moreActions")}
+          items={menuItems}
+          onSelect={(item: HkMenuItem) => {
+            if (item.key === "hideAll") emit("toggleAll");
+            else if (item.key === "fullMode") emit("toggleMode");
+          }}
+        />
       </div>
       );
     };
