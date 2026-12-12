@@ -45,6 +45,21 @@
   gap: 8px;
   margin-bottom: 8px;
 }
+
+/* The segmented switcher inside this toolbar must SHRINK-WRAP: hikari's
+   .hk-tabs block contract is width: 100% (a row-filling strip for page
+   bars), and a full-width flex item inside a wrapping flex row evicts
+   every sibling onto the next line. The declarations mirror hikari's own
+   [data-scrollable] / [data-actions] variant (auto / max 100% / min 0),
+   which is exactly the shrink-wrap contract constrained flex parents use
+   (2026-12-13 user direction: 能一行的尽量一行 — one toolbar line when
+   the content fits). max-width keeps a very narrow dialog still safe:
+   the strip clamps to the row instead of overflowing it. */
+.replay-view__postbattle-toolbar .hk-tabs {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
 /* (the toolbar's AppTag pills retired onto hikari's own components —
    2026-12-12 wave; only this container's alignment lives here) */
 .replay-view__postbattle-toolbar-hint {
