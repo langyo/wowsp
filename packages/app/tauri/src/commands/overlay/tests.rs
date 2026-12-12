@@ -717,11 +717,20 @@ fn acquisition_retry_is_short_only_while_the_hold_is_young() {
 /// a FORCED pass (the cache was just dropped — `None`) always runs, even
 /// over a certified geometry (the sink probe's band gate must be able to
 /// heal a genuinely moved table); the PERIODIC 5 s arm runs while
-/// uncertified, and CERTIFICATION SLOWS it to a 60 s cadence instead of
-/// standing it down (review H-1: a grid drift the band verify cannot see
-/// must still self-heal).
+/// uncertified, and CERTIFICATION SLOWS it to the 300 s watchdog cadence
+/// instead of standing it down. With the persistent calibration in place
+/// the reactive paths already heal every real move — the 500 ms sink
+/// probe's band gate forces one immediate revalidation after three misses,
+/// a battle change voids the pin, a window-mode change voids the cache —
+/// so the certified watchdog exists only for the grid-level drift the band
+/// verify cannot see, and five minutes bounds that heal.
 #[test]
 fn revalidation_slows_but_never_stands_down_when_certified() {
+    // The certified cadence IS five minutes (the reduced-frequency
+    // contract — a regression here silently re-pays a capture+detect every
+    // 60 s for the whole steady state).
+    assert_eq!(CERTIFIED_REVALIDATE_INTERVAL, Duration::from_secs(300));
+    assert_eq!(ANCHOR_REVALIDATE_INTERVAL, Duration::from_secs(5));
     let now = Instant::now();
     // Forced: always due, certified or not.
     assert!(watch::revalidate_due(None, false, now));
@@ -735,6 +744,11 @@ fn revalidation_slows_but_never_stands_down_when_certified() {
     let mature = now - ANCHOR_REVALIDATE_INTERVAL;
     assert!(watch::revalidate_due(Some(mature), false, now));
     assert!(!watch::revalidate_due(Some(mature), true, now));
+    // Between the two cadences: a certified geometry stays quiet even a
+    // full uncertified interval later (the reactive paths own real moves).
+    let between = now - ANCHOR_REVALIDATE_INTERVAL * 40;
+    assert!(!watch::revalidate_due(Some(between), true, now));
+    assert!(watch::revalidate_due(Some(between), false, now));
     // Slow cadence elapsed: due even when certified.
     let slow = now - CERTIFIED_REVALIDATE_INTERVAL;
     assert!(watch::revalidate_due(Some(slow), true, now));

@@ -61,7 +61,7 @@ pub(crate) struct HeaderBand {
 /// never degrade into a green-only hit. Returns [`HeaderBand`] (band top +
 /// bar height + spans; `red: None` marks the single-team variant).
 pub(crate) fn find_header_band(px: &[u8], w: usize, h: usize) -> Option<HeaderBand> {
-    find_header_band_measured(px, w, h, false)
+    find_header_band_measured(px, w, h, false, None)
 }
 
 /// The DETECT-path variant of [`find_header_band`] (overlay review H-2):
@@ -70,12 +70,59 @@ pub(crate) fn find_header_band(px: &[u8], w: usize, h: usize) -> Option<HeaderBa
 /// (`header_bars_present`, the scene gate) keep the QUIET form — a frame
 /// without a table is their normal answer, not a failure worth recording.
 pub(crate) fn find_header_band_detect(px: &[u8], w: usize, h: usize) -> Option<HeaderBand> {
-    find_header_band_measured(px, w, h, true)
+    find_header_band_measured(px, w, h, true, None)
 }
 
-fn find_header_band_measured(px: &[u8], w: usize, h: usize, record: bool) -> Option<HeaderBand> {
+/// The PRIOR form of the detect-path band search (the shared-top unify):
+/// first run the same acceptance gates inside a NARROW vertical window
+/// around the prior band top — the sibling battle class already
+/// established the scheme's shared header top, and the real bar is ~14
+/// working px tall, so a window of prior top +/- max(2 x prior height,
+/// 24) working px (clamped into the standard 6%-55% scan band) covers a
+/// couple of band-heights of drift while refusing to wander the frame.
+/// A narrow pass that refuses means the prior is stale (the table moved
+/// to a different HUD phase, or the sibling's scheme entry is a
+/// placeholder): FALL BACK to the full 6%-55% scan — the same gates, the
+/// same result — whose confident measurement then re-anchors the scheme's
+/// shared record through the calibration store's tolerance rule. The
+/// narrow pass records no diagnostics (the fallback full scan owns the
+/// failure slot); the full-scan fallback records exactly like
+/// [`find_header_band_detect`].
+pub(crate) fn find_header_band_prior(
+    px: &[u8],
+    w: usize,
+    h: usize,
+    prior_top: usize,
+    prior_height: usize,
+) -> Option<HeaderBand> {
+    let tol = (2 * prior_height).max(24);
     let y_lo = (h as f32 * HEADER_SCAN_TOP_FRAC) as usize;
     let y_hi = ((h as f32 * HEADER_SCAN_BOTTOM_FRAC) as usize).min(h);
+    let lo = prior_top.saturating_sub(tol).max(y_lo);
+    let hi = prior_top.saturating_add(prior_height + tol).min(y_hi);
+    if hi > lo
+        && let Some(band) = find_header_band_measured(px, w, h, false, Some((lo, hi)))
+    {
+        return Some(band);
+    }
+    find_header_band_measured(px, w, h, true, None)
+}
+
+fn find_header_band_measured(
+    px: &[u8],
+    w: usize,
+    h: usize,
+    record: bool,
+    window: Option<(usize, usize)>,
+) -> Option<HeaderBand> {
+    let y_lo = (h as f32 * HEADER_SCAN_TOP_FRAC) as usize;
+    let y_hi = ((h as f32 * HEADER_SCAN_BOTTOM_FRAC) as usize).min(h);
+    // The prior window (when given) is clamped into the standard scan
+    // band — a prior near the frame edges never widens the search back.
+    let (y_lo, y_hi) = match window {
+        Some((lo, hi)) => (lo.max(y_lo), hi.min(y_hi)),
+        None => (y_lo, y_hi),
+    };
     let min_run = ((w as f32 * HEADER_MIN_RUN_FRAC) as usize).max(HEADER_MIN_RUN_PX);
     let max_gap = (w as f32 * HEADER_MAX_BAR_GAP_FRAC) as usize;
     /// One scan-row hit: (bar y, green span, red span), spans end-exclusive.

@@ -367,6 +367,14 @@ pub fn run() {
                     "game-crash watchdog did not start; crashes stay undetected",
                 );
             }
+            // The screen-scheme registry poller (commands/overlay/
+            // screen_schemes): remembers every monitor layout the machine
+            // has been seen under so the anchor calibration keeps one
+            // geometry per layout. Independent of the overlay Tab watcher —
+            // it must run even when the game is closed. Windows only (the
+            // fingerprint is empty elsewhere; there is nothing to remember).
+            #[cfg(windows)]
+            commands::overlay::spawn_screen_scheme_poller(app.handle().clone());
             {
                 let (data_dir, cache_dir) = (paths::data_dir(), paths::cache_dir());
                 tracing::debug!(?data_dir, ?cache_dir, "writable roots resolved");
@@ -739,6 +747,13 @@ pub fn run() {
             commands::overlay::start_calibration_locate,
             commands::overlay::overlay_calibration_list,
             commands::overlay::set_calibration_anchor,
+            // Screen-scheme registry (设置 → 游戏内显示校准 的布局记忆): the
+            // known monitor layouts with their calibrations, plus the
+            // management delete. Cross-platform commands — the desktop
+            // module answers the real registry, mobile mirrors the
+            // unsupported marker like its overlay siblings.
+            commands::overlay::overlay_screen_scheme_list,
+            commands::overlay::overlay_screen_scheme_delete,
             commands::network::get_network_config,
             commands::network::network_probe,
             // GitHub mirror ladder (Settings → Network mirror list): the

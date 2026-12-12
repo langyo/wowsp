@@ -104,7 +104,7 @@
 //! over the team table, and the selection is stored as a [`ManualAnchor`].
 //! While it stays valid (same battle stamp + same game-window rect) the
 //! watcher uses it INSTEAD of running the detector — no capture, no OCR,
-//! no pin, and the 5 s revalidation deliberately never touches it. A new
+//! no pin, and the revalidation passes deliberately never touch it. A new
 //! battle or a moved/resized game window silently expires it back to the
 //! automatic flow; hiding the overlay does NOT.
 //!
@@ -329,6 +329,14 @@ pub const OVERLAY_VERIFY_EVENT: &str = "wowsp://overlay-verify";
 /// flags from it.
 pub const OVERLAY_DIAG_EVENT: &str = "wowsp://overlay-diag";
 
+/// Tauri event carrying the screen-scheme registry's changes to all
+/// windows (payload `ScreenSchemesEvent`): emitted when the poller records
+/// a layout for the FIRST time (`added` = the new fingerprint) and after a
+/// successful `overlay_screen_scheme_delete` (`added` = `None`). Quiet
+/// refresh beats emit nothing — the `overlay_screen_scheme_list` command
+/// is the read path.
+pub const SCREEN_SCHEMES_EVENT: &str = "wowsp://screen-schemes";
+
 /// Tauri event carrying translated battle-chat lines to the chat overlay
 /// window. Emitted by the chat-translate pipeline as results land (never
 /// fetched on the Tab path — the panel reveals a pre-rendered buffer); the
@@ -408,10 +416,17 @@ const ANCHOR_REVALIDATE_INTERVAL: Duration = Duration::from_secs(5);
 /// H-1): certification used to stand the periodic arm down entirely, so a
 /// right-band/wrong-GRID cache (the band verify passes, the rows below it
 /// sit elsewhere) misaligned chips for a whole battle with no self-heal.
-/// Certified entries now re-detect once a minute instead of never — the
-/// steady-state cost is one capture+detect per minute while Tab is held,
-/// and a grid drift heals within that bound.
-const CERTIFIED_REVALIDATE_INTERVAL: Duration = Duration::from_secs(60);
+/// Certified entries re-detect on this watchdog cadence instead of never.
+/// With the persistent calibration in place the reactive paths already heal
+/// every REAL table move: the sink probe's 500 ms band gate drops the cache
+/// after three misses and forces one immediate revalidation, a battle
+/// change voids the pin outright, and a window-mode change voids the
+/// geometry cache — so the certified watchdog exists only for the
+/// grid-level drift the band verify cannot see, and five minutes bounds
+/// that heal without paying a capture+detect every minute for the whole
+/// steady state. The 500 ms sink probe (time-critical, cheap by design) and
+/// the acquisition retry cadence are untouched.
+const CERTIFIED_REVALIDATE_INTERVAL: Duration = Duration::from_secs(300);
 /// A capture is only attempted while the most recent battle roster
 /// (tempArenaInfo.json mtime) is younger than this — Tab in port or long
 /// after a battle stays a no-op.
@@ -425,7 +440,7 @@ const WATCH_DIR_REFRESH: Duration = Duration::from_secs(2);
 /// While the overlay is shown with a confirmed pin, the SINK FAST-PATH runs
 /// at this cadence: one capture + a per-row strip-luma read (no OCR, no
 /// detection) at the pinned geometry. A ship sinking re-sorts the in-game
-/// panel's rows within a second — far faster than the 5 s revalidation — so
+/// panel's rows within a second — far faster than any revalidation cadence — so
 /// the chips gray out and re-sort in step with the game.
 const SINK_CHECK_INTERVAL: Duration = Duration::from_millis(500);
 /// Consecutive header-band verify misses before the geometry cache is
@@ -464,6 +479,7 @@ mod page_load;
 mod paste;
 mod placement;
 mod reconcile;
+mod screen_schemes;
 mod watch;
 mod watch_commands;
 mod window;
@@ -525,6 +541,12 @@ use placement::{
 use reconcile::{HeldStatus, held_status, pin_matches, revalidate_pinned_anchor, sink_check_pass};
 #[cfg(test)]
 use reconcile::{alive_changed, sink_probe_confirm};
+pub use screen_schemes::{
+    __cmd__overlay_screen_scheme_delete, __cmd__overlay_screen_scheme_list,
+    __tauri_command_name_overlay_screen_scheme_delete,
+    __tauri_command_name_overlay_screen_scheme_list, overlay_screen_scheme_delete,
+    overlay_screen_scheme_list, spawn_screen_scheme_poller,
+};
 #[cfg(test)]
 use watch::apply_watch_command;
 pub use watch::{

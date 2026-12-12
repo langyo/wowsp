@@ -248,7 +248,24 @@ pub(super) fn compute_anchor(
     let (roster_rel, rows, split, detected) = if let Some(det) = cached {
         (det.rect, det.row_centers, det.team_split, true)
     } else {
-        match overlay_detect::detect_roster_with_band(&rgba, w, h, team_sizes, &profile) {
+        // SHARED-TOP PRIOR (the unify contract's detection half): when the
+        // live scheme's OTHER class already established the shared header
+        // band, its top becomes the header search's narrow-window prior —
+        // the sibling's first detection lands with a windowed search
+        // instead of the full 6%-55% scan. A stale prior simply refuses
+        // the narrow pass and falls back to the full scan (see
+        // `find_header_band_prior`), so this can only save work.
+        let shared_prior = cal_key
+            .as_ref()
+            .and_then(|k| fsm.calibration.shared_top_prior(k.class));
+        match overlay_detect::detect_roster_with_band(
+            &rgba,
+            w,
+            h,
+            team_sizes,
+            &profile,
+            shared_prior,
+        ) {
             Some((band, det)) if det.text_grounded => {
                 // The strip layout resolves HERE, once per detection: the
                 // classic and rework WG tables share this header geometry,

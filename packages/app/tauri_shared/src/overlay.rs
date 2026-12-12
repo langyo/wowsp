@@ -118,6 +118,10 @@ pub struct ManualLocateGalleryFrame {
 /// One battle-class entry of the anchor calibration, as the settings
 /// calibration list shows it. Coordinates are capture-relative (game-window
 /// relative) physical px — the "key feature points" the detector anchored.
+/// The header band's TOP/HEIGHT live on the entry's screen scheme (shared
+/// across the battle classes — see `CalibrationSchemeInfo`); an entry only
+/// carries the horizontal identity plus, when it explicitly pins its own
+/// vertical placement (`topOverride`), an override of the shared value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibrationEntryInfo {
@@ -127,8 +131,14 @@ pub struct CalibrationEntryInfo {
     pub game_origin: (i32, i32),
     /// Game-window SIZE (physical px).
     pub game_size: (i32, i32),
-    /// Monitor-configuration fingerprint at measurement time.
-    pub screen: String,
+    /// Whether the entry explicitly overrides the scheme's shared band top
+    /// (only the manual calibration editor writes one — automatic
+    /// detections either follow the shared value or, on a beyond-tolerance
+    /// divergence, pin their own measured placement as one).
+    pub top_override: bool,
+    /// The band top the entry USES — the scheme's shared top, or the
+    /// entry's own override when `top_override` is set.
+    pub effective_top: usize,
     /// Certified (stable across presses) — the watcher skips its periodic
     /// re-detection while this holds.
     pub certified: bool,
@@ -149,8 +159,31 @@ pub struct CalibrationEntryInfo {
     pub team_sizes: (u32, u32),
 }
 
-/// One client's calibration file as the settings list shows it: PvP and PvE
-/// entries are independent.
+/// One screen scheme's slice of a client's calibration: the shared
+/// header-band placement every battle class of that monitor layout uses,
+/// plus the per-class horizontal entries. PvP and PvE Tab tables sit at the
+/// SAME vertical position, so the band top/height is ONE value per scheme
+/// while each class keeps its own x-spans / roster rect / row grid.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalibrationSchemeInfo {
+    /// Monitor-layout fingerprint the scheme is keyed by (the same string
+    /// `game_window::screen_fingerprint()` formats).
+    pub screen: String,
+    /// Game-window mode the geometry was measured under (physical px).
+    pub game_size: (i32, i32),
+    /// Window-style bits captured with the geometry.
+    pub style_bits: u64,
+    /// THE shared header-band top (working px) both classes anchor to.
+    pub shared_top: usize,
+    /// Shared header-band height (working px).
+    pub shared_height: usize,
+    pub pvp: Option<CalibrationEntryInfo>,
+    pub pve: Option<CalibrationEntryInfo>,
+}
+
+/// One client's calibration file as the settings list shows it: a list of
+/// per-screen-scheme slices, newest write first.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalibrationClientInfo {
@@ -159,10 +192,61 @@ pub struct CalibrationClientInfo {
     pub client_key: String,
     /// Client family (Wargaming / Steam / Lesta / …).
     pub kind: String,
-    pub pvp: Option<CalibrationEntryInfo>,
-    pub pve: Option<CalibrationEntryInfo>,
+    /// Per-screen-scheme calibration slices, newest write first inside the
+    /// client.
+    pub schemes: Vec<CalibrationSchemeInfo>,
     /// File modification time (unix ms), when known.
     pub updated_at_ms: Option<u64>,
+}
+
+/// One monitor of a remembered screen scheme — the parsed form of what
+/// `screen_fingerprint()` enumerates (physical px, effective DPI, primary
+/// marker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenSchemeMonitor {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub dpi: u32,
+    pub primary: bool,
+}
+
+/// One remembered monitor layout ("screen scheme"): the machine has seen
+/// this exact `screen_fingerprint()` string at least once. The anchor
+/// calibration keeps a SEPARATE geometry per scheme, so docking a laptop no
+/// longer wipes the calibration — the undocked layout simply remembers its
+/// own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenSchemeInfo {
+    /// The fingerprint string (identity, as
+    /// `game_window::screen_fingerprint()` formats it).
+    pub fingerprint: String,
+    /// The parsed monitor list.
+    pub monitors: Vec<ScreenSchemeMonitor>,
+    /// First time this layout was seen (unix ms).
+    pub created_at_ms: u64,
+    /// Last time this layout was seen live (unix ms; the ~10 s poller
+    /// refreshes it).
+    pub last_seen_ms: u64,
+    /// The layout is the one live RIGHT NOW.
+    pub active: bool,
+    /// The EARLIEST-created scheme (the machine's "factory" layout — on
+    /// most machines the pre-dock single monitor).
+    pub default: bool,
+}
+
+/// Payload of the `wowsp://screen-schemes` event, emitted by the screen
+/// scheme poller when a layout is seen for the FIRST time (`added` carries
+/// the new fingerprint) and after a successful `overlay_screen_scheme_delete`
+/// (`added` is `None`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenSchemesEvent {
+    pub schemes: Vec<ScreenSchemeInfo>,
+    pub added: Option<String>,
 }
 
 /// Everything the overlay window needs to align its stat chips with the
