@@ -819,7 +819,9 @@ export default defineComponent({
               end). The screen-scheme picker rides the shared app-wide
               store (stores/screenSchemes — the event lane mounts in
               AppShell); deleting a row drops that scheme's recorded
-              layout, never the calibration blocks themselves. Unreachable
+              layout AND every calibration block recorded under it (the
+              backend prunes them, so stale geometry cannot resurrect
+              when the layout returns — it re-records fresh). Unreachable
               on the phone app build (no overlay window there — the rail
               filters the section out).
               data-settings-anchor: the live battle panel's locate pill
