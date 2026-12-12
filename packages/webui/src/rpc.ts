@@ -113,6 +113,10 @@ export const RPC = {
   start_calibration_locate: "start_calibration_locate",
   overlay_calibration_list: "overlay_calibration_list",
   set_calibration_anchor: "set_calibration_anchor",
+  // The monitor-layout scheme registry the anchor store keys its
+  // per-layout caches by (commands/overlay — see api/modules/replay.ts).
+  overlay_screen_scheme_list: "overlay_screen_scheme_list",
+  overlay_screen_scheme_delete: "overlay_screen_scheme_delete",
   lookup_player_stats: "lookup_player_stats",
   lookup_players_stats_batch: "lookup_players_stats_batch",
   clear_roster_stats_cache: "clear_roster_stats_cache",

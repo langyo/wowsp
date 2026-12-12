@@ -1,9 +1,12 @@
-// OverlayCalibrationSection — the settings' 游戏内显示校准 pane: one card
-// per registered client (the client selector's anatomy — platform badge,
-// localized name, realm tag, relative updated stamp top-right) with its
-// PvP / PvE entry rows of labeled readouts and a right-aligned icon-only
-// edit button. Surface colors come from the hikari tokens so both theme
-// modes read correctly (same idiom as SharingSection).
+// OverlayCalibrationSection — the settings' 游戏内显示校准 pane: the
+// screen-scheme picker row (label + a custom-trigger dropdown whose rows
+// draw each monitor arrangement), then one card per registered client
+// (the client selector's anatomy — platform badge, localized name, realm
+// tag, relative updated stamp top-right) whose per-scheme brace groups
+// carry the SHARED header-band top on a lead-column key chip with a
+// rounded arc spanning the two battle-class rows. Surface colors come
+// from the hikari tokens so both theme modes read correctly (same idiom
+// as SharingSection).
 
 .calib-sec {
   &__toolbar {
@@ -18,6 +21,152 @@
     padding: var(--space-12) 0;
   }
 
+  // ── Screen-scheme picker row ──────────────────────────────────────────
+  &__scheme {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+  }
+
+  &__scheme-label {
+    flex: none;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  &__picker {
+    flex: 1;
+    min-width: 0;
+  }
+
+  // The custom trigger borrows HkSelect's own trigger metrics (surface
+  // wash, hairline border, 40px height, chevron at inline-end) so the
+  // row reads as any other settings select — it just cannot be a plain
+  // HkSelect: the selection is one-way (see SchemePicker).
+  &__scheme-trigger {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 2.5rem;
+    padding-block: var(--space-8);
+    padding-inline: var(--space-12) 2rem;
+    background: color-mix(in srgb, rgb(var(--color-surface)) 55%, transparent);
+    border: 1px solid color-mix(in srgb, rgb(var(--color-text)) 14%, transparent);
+    border-radius: var(--radius-md);
+    font-family: inherit;
+    font-size: var(--text-base);
+    line-height: 1.5;
+    color: rgb(var(--color-text));
+    text-align: center;
+    cursor: pointer;
+    outline: none;
+    position: relative;
+    transition-property: background-color, border-color, color, box-shadow, filter;
+    transition-duration: var(--duration-normal);
+    transition-timing-function: var(--ease-standard);
+
+    &:hover {
+      border-color: var(--c-primary-strong, rgb(var(--color-primary)));
+    }
+
+    // Press feedback = brightness, not background, so it never clobbers
+    // the focus/open ring (HkButton rule).
+    &:active {
+      filter: brightness(0.95);
+    }
+
+    &:focus-visible,
+    &[data-state="open"] {
+      border-color: rgb(var(--color-focused-border));
+      box-shadow: var(--shadow-focus, 0 0 0 2px rgb(var(--color-focused-border) / 40%));
+      background: rgb(var(--color-surface));
+    }
+  }
+
+  &__scheme-value {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-inline: 0.2em;
+  }
+
+  &__scheme-arrow {
+    position: absolute;
+    inset-inline-end: var(--space-12);
+    color: color-mix(in srgb, rgb(var(--color-muted)) 70%, rgb(var(--color-background)));
+    pointer-events: none;
+    transition: transform var(--duration-normal) ease;
+  }
+
+  &__scheme-trigger[data-state="open"] &__scheme-arrow {
+    transform: rotate(180deg);
+  }
+
+  // Dropdown rows — ~2× the stock option height (the drawing needs it),
+  // carrying HkSelect's exact option anatomy. The compound selector
+  // keeps the override ahead of hikari's own .hk-select-option face no
+  // matter the bundle order.
+  &__scheme-opt.hk-select-option {
+    min-height: 4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+
+    &.is-empty {
+      color: rgb(var(--color-muted));
+      cursor: default;
+    }
+  }
+
+  &__scheme-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+
+  &__scheme-badges {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+  }
+
+  // Inline delete affordance (an icon button whose wrapper swallows the
+  // click so a delete never doubles as a row selection).
+  &__scheme-del {
+    display: inline-flex;
+    flex: none;
+  }
+
+  // The arrangement drawing: scaled monitor rectangles at their real
+  // virtual-desktop positions, each numbered (primary = 1). stroke-width
+  // rides vector-effect (screen px) — the viewBox spans the whole
+  // desktop, so a raw user-unit stroke would be sub-pixel.
+  &__glyph {
+    flex: none;
+    width: 58px;
+    height: 36px;
+  }
+
+  &__glyph-rect {
+    fill: color-mix(in srgb, rgb(var(--color-primary)) 8%, transparent);
+    stroke: color-mix(in srgb, rgb(var(--color-text)) 40%, transparent);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  &__glyph-num {
+    fill: rgb(var(--color-text));
+    font-weight: 600;
+    user-select: none;
+  }
+
+  // ── Client cards ──────────────────────────────────────────────────────
   &__clients {
     display: flex;
     flex-direction: column;
@@ -60,6 +209,84 @@
     white-space: nowrap;
   }
 
+  // ── Per-scheme brace group (the consumables-card pattern) ────────────
+  // Lead column: the SHARED header-band top key chip + the rounded arc
+  // spanning the two battle-class rows. A class drawn with its own top
+  // override breaks the shared band — the arc dims (keep the layout,
+  // change the emphasis) and that row carries its own top chip.
+  &__group {
+    display: flex;
+    align-items: stretch;
+    gap: 0.3rem;
+
+    // Several schemes per client (played across monitor layouts):
+    // a dashed divider reads the group boundary without stealing focus.
+    & + & {
+      margin-top: var(--space-8);
+      padding-top: var(--space-8);
+      border-top: 1px dashed color-mix(in srgb, rgb(var(--color-text)) 12%, transparent);
+    }
+  }
+
+  // Fixed-width lead column so top chips align across groups; the chip
+  // centers on the full group height.
+  &__lead {
+    flex: none;
+    width: 2.6rem;
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  &__top {
+    align-self: center;
+    min-width: 1.9rem;
+    text-align: center;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-2xs);
+    font-weight: 700;
+    line-height: 1.25;
+    color: rgb(var(--color-text));
+    background: rgb(var(--color-muted) / 10%);
+    border: 1px solid rgb(var(--color-border) / 45%);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0.02rem 0.22rem;
+    cursor: default;
+
+    // No recorded block yet (install-only card): the lead reads "—".
+    &.is-void {
+      font-weight: 400;
+      color: rgb(var(--color-muted));
+    }
+  }
+
+  // The hairline arc hugging the rows' left edge (ShipDetailModal's
+  // consumables brace). Dimmed, never hidden, when the two rows no
+  // longer share the band — layout stays put.
+  &__brace {
+    flex: none;
+    width: 0.42rem;
+    border: 2px solid rgb(var(--color-muted) / 45%);
+    border-right: none;
+    border-radius: 0.55rem 0 0 0.55rem;
+
+    &.is-dim {
+      opacity: 0.35;
+    }
+  }
+
+  &__entries {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-8);
+  }
+
   &__class {
     display: flex;
     flex-wrap: wrap;
@@ -72,10 +299,11 @@
     gap: 4px;
   }
 
-  // Readout TAGS (table rect / rows / teams / window identity): each is a
-  // HkTag chip carrying a muted label before a mono, tabular value; the
-  // window identity's tooltip carries the screen fingerprint. The wrapping
-  // span exists for the tooltip only (HkTag takes no title prop).
+  // Readout TAGS (left origin / band size / rows / teams / window
+  // identity): each is a HkTag chip carrying a muted label before a
+  // mono, tabular value; the window identity's tooltip carries the
+  // scheme's screen fingerprint. The wrapping span exists for the
+  // tooltip only (HkTag takes no title prop).
   &__field {
     display: inline-flex;
     min-width: 0;

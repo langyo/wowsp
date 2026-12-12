@@ -330,10 +330,52 @@ export interface ManualLocateGalleryFrame {
   gameRect: Rect;
 }
 
+/** Mirrors `wowsp_tauri_shared::ScreenSchemeMonitor`: one monitor of a
+ *  known layout, as a PHYSICAL-px rectangle (left/top/right/bottom on the
+ *  virtual desktop) plus its DPI scale and the Windows primary flag. The
+ *  scheme picker's drawing scales these rects into one normalized box. */
+export interface ScreenSchemeMonitor {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  /** DPI scale percent (96 = 100%). */
+  dpi: number;
+  /** Windows primary monitor — the drawing numbers it 1. */
+  primary: boolean;
+}
+
+/** Mirrors `wowsp_tauri_shared::ScreenSchemeInfo`: one known monitor
+ *  arrangement the backend has seen. The fingerprint is the layout's
+ *  identity — calibration caches are keyed by it, and the scheme list /
+ *  delete RPCs address schemes through it. */
+export interface ScreenSchemeInfo {
+  /** Stable monitor-configuration fingerprint. */
+  fingerprint: string;
+  /** Every monitor of the arrangement (physical-px rects, see
+   *  {@link ScreenSchemeMonitor}). */
+  monitors: ScreenSchemeMonitor[];
+  /** First-seen stamp (unix ms). */
+  createdAtMs: number;
+  /** Last-seen stamp (unix ms) — the poller refreshes it while the
+   *  arrangement is live. */
+  lastSeenMs: number;
+  /** The CURRENTLY connected arrangement (exactly one scheme is active
+   *  while a layout is known). */
+  active: boolean;
+  /** The arrangement the machine's own settings mark primary-first
+   *  (survives re-detection; only one per machine). */
+  default: boolean;
+}
+
 /** Mirrors `wowsp_tauri_shared::CalibrationEntryInfo`: one battle-class
  *  entry of the persistent anchor calibration, as the settings calibration
  *  list shows it. Coordinates are capture-relative (game-window relative)
- *  physical px. */
+ *  physical px. The header-band TOP is SHARED per scheme
+ *  ({@link CalibrationSchemeInfo.sharedTop}); an entry only deviates from
+ *  it when a manual draw overrode the shared band — `effectiveTop` is the
+ *  value the detector actually anchors on (the shared top, or the
+ *  override), `topOverride` marks that deviation. */
 export interface CalibrationEntryInfo {
   /** `"pvp"` or `"pve"`. */
   class: string;
@@ -341,8 +383,12 @@ export interface CalibrationEntryInfo {
   gameOrigin: [number, number];
   /** Game-window SIZE (physical px). */
   gameSize: [number, number];
-  /** Monitor-configuration fingerprint at measurement time. */
-  screen: string;
+  /** True when a manual draw pinned THIS entry's own band top instead of
+   *  the scheme's shared one. */
+  topOverride: boolean;
+  /** The band top the entry anchors on (game-window relative physical
+   *  px): the scheme's shared top, or the entry's own override. */
+  effectiveTop: number;
   /** Certified (stable across presses) — the watcher skips its periodic
    *  re-detection while this holds. */
   certified: boolean;
@@ -363,9 +409,31 @@ export interface CalibrationEntryInfo {
   teamSizes: [number, number];
 }
 
+/** Mirrors `wowsp_tauri_shared::CalibrationSchemeInfo`: one screen
+ *  scheme's calibration block of a client file — the shared header-band
+ *  geometry both battle classes anchor on (TOP + height, keyed by the
+ *  monitor arrangement) plus the per-class rows, each keeping its own
+ *  LEFT origin inside the shared band. */
+export interface CalibrationSchemeInfo {
+  /** The monitor-arrangement fingerprint this block belongs to (joins
+   *  {@link ScreenSchemeInfo.fingerprint}). */
+  screen: string;
+  /** Game-window SIZE (physical px) the block was measured at. */
+  gameSize: [number, number];
+  /** Detector style bitfield the block was recorded with. */
+  styleBits: number;
+  /** The SHARED header-band top (game-window relative physical px) both
+   *  classes anchor on unless a per-class override exists. */
+  sharedTop: number;
+  /** The SHARED header-band height (physical px). */
+  sharedHeight: number;
+  pvp: CalibrationEntryInfo | null;
+  pve: CalibrationEntryInfo | null;
+}
+
 /** Mirrors `wowsp_tauri_shared::CalibrationClientInfo`: one client's
- *  calibration file as the settings list shows it — PvP and PvE entries
- *  are independent. */
+ *  calibration file as the settings list shows it — one block per screen
+ *  scheme, each keeping independent PvP / PvE entries. */
 export interface CalibrationClientInfo {
   /** Install-identity key (the install root path) — also the display
    *  identity of the client. */
@@ -373,10 +441,21 @@ export interface CalibrationClientInfo {
   /** Client family, as `kind_name` spells it (`wargaming` / `steam` /
    *  `lesta` / `cn360` / `kongzhong` / `manual`). */
   kind: string;
-  pvp: CalibrationEntryInfo | null;
-  pve: CalibrationEntryInfo | null;
+  /** Calibration blocks by screen scheme (most clients carry exactly
+   *  one; a client played across monitor layouts carries several). */
+  schemes: CalibrationSchemeInfo[];
   /** File modification time (unix ms), when known. */
   updatedAtMs: number | null;
+}
+
+/** Payload of the `wowsp://screen-schemes` event (mirrors
+ *  `wowsp_tauri_shared::ScreenSchemesEvent`): the full scheme list after
+ *  every change, plus `added` — the fingerprint that just appeared
+ *  (null on refreshes), so a listener can toast "the backend just
+ *  memorized a new layout". */
+export interface ScreenSchemesEvent {
+  schemes: ScreenSchemeInfo[];
+  added: string | null;
 }
 
 /** One position sample (mirrors `wowsp_tauri_shared::PositionSample`). WoWS
@@ -1511,6 +1590,18 @@ export const replayApi = {
    *  stored calibration file, newest write first. Pure read. */
   fetchOverlayCalibrationList: () =>
     transport.invoke<CalibrationClientInfo[]>(RPC.overlay_calibration_list),
+  /** The known monitor-layout schemes (the screen-scheme picker's rows):
+   *  every arrangement the backend has seen, active flag included. Pure
+   *  read — the poller keeps the set current and pushes
+   *  `listenScreenSchemes` events as it changes. */
+  fetchScreenSchemes: () =>
+    transport.invoke<ScreenSchemeInfo[]>(RPC.overlay_screen_scheme_list),
+  /** Drop one recorded screen scheme by fingerprint (the picker row's
+   *  delete affordance). Refuses the ACTIVE scheme — the poller would
+   *  re-record it within one beat — and rejects with the backend's
+   *  message. */
+  deleteScreenScheme: (fingerprint: string) =>
+    transport.invoke<null>(RPC.overlay_screen_scheme_delete, { fingerprint }),
   /** Submit the calibration editor's hand-drawn box (PHYSICAL frame px,
    *  exactly like `setManualRosterRect`): the selection is scaled from the
    *  reference image's pixels onto the stored entry's window size — the
@@ -1549,6 +1640,12 @@ export const replayApi = {
    *  underneath it (or overlay mode ended) — unmount the layer. */
   listenManualLocateClose: (handler: () => void) =>
     transport.listen?.<void>("wowsp://manual-locate-close", handler),
+  /** Screen-scheme registry push (the layout poller): the FULL scheme list
+   *  after every change, with `added` naming the fingerprint that just
+   *  appeared (null on plain refreshes) — the app-wide listener toasts on
+   *  it (ScreenSchemeToast). */
+  listenScreenSchemes: (handler: (event: ScreenSchemesEvent) => void) =>
+    transport.listen?.<ScreenSchemesEvent>("wowsp://screen-schemes", handler),
   /** Anchor push from the Rust Tab watcher (capture + detector result). */
   listenOverlayAnchor: (handler: (anchor: OverlayAnchor) => void) =>
     transport.listen?.<OverlayAnchor>("wowsp://overlay-anchor", handler),

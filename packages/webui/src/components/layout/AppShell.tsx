@@ -52,6 +52,7 @@ import UpdateStrandedToast from "./UpdateStrandedToast";
 import PiggyReminderToast from "./PiggyReminderToast";
 import ModConflictToast from "./ModConflictToast";
 import ManualLocateOverlay from "@/features/replay/ManualLocateOverlay";
+import ScreenSchemeToast from "@/components/settings/ScreenSchemeToast";
 import WallpaperRenderer from "./WallpaperRenderer";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
@@ -594,6 +595,12 @@ export default defineComponent({
             sub-window — same window context as Settings. See
             features/replay/ManualLocateOverlay. */}
         <ManualLocateOverlay />
+
+        {/* Screen-scheme event lane + new-scheme toast (the layout
+            poller's wowsp://screen-schemes push): renders nothing; the
+            store behind it feeds the calibration section's scheme picker.
+            Desktop only — the phone build has no overlay poller. */}
+        {!mobileApp ? <ScreenSchemeToast /> : null}
 
         {/* Close confirm dialog — footer carries the action button group. */}
         <HkModal
