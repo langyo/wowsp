@@ -121,6 +121,7 @@ import {
   shipTypeOf as shipClassTypeOf,
 } from "@/utils/shipClass";
 import { branchOfReplay, realmUsesShipNameOrder, type ShipDataBranch } from "@/utils/realms";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { isListedPlayer, splitRosterSides } from "@/utils/rosterSides";
 import { canonicalNation, resolveNationFlag } from "@/utils/nationFlags";
 import { shipIconUrl, shipTypeClass } from "@/features/holographic/shipIcons";
@@ -2344,7 +2345,7 @@ export default defineComponent({
         postRailMessage(null);
       } catch (e) {
         // surfaced via store.error; list stays empty
-        postRailMessage(e instanceof Error ? e.message : String(e));
+        postRailMessage(ipcErrorText(e));
       }
     }
 
@@ -2390,7 +2391,7 @@ export default defineComponent({
           void parser.open(first);
         }
       } catch (e) {
-        toast.error((e as Error).message);
+        toast.error(ipcErrorText(e));
       } finally {
         openingExternal.value = false;
       }
@@ -2446,7 +2447,7 @@ export default defineComponent({
             );
             imported.push(path);
           } catch (e) {
-            toast.error(`${f.name}\n${e instanceof Error ? e.message : String(e)}`);
+            toast.error(`${f.name}\n${ipcErrorText(e)}`);
           }
         }
         if (imported.length > 0) {
@@ -2745,7 +2746,7 @@ export default defineComponent({
       const cur = parser.current.value;
       if (!cur) return;
       void api.revealReplay(cur.path).catch((e) =>
-        toast.error(`${t("replay.reveal.failed")}\n${(e as Error)?.message ?? ""}`),
+        toast.error(`${t("replay.reveal.failed")}\n${ipcErrorText(e)}`),
       );
     };
     /** The opened replay's path relative to its owning install root — the

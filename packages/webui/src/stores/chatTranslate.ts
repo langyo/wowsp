@@ -40,6 +40,7 @@ import type {
   ProviderTestResult,
 } from "@/api/modules/chat";
 import { notifySettingsSaved } from "@/stores/settingsSavedFlash";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 /** Field defaults mirrored from the shell's `chat-translate.toml` defaults
  *  (commands/chat_translate/config.rs): the pre-load render and a shell
@@ -383,7 +384,7 @@ export const useChatTranslateStore = defineStore("chatTranslate", () => {
         ok: false,
         latencyMs: 0,
         modelEcho: null,
-        error: error instanceof Error ? error.message : String(error),
+        error: ipcErrorText(error),
       };
     } finally {
       testing.value = false;
@@ -413,7 +414,7 @@ export const useChatTranslateStore = defineStore("chatTranslate", () => {
       const result = await chatTranslateApi.debugTranslateText(trimmed, targets);
       debugResult.value = normalizeDebugResult(result);
     } catch (error) {
-      debugError.value = error instanceof Error ? error.message : String(error);
+      debugError.value = ipcErrorText(error);
     } finally {
       debugging.value = false;
     }

@@ -57,6 +57,7 @@ import { useStaleBinsStore } from "@/stores/staleBins";
 import { t } from "@/i18n";
 import { sameGamePath } from "@/utils/gamePath";
 import { installFolderName, installLabelOf } from "@/utils/installLabel";
+import { ipcErrorText } from "@/utils/refusalKey";
 import {
   entryMatches,
   installedPresetOf,
@@ -870,7 +871,7 @@ export function useModHub() {
         }
         outcomes.push({ label, ok: true });
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = ipcErrorText(e);
         outcomes.push({ label, ok: false, error: msg });
         failures.push(`${label}: ${msg}`);
       }
@@ -1014,7 +1015,7 @@ export function useModHub() {
         layerStack.refresh(),
       ]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       fanOutBusy.value.delete(entry.id);
       progresses.value.delete(entry.id);
@@ -1068,7 +1069,7 @@ export function useModHub() {
         layerStack.refresh(),
       ]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       fanOutBusy.value.delete(entry.id);
       progresses.value.delete(entry.id);
@@ -1096,7 +1097,7 @@ export function useModHub() {
           : t("resources.unitDisabled", { name: mod.name }),
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       unitBusy.value.delete(unitKey(mod));
       await Promise.all([scan(), layerStack.refresh()]);
@@ -1131,7 +1132,7 @@ export function useModHub() {
         layerStack.refresh(),
       ]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       unitBusy.value.delete(unitKey(mod));
     }
@@ -1156,7 +1157,7 @@ export function useModHub() {
       toast.success(t("resources.modstationUninstalled", { name: unit.name }));
       await scan();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     }
   }
 
@@ -1239,7 +1240,7 @@ export function useModHub() {
         openMigrateWizard?.();
       }
     } catch (e) {
-      if (isCurrent()) toast.error(e instanceof Error ? e.message : String(e));
+      if (isCurrent()) toast.error(ipcErrorText(e));
     } finally {
       if (isCurrent()) scanning.value = false;
     }
@@ -1286,7 +1287,7 @@ export function useModHub() {
       );
       await scan();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       baselineBusy.value = false;
     }
@@ -1309,7 +1310,7 @@ export function useModHub() {
       // the pre-toggle snapshot.
       await useIngamePluginStore().refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       safeModeBusy.value = false;
     }
@@ -1352,7 +1353,7 @@ export function useModHub() {
       await scan();
       await loadRecords();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       purgeBusy.value = false;
     }
@@ -1547,9 +1548,7 @@ export function useModHub() {
           } catch (e) {
             ok = false;
             failures.push(
-              `${p.label} · ${localized(item.entry).name || item.entry.nameEn}: ${
-                e instanceof Error ? e.message : String(e)
-              }`,
+              `${p.label} · ${localized(item.entry).name || item.entry.nameEn}: ${ipcErrorText(e)}`,
             );
           }
         }
@@ -1560,7 +1559,7 @@ export function useModHub() {
           } catch (e) {
             ok = false;
             failures.push(
-              `${p.label} · ${u.name}: ${e instanceof Error ? e.message : String(e)}`,
+              `${p.label} · ${u.name}: ${ipcErrorText(e)}`,
             );
           }
         }
@@ -1656,7 +1655,7 @@ export function useModHub() {
       if (wrote) toast.success(t("resources.pnfLoaderRestored"));
       await scan();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       restoringLoader.value = false;
     }
@@ -1686,7 +1685,7 @@ export function useModHub() {
       // (ledger records that claimed its files may have been trimmed too).
       await Promise.all([scan(), loadRecords()]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       disarmBusy.value = false;
     }
@@ -1909,7 +1908,7 @@ export function useModHub() {
         layerStack.refresh(),
       ]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       relationBusy.value = false;
     }
@@ -1929,7 +1928,7 @@ export function useModHub() {
       toast.success(t("resources.junkCleaned", { count: r.removedFiles }));
       await Promise.all([scan(), loadRecords()]);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       junkCleaning.value = null;
     }
@@ -2181,7 +2180,7 @@ export function useModHub() {
       // The removed layer can no longer own the pane.
       if (!layerStack.layerById(layer.packId)) selection.value = null;
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       layerUninstallBusy.value = false;
     }

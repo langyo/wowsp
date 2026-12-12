@@ -15,6 +15,18 @@
     "syncDone": "Synced",
     "statusStale": "Replay sharing · {n} credited, {staged} staged — last read failed"
   },
+  "refusals": {
+    "identityMissing": "Set the credited identity first.",
+    "consentMissing": "Record the sharing consent first.",
+    "nothingSelected": "Nothing selected to share.",
+    "nothingNew": "Nothing to share — every selected replay is already known or unwanted.",
+    "runInFlight": "A share run is already in flight.",
+    "runCancelled": "Share run cancelled.",
+    "needsNewerApp": "The collection rules require a newer app version — please update.",
+    "relayBusy": "The relay is busy — try again later.",
+    "relayRejected": "The relay rejected the upload.",
+    "membersRejected": "Every share member was rejected by the relay."
+  },
   "consent": {
     "contains": "A replay file contains every player's nickname and account ID of that battle, plus the full chat log.",
     "usedFor": "Collected replays are used only for map and position analysis, stats calibration tracking, and AI-assisted research.",

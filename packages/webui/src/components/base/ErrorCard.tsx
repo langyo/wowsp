@@ -9,6 +9,7 @@ import {
 } from "@celestia-island/hikari";
 
 import { t, tError } from "@/i18n";
+import { guardRefusalKey } from "@/utils/refusalKey";
 import "./ErrorCard.scss";
 
 /**
@@ -95,7 +96,11 @@ export default defineComponent({
       if (props.description) return props.description;
       if (embeddedJson.value) return "";
       const raw = props.error ?? "";
-      return raw ? tError(raw) : "";
+      // A raw backend refusal is recognized at RENDER time (unlike the
+      // toast paths, which map at catch): every store that parks an
+      // unfiltered catch message here gets the localized sentence without
+      // wiring its own mapping.
+      return raw ? tError(guardRefusalKey(raw) ?? raw) : "";
     });
 
     // The clipboard payload is the structured form — issue reports carry

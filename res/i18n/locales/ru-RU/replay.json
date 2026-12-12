@@ -39,6 +39,7 @@
   "client": "Клиент",
   "refresh": "Обновить",
   "loading": "Разбор реплея",
+  "notAReplayFile": "Этот файл — не реплей World of Warships.",
   "select": "Выберите реплей из списка, чтобы загрузить его.",
   "players": "Игроков: {n}",
   "mode": {

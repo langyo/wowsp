@@ -238,7 +238,7 @@ describe("rail refresh button + status message", () => {
     expect(source).toContain('useStatusMessage("replay.rail")');
     const reloadBody = source.slice(source.indexOf("async function reload()")).slice(0, 400);
     expect(reloadBody).toContain("postRailMessage(null)");
-    expect(reloadBody).toContain("postRailMessage(e instanceof Error");
+    expect(reloadBody).toContain("postRailMessage(ipcErrorText(e))");
     const poster = source.slice(
       source.indexOf("function postRailMessage"),
       source.indexOf("function postRailMessage") + 700,

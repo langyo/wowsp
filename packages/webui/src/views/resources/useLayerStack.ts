@@ -22,6 +22,7 @@ import {
 } from "@/api";
 import { requestModOpDisclaimer } from "@/features/modhub/ModOpDisclaimer";
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { moveLayer, normalizeLayerOrder } from "./layerStackHelpers";
 
 export type LayerMove = "top" | "up" | "down" | "bottom";
@@ -47,8 +48,11 @@ export function useLayerStack(gameRoot: Ref<string>) {
   const rendered = computed(() => stack.value?.rendered ?? true);
   const conflicts = computed(() => stack.value?.slotConflicts ?? []);
 
+  /** Every failure text here rides a localized toast template
+   *  ("…: {reason}") — the known backend refusals localize NOW (see
+   *  ipcErrorText); unknown failures stay raw. */
   function messageOf(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
+    return ipcErrorText(e);
   }
 
   /** Clear everything for a root switch (the caller's gameRoot watch also

@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 
 import { api, type ReplayMeta, type ReplayMetaLite } from "@/api";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { isListedPlayer } from "@/utils/rosterSides";
 
 /** Project a parsed replay header into the list-card shape (same fields the
@@ -107,7 +108,7 @@ export const useReplayStore = defineStore("replay", () => {
         external.value.push(liteFromMeta(await api.readReplayHeader(p)));
         added.push(p);
       } catch (e) {
-        failed.push({ path: p, error: e instanceof Error ? e.message : String(e) });
+        failed.push({ path: p, error: ipcErrorText(e) });
       }
     }
     return { added, failed };

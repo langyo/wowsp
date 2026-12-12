@@ -15,6 +15,18 @@
     "syncDone": "Synchronisé",
     "statusStale": "Partage de replays · {n} comptabilisés, {staged} en attente, dernière lecture en échec"
   },
+  "refusals": {
+    "identityMissing": "Définissez d'abord l'identité créditée.",
+    "consentMissing": "Enregistrez d'abord le consentement au partage.",
+    "nothingSelected": "Aucun replay sélectionné à partager.",
+    "nothingNew": "Rien à partager — tous les replays sélectionnés sont déjà connus ou non souhaités.",
+    "runInFlight": "Un partage est déjà en cours.",
+    "runCancelled": "Partage annulé.",
+    "needsNewerApp": "Les règles de collecte exigent une version plus récente de l'application — mettez-la à jour.",
+    "relayBusy": "Le relais est occupé — réessayez plus tard.",
+    "relayRejected": "Le relais a refusé l'envoi.",
+    "membersRejected": "Tous les membres du partage ont été refusés par le relais."
+  },
   "consent": {
     "contains": "Un fichier de replay contient le pseudo et l'ID de compte de chaque joueur de la bataille, ainsi que tout le chat.",
     "usedFor": "Les replays collectés servent uniquement à l'analyse des cartes et positions, au suivi d'étalonnage des statistiques et à la recherche assistée par IA.",

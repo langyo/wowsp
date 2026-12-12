@@ -319,7 +319,9 @@ describe("chat translation settings", () => {
     await store.debugTranslate("hello");
     expect(store.debugging).toBe(false);
     expect(store.debugResult).toBeNull();
-    expect(store.debugError).toContain("no API key configured");
+    // The store maps the known refusal at catch — the test env's empty
+    // message table renders the key itself (localized text in the app).
+    expect(store.debugError).toContain("noApiKey");
     // Blank / whitespace-only input never reaches the shell.
     chatMock.debugTranslateText.mockClear();
     await store.debugTranslate("   ");

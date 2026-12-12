@@ -39,6 +39,7 @@
   "client": "游戏客户端",
   "refresh": "刷新",
   "loading": "正在解析录像",
+  "notAReplayFile": "该文件不是《战舰世界》回放文件。",
   "select": "从列表中选择一个录像以加载。",
   "players": "{n} 人",
   "mode": {

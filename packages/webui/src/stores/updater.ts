@@ -53,6 +53,7 @@ import { showBlockingToast, useToast } from "@celestia-island/hikari";
 import { RPC } from "@/rpc";
 import { t } from "@/i18n";
 import { useDownloadsStore } from "@/stores/downloads";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 /** Answer shape of the Rust `update_check` command. */
 interface UpdateInfo {
@@ -165,7 +166,7 @@ export const useUpdaterStore = defineStore("updater", () => {
       // The wizard is the whole point — a failure to launch it leaves
       // the card up so the download-page fallback stays reachable.
       recovering.value = false;
-      error.value = e instanceof Error ? e.message : String(e);
+      error.value = ipcErrorText(e);
       return;
     }
     stranded.value = null;
@@ -193,7 +194,7 @@ export const useUpdaterStore = defineStore("updater", () => {
       // Mirror probes fail offline / behind firewalls — never worth a
       // global nag; the message just lands in `error`. Tauri rejects
       // commands with the raw Err string, not an Error instance.
-      error.value = e instanceof Error ? e.message : String(e);
+      error.value = ipcErrorText(e);
       // Explicit checks say WHY they failed (transient toast); the
       // startup auto-check passes quiet and stays silent — the pill on
       // the updates card covers it.

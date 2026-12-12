@@ -39,6 +39,7 @@
   "client": "Cliente",
   "refresh": "Actualizar",
   "loading": "Analizando repetición",
+  "notAReplayFile": "Este archivo no es una repetición de World of Warships.",
   "select": "Selecciona una repetición de la lista para cargarla.",
   "players": "{n} jugadores",
   "mode": {

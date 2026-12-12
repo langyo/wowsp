@@ -44,6 +44,7 @@ import {
 import { currentLocale, t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { formatLocalStamp } from "@/utils/format";
+import { ipcErrorText } from "@/utils/refusalKey";
 import ErrorCard from "@/components/base/ErrorCard";
 import { api, type ContributionState, type PlanCandidate, type PlanItem, type QueueSnapshot } from "@/api";
 import { useReplayStore } from "@/stores/replay";
@@ -273,7 +274,7 @@ export default defineComponent({
         await refreshState();
         toast.success(t("sharing.status.syncDone"));
       } catch (e) {
-        toast.error((e as Error).message || String(e));
+        toast.error(ipcErrorText(e));
       } finally {
         syncing.value = false;
       }
@@ -308,7 +309,7 @@ export default defineComponent({
         .then(() => refreshState())
         .catch((e) => {
           agree.value = false;
-          toast.error((e as Error).message || String(e));
+          toast.error(ipcErrorText(e));
         });
     });
 
@@ -486,7 +487,7 @@ export default defineComponent({
       try {
         paths = await api.pickReplayFiles();
       } catch (e) {
-        toast.error((e as Error).message || String(e));
+        toast.error(ipcErrorText(e));
         return;
       }
       if (paths.length === 0) return;
@@ -585,7 +586,7 @@ export default defineComponent({
       try {
         await replays.refreshAll();
       } catch (e) {
-        toast.error((e as Error).message || String(e));
+        toast.error(ipcErrorText(e));
       } finally {
         listLoading.value = false;
       }
@@ -641,7 +642,7 @@ export default defineComponent({
         applySnapshot(q);
         startPolling();
       } catch (e) {
-        toast.error((e as Error).message || String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -649,7 +650,7 @@ export default defineComponent({
       try {
         await api.contributionCancel();
       } catch (e) {
-        toast.error((e as Error).message || String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -883,7 +884,7 @@ export default defineComponent({
             await api.contributionSetIdentity(idRealm.value, idName.value.trim());
             await refreshState();
           } catch (e) {
-            toast.error((e as Error).message || String(e));
+            toast.error(ipcErrorText(e));
             return;
           }
         }

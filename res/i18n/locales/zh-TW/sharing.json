@@ -15,6 +15,18 @@
     "syncDone": "已同步",
     "statusStale": "錄像共享 · 已收錄 {n} 份，待提取 {staged}，最近一次讀取失敗"
   },
+  "refusals": {
+    "identityMissing": "請先設定署名身份。",
+    "consentMissing": "請先同意共享條款。",
+    "nothingSelected": "尚未選擇要共享的對局。",
+    "nothingNew": "沒有可共享的內容——所選對局均已被收錄或不符條件。",
+    "runInFlight": "已有共享任務正在進行。",
+    "runCancelled": "共享任務已取消。",
+    "needsNewerApp": "收錄規則要求更新應用程式版本——請先升級。",
+    "relayBusy": "中繼忙碌中——請稍後重試。",
+    "relayRejected": "中繼拒絕了本次上傳。",
+    "membersRejected": "所有共享成員都被中繼拒絕。"
+  },
   "consent": {
     "contains": "一份錄影檔案包含本局所有玩家的暱稱、帳號 ID 與全部聊天紀錄。",
     "usedFor": "徵集到的錄影僅用於地圖與點位分析、戰績校準追蹤，以及 AI 輔助研究。",
