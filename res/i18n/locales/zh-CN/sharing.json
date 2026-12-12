@@ -15,6 +15,18 @@
     "syncDone": "已同步",
     "statusStale": "录像共享 · 已收录 {n} 份，待提取 {staged}，最近一次读取失败"
   },
+  "refusals": {
+    "identityMissing": "请先设置署名身份。",
+    "consentMissing": "请先同意共享条款。",
+    "nothingSelected": "尚未选择要共享的对局。",
+    "nothingNew": "没有可共享的内容——所选对局均已被收录或不符条件。",
+    "runInFlight": "已有共享任务正在进行。",
+    "runCancelled": "共享任务已取消。",
+    "needsNewerApp": "收录规则要求更新应用版本——请先升级。",
+    "relayBusy": "中继正忙——请稍后重试。",
+    "relayRejected": "中继拒绝了本次上传。",
+    "membersRejected": "所有共享成员都被中继拒绝。"
+  },
   "consent": {
     "contains": "一份录像文件包含本局所有玩家的昵称、账号 ID 与全部聊天记录。",
     "usedFor": "征集到的录像仅用于地图与点位分析、战绩校准追踪，以及 AI 辅助研究。",

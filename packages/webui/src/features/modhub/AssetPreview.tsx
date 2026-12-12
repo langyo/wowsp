@@ -54,6 +54,7 @@ import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useAudioPlayerStore } from "@/stores/audioPlayer";
 import { useUpdaterStore } from "@/stores/updater";
+import { ipcErrorText } from "@/utils/refusalKey";
 import LoadingNote from "@/components/base/LoadingNote";
 import ModelStage from "./ModelStage";
 import { pickPrimaryVideo } from "./videoPrimary";
@@ -362,8 +363,7 @@ export default defineComponent({
         }
       } catch (e) {
         if (mySession === modelSession) {
-          const detail = e instanceof Error ? e.message : String(e);
-          toast.error(`${t("resources.modelLoadFailed")}: ${detail}`);
+          toast.error(`${t("resources.modelLoadFailed")}: ${ipcErrorText(e)}`);
         }
       } finally {
         if (mySession === modelSession) modelLoading.value = false;

@@ -405,7 +405,8 @@ describe("translation test window", () => {
     await flushPromises();
     const error = document.querySelector<HTMLElement>(".chat-settings__test-error");
     expect(error).not.toBeNull();
-    expect(error!.textContent).toContain("no API key configured");
+    // The known refusal localizes through the real en-US message table.
+    expect(error!.textContent).toContain("No API key configured");
     expect(trees()).toHaveLength(0);
   });
 

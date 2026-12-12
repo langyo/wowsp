@@ -15,6 +15,18 @@
     "syncDone": "동기화했습니다",
     "statusStale": "리플레이 공유 · 수록 {n}건, 추출 대기 {staged}건, 마지막 읽기 실패"
   },
+  "refusals": {
+    "identityMissing": "먼저 표기 신원을 설정하세요.",
+    "consentMissing": "먼저 공유 약관 동의를 기록하세요.",
+    "nothingSelected": "공유할 리플레이를 선택하지 않았습니다.",
+    "nothingNew": "공유할 내용이 없습니다 — 선택한 리플레이는 모두 이미 수집되었거나 해당하지 않습니다.",
+    "runInFlight": "공유 작업이 이미 진행 중입니다.",
+    "runCancelled": "공유 작업이 취소되었습니다.",
+    "needsNewerApp": "수집 규칙에 최신 앱 버전이 필요합니다 — 업데이트해 주세요.",
+    "relayBusy": "릴레이가 사용 중입니다 — 잠시 후 다시 시도하세요.",
+    "relayRejected": "릴레이가 업로드를 거부했습니다.",
+    "membersRejected": "모든 공유 항목이 릴레이에 의해 거부되었습니다."
+  },
   "consent": {
     "contains": "리플레이 파일에는 해당 전투의 모든 플레이어 닉네임, 계정 ID, 전체 채팅 기록이 포함됩니다.",
     "usedFor": "수집된 리플레이는 맵·위치 분석, 전적 캘리브레이션 추적, AI 보조 연구에만 사용됩니다.",
