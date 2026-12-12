@@ -9,6 +9,7 @@ import {
 import { ImagePlus, RotateCcw } from "@lucide/vue";
 
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { useLanguage } from "@/i18n/useLanguage";
 import RatingStamp from "@/components/base/RatingStamp";
 import StampTag from "@/components/base/StampTag";
@@ -165,7 +166,7 @@ export default defineComponent({
       try {
         await importStampImage(kind, bytes, ext);
       } catch (e) {
-        toast.error(`${t("settings.sealCustomizer.pickFailed")}\n${(e as Error).message || e}`);
+        toast.error(`${t("settings.sealCustomizer.pickFailed")}\n${ipcErrorText(e)}`);
       } finally {
         busy.value = null;
         dialogKind.value = null;
@@ -177,7 +178,7 @@ export default defineComponent({
       try {
         await resetStampImage(kind);
       } catch (e) {
-        toast.error(`${t("settings.sealCustomizer.resetFailed")}\n${(e as Error).message || e}`);
+        toast.error(`${t("settings.sealCustomizer.resetFailed")}\n${ipcErrorText(e)}`);
       } finally {
         busy.value = null;
       }

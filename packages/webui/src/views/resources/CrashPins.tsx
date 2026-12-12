@@ -26,6 +26,7 @@ import { ChevronRight, RotateCcw, ShieldAlert, Trash2, TriangleAlert } from "@lu
 
 import { useCrashStore } from "@/stores/crash";
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { sameGamePath } from "@/utils/gamePath";
 import type { InstalledMod, SuspectMod } from "@/api";
 import "./CrashPins.scss";
@@ -108,7 +109,7 @@ export function useCrashPins(gameRoot: Ref<string | null>) {
       await crash.quarantine(name, crashId, gameRoot.value);
       toast.success(name + " — " + t("crash.modlist.quarantinedBadge"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     }
   }
 
@@ -117,7 +118,7 @@ export function useCrashPins(gameRoot: Ref<string | null>) {
       await crash.restore(name, gameRoot.value);
       toast.success(name + " — " + t("crash.suspects.restore"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     }
   }
 
@@ -150,7 +151,7 @@ export function useCrashPins(gameRoot: Ref<string | null>) {
       await loadQuarantined();
       await refreshSuspects();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     }
   }
 

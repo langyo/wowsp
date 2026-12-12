@@ -117,6 +117,14 @@
     "none": "Nothing found"
   },
   "errors": {
+    "noHistory": "No crash history yet — run or reproduce a crash first.",
+    "recordNotFound": "That crash record no longer exists — refresh the list.",
+    "noBinVersion": "No valid game version folder was found under the install's bin directory.",
+    "noInstallToRestart": "No known game install to restart — detect an install first.",
+    "stampNotFile": "That stamp file is not a regular file.",
+    "stampEmpty": "The stamp image is empty.",
+    "stampUnsupported": "That stamp image type is not supported.",
+    "stampTooLarge": "The stamp image is {size} bytes (max {max}).",
     "gameRunning": "The game client is running — close it before restarting or switching safe mode.",
     "safeModeUnconfirmed": "Safe mode could not be confirmed on — the client was not restarted."
   },

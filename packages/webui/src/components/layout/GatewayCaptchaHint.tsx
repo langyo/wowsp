@@ -37,6 +37,7 @@ import { useGatewayStore } from "@/stores/gateway";
 import { useShownPlayer } from "@/composables/useShownPlayer";
 import { gatewayRoute } from "@/features/replay/gateway/gatewayBattle";
 import PinnedAnchorCard from "@/components/layout/PinnedAnchorCard";
+import { ipcErrorText } from "@/utils/refusalKey";
 import "./GatewayCaptchaHint.scss";
 
 /** Hover-in delay before the hint opens (the global tooltip's rhythm). */
@@ -99,7 +100,7 @@ export default defineComponent({
         const doc = await gateway.resolveHealth(gateway.config.root);
         siteKey.value = doc.auth.turnstile.sitekey ?? "";
       } catch (e) {
-        healthError.value = e instanceof Error ? e.message : String(e);
+        healthError.value = ipcErrorText(e);
       }
     }
 
@@ -124,14 +125,16 @@ export default defineComponent({
       try {
         await gateway.startPublish(route, { turnstileToken: token });
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        exchangeError.value = msg;
-        if (/captcha/.test(msg)) {
+        // The demand test reads the RAW message (mapping is display-only);
+        // the shown error line and the custom-node toast localize.
+        const raw = e instanceof Error ? e.message : String(e);
+        exchangeError.value = ipcErrorText(e);
+        if (/captcha/.test(raw)) {
           // The ticket was rejected — the challenge must run again.
           attempt.value += 1;
         }
         if (gateway.isCustomRoot) {
-          toast.error(t("gateway.customNodeError", { detail: msg }));
+          toast.error(t("gateway.customNodeError", { detail: ipcErrorText(e) }));
         }
       } finally {
         exchanging.value = false;

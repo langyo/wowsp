@@ -117,6 +117,14 @@
     "none": "没有发现"
   },
   "errors": {
+    "noHistory": "还没有崩溃记录——请先运行或复现一次崩溃。",
+    "recordNotFound": "该崩溃记录已不存在——请刷新列表。",
+    "noBinVersion": "游戏安装目录的 bin 下没有有效的版本文件夹。",
+    "noInstallToRestart": "没有可重启的游戏安装——请先检测安装。",
+    "stampNotFile": "该印章文件不是常规文件。",
+    "stampEmpty": "印章图片为空。",
+    "stampUnsupported": "不支持该印章图片格式。",
+    "stampTooLarge": "印章图片 {size} 字节，超出上限 {max}。",
     "gameRunning": "游戏客户端正在运行 —— 请先关闭它，再重启或切换安全模式。",
     "safeModeUnconfirmed": "无法确认已进入安全模式——未重启游戏。"
   },

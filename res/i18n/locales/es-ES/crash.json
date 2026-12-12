@@ -117,6 +117,14 @@
     "none": "Nada encontrado"
   },
   "errors": {
+    "noHistory": "Aún no hay historial de bloqueos: provoca o reproduce primero un bloqueo.",
+    "recordNotFound": "Ese registro de bloqueo ya no existe: actualiza la lista.",
+    "noBinVersion": "No se encontró ninguna carpeta de versión de juego válida bajo el directorio bin de la instalación.",
+    "noInstallToRestart": "No hay ninguna instalación de juego conocida que reiniciar: detecta primero una instalación.",
+    "stampNotFile": "Ese archivo de sello no es un archivo normal.",
+    "stampEmpty": "La imagen del sello está vacía.",
+    "stampUnsupported": "Ese tipo de imagen de sello no es compatible.",
+    "stampTooLarge": "La imagen del sello ocupa {size} bytes (máx. {max}).",
     "gameRunning": "El cliente del juego está en ejecución — ciérralo antes de reiniciar o cambiar el modo seguro.",
     "safeModeUnconfirmed": "No se pudo confirmar la activación del modo seguro: el cliente no se ha reiniciado."
   },

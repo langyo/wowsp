@@ -27,6 +27,33 @@
 
 import { t } from "@/i18n";
 
+/**
+ * Refusals whose sentences carry a NUMBER the user needs (a retry budget,
+ * a size cap): matched by anchored regex, the captures become vue-i18n
+ * params. Checked before GUARD_SENTENCES by guardRefusalMatch; guardRefusalKey
+ * (the substring API the stores use) deliberately does NOT see these — a
+ * key without its params would render the placeholder literally.
+ */
+const PARAM_REFUSALS: ReadonlyArray<{
+  re: RegExp;
+  key: string;
+  params: (m: RegExpMatchArray) => Record<string, unknown>;
+}> = [
+  {
+    // commands/gateway/mod.rs gateway_rate_limited: "gateway rate limited,
+    // retry after {N}s".
+    re: /^gateway rate limited, retry after (\d+)s$/,
+    key: "gateway.rateLimited",
+    params: (m) => ({ seconds: m[1] }),
+  },
+  {
+    // commands/stamps.rs import cap: "stamp image is {N} bytes (max {M})".
+    re: /^stamp image is (\d+) bytes \(max (\d+)\)$/,
+    key: "crash.errors.stampTooLarge",
+    params: (m) => ({ size: m[1], max: m[2] }),
+  },
+];
+
 /** The known backend refusal sentences and their message keys. */
 const GUARD_SENTENCES: ReadonlyArray<readonly [needle: string, key: string]> = [
   // Mod-hub mutation guards — commands/mod_hub/mod.rs: the shared
@@ -74,12 +101,62 @@ const GUARD_SENTENCES: ReadonlyArray<readonly [needle: string, key: string]> = [
   // Replay-file guards — commands/replay/hash.rs + reveal.rs (external
   // picks header-parse through the same reader).
   ["not a replay file", "replay.notAReplayFile"],
+
+  // Gateway guards — commands/gateway/mod.rs constants (the session and
+  // health paths append diagnostic suffixes after them; the needles stop
+  // before those). The /captcha/ and /password/ flow tests in the dial
+  // sheets run on the RAW message before any mapping — never feed these
+  // keys back into that detection.
+  ["gateway unreachable", "gateway.unreachable"],
+  ["unsupported gateway protocol", "gateway.unsupportedProtocol"],
+  ["gateway requires a newer app version", "gateway.tooOld"],
+  ["captcha verification failed", "gateway.captchaFailed"],
+  ["password rejected", "gateway.passwordRejected"],
+  // Self-host wizard guard — commands/gateway/selfhost.rs.
+  ["self-host needs the wowsp repo checkout", "gateway.selfhostRepoMissing"],
+
+  // Crash-analysis guards — commands/game_crash.rs.
+  ["no crash history yet", "crash.errors.noHistory"],
+  ["crash record", "crash.errors.recordNotFound"],
+  ["no numeric bin", "crash.errors.noBinVersion"],
+  ["no known game install to restart", "crash.errors.noInstallToRestart"],
+  // Career-stamp guards — commands/stamps.rs.
+  ["stamp is not a regular file", "crash.errors.stampNotFile"],
+  ["stamp image is empty", "crash.errors.stampEmpty"],
+  ["unsupported stamp image type", "crash.errors.stampUnsupported"],
+
+  // Download-hub worker guards — commands/download_hub.rs: the queue
+  // itself died; the pass is retryable.
+  ["download hub worker is gone", "settings.downloadWorkerLost"],
+  ["dropped by the hub worker", "settings.downloadWorkerLost"],
+
+  // Resource-pack cache corruption guards — resource_pack.rs.
+  ["invalid resource cache", "settings.resCacheInvalid"],
 ];
+
+/**
+ * The message key (plus vue-i18n params when the sentence carried a
+ * number) for a recognized backend refusal, or null when the text is not
+ * one of the known sentences (the caller keeps it raw per the key-or-raw
+ * contract).
+ */
+export function guardRefusalMatch(
+  text: string,
+): { key: string; params?: Record<string, unknown> } | null {
+  for (const { re, key, params } of PARAM_REFUSALS) {
+    const m = text.match(re);
+    if (m) return { key, params: params(m) };
+  }
+  const key = guardRefusalKey(text);
+  return key ? { key } : null;
+}
 
 /**
  * The message key for a recognized backend refusal, or null when the text
  * is not one of the known sentences (the caller keeps it raw per the
- * key-or-raw contract).
+ * key-or-raw contract). Substring table only — a parameterized refusal
+ * must never resolve to a bare key (its placeholder would render
+ * literally); use guardRefusalMatch when params matter.
  */
 export function guardRefusalKey(text: string): string | null {
   const lower = text.toLowerCase();
@@ -105,6 +182,7 @@ export function ipcErrorMessage(e: unknown): string {
  */
 export function ipcErrorText(e: unknown): string {
   const raw = ipcErrorMessage(e);
-  const key = guardRefusalKey(raw);
-  return key ? t(key) : raw;
+  const match = guardRefusalMatch(raw);
+  if (!match) return raw;
+  return match.params ? t(match.key, match.params) : t(match.key);
 }

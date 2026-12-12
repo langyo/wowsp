@@ -13,7 +13,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/i18n", () => ({ t: mocks.t }));
 
-import { guardRefusalKey, ipcErrorMessage, ipcErrorText } from "./refusalKey";
+import {
+  guardRefusalKey,
+  guardRefusalMatch,
+  ipcErrorMessage,
+  ipcErrorText,
+} from "./refusalKey";
 
 describe("guardRefusalKey", () => {
   it("maps the safe-mode guard sentence", () => {
@@ -144,9 +149,75 @@ describe("guardRefusalKey", () => {
     // this exact text internally — it must never become a key.
     expect(guardRefusalKey("update cancelled")).toBeNull();
     // Operational failures keep their diagnostic raw text.
-    expect(guardRefusalKey("download hub worker is gone")).toBeNull();
     expect(guardRefusalKey("vortex ships: HTTP 503")).toBeNull();
+    expect(guardRefusalKey("C:/cache/part: HTTP 416 at offset 8")).toBeNull();
     expect(guardRefusalKey("")).toBeNull();
+  });
+
+  it("maps the gateway guards (suffix diagnostics stay after the needle)", () => {
+    expect(
+      guardRefusalKey("gateway unreachable or health document invalid"),
+    ).toBe("gateway.unreachable");
+    expect(
+      guardRefusalKey("gateway unreachable or health document invalid (session POST: timeout)"),
+    ).toBe("gateway.unreachable");
+    expect(
+      guardRefusalKey("gateway speaks an unsupported gateway protocol"),
+    ).toBe("gateway.unsupportedProtocol");
+    expect(guardRefusalKey("gateway requires a newer app version")).toBe(
+      "gateway.tooOld",
+    );
+    expect(guardRefusalKey("gateway captcha verification failed")).toBe(
+      "gateway.captchaFailed",
+    );
+    expect(guardRefusalKey("gateway password rejected")).toBe(
+      "gateway.passwordRejected",
+    );
+    expect(
+      guardRefusalKey(
+        "self-host needs the wowsp repo checkout — pick the repository path in the wizard",
+      ),
+    ).toBe("gateway.selfhostRepoMissing");
+  });
+
+  it("maps the crash-analysis and stamp guards", () => {
+    expect(guardRefusalKey("no crash history yet")).toBe("crash.errors.noHistory");
+    expect(guardRefusalKey("crash record 12 not found")).toBe(
+      "crash.errors.recordNotFound",
+    );
+    expect(guardRefusalKey("no numeric bin/<version> under D:/Game\\bin")).toBe(
+      "crash.errors.noBinVersion",
+    );
+    expect(
+      guardRefusalKey(
+        "no known game install to restart — detect an install first",
+      ),
+    ).toBe("crash.errors.noInstallToRestart");
+    expect(guardRefusalKey("stamp is not a regular file: D:/x.png")).toBe(
+      "crash.errors.stampNotFile",
+    );
+    expect(guardRefusalKey("stamp image is empty")).toBe("crash.errors.stampEmpty");
+    expect(guardRefusalKey("unsupported stamp image type: .bmp")).toBe(
+      "crash.errors.stampUnsupported",
+    );
+  });
+
+  it("maps the download-hub worker loss onto the retryable refusal", () => {
+    expect(guardRefusalKey("download hub worker is gone")).toBe(
+      "settings.downloadWorkerLost",
+    );
+    expect(
+      guardRefusalKey("download job was dropped by the hub worker"),
+    ).toBe("settings.downloadWorkerLost");
+  });
+
+  it("maps the resource-pack cache corruption guards", () => {
+    expect(
+      guardRefusalKey("invalid resource cache directory: C:/cache/res"),
+    ).toBe("settings.resCacheInvalid");
+    expect(guardRefusalKey("invalid resource cache version file")).toBe(
+      "settings.resCacheInvalid",
+    );
   });
 });
 
@@ -180,5 +251,29 @@ describe("ipcErrorText", () => {
   it("stringifies non-Error rejections raw", () => {
     expect(ipcErrorText("flat string")).toBe("flat string");
     expect(ipcErrorText(7)).toBe("7");
+  });
+
+  it("carries the sentence's number into the t() params", () => {
+    ipcErrorText(new Error("gateway rate limited, retry after 30s"));
+    expect(mocks.t).toHaveBeenCalledWith("gateway.rateLimited", {
+      seconds: "30",
+    });
+    ipcErrorText(new Error("stamp image is 90000 bytes (max 65536)"));
+    expect(mocks.t).toHaveBeenCalledWith("crash.errors.stampTooLarge", {
+      size: "90000",
+      max: "65536",
+    });
+  });
+
+  it("never resolves a parameterized refusal to a bare key", () => {
+    // guardRefusalKey is the stores' API — a placeholder without its
+    // number would render literally, so the regex table stays invisible
+    // to it.
+    expect(guardRefusalKey("gateway rate limited, retry after 30s")).toBeNull();
+    expect(guardRefusalKey("stamp image is 90000 bytes (max 65536)")).toBeNull();
+    expect(guardRefusalMatch("gateway rate limited, retry after 30s")).toEqual({
+      key: "gateway.rateLimited",
+      params: { seconds: "30" },
+    });
   });
 });
