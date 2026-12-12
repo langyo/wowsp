@@ -9,11 +9,14 @@
  * floating a card) and the card's content contract (minimap art + tactics
  * foot) riding the teleported panel.
  *
- * The chip FACE contract rides here too: the tag is AppTag's (soft accent
- * while /tactics can board the map, quiet outline otherwise), and the
- * card's anchor is the triggering event's currentTarget — the chip face is
- * a component, so a template ref must never reach into another component's
- * internals.
+ * The chip FACE contract rides here too: the tag is the STANDARD hikari
+ * HkTag (2026-12-12 query-surface direction — the status pills leave
+ * AppTag for the plain component; the accent voice is the raw tint recipe
+ * over --color-accent, the quiet face the plain default variant) inside a
+ * BARE wrapper button on the interactive face, and the card's anchor is
+ * the triggering event's currentTarget — the button is the element the
+ * component owns, so a template ref must never reach into another
+ * component's internals.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
@@ -77,20 +80,24 @@ async function openCard() {
 }
 
 describe("MapNameTag faces", () => {
-  it("presses an analysable map through AppTag's soft accent face", () => {
+  it("presses an analysable map through the standard HkTag accent face in a bare button", () => {
     const wrapper = mount(MapNameTag, {
       props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
     });
-    // The host class lands on AppTag's interactive button (the callers'
+    // The host class lands on the BARE wrapper button (the callers'
     // layout hook, and the button the card anchors against), never the
     // face span.
-    const btn = wrapper.find("button.app-tag-btn.map-tag");
+    const btn = wrapper.find("button.map-tag");
     expect(btn.exists()).toBe(true);
     const tag = btn.find("span.hk-tag");
     expect(tag.classes()).toContain("hk-tag-sm");
-    expect(tag.classes()).toContain("app-tag");
-    expect(tag.classes()).toContain("app-tag--accent");
-    expect(tag.classes()).not.toContain("app-tag--outline");
+    // Standard HkTag only — no AppTag overload classes left.
+    expect(tag.classes().some((c) => c.startsWith("app-tag"))).toBe(false);
+    // The accent voice is the raw tint recipe over --color-accent, painted
+    // inline on the standard anatomy. (happy-dom's style serializer drops
+    // the color-mix() parts it cannot parse — the surviving color line
+    // still pins the accent route.)
+    expect(tag.attributes("style")).toContain("--color-accent");
   });
 
   it("renders a space /tactics cannot board as a plain, static tag", async () => {
@@ -98,12 +105,12 @@ describe("MapNameTag faces", () => {
     const wrapper = mount(MapNameTag, {
       props: { spaceId: "spaces/00_test_harbor", lang: "" },
     });
-    expect(wrapper.find(".app-tag-btn").exists()).toBe(false);
+    expect(wrapper.find("button.map-tag").exists()).toBe(false);
     const tag = wrapper.find("span.map-tag.map-tag--plain");
     expect(tag.exists()).toBe(true);
     expect(tag.classes()).toContain("hk-tag-sm");
-    expect(tag.classes()).toContain("app-tag--outline");
-    expect(tag.classes()).toContain("app-tag--default");
+    expect(tag.classes()).toContain("hk-tag-default");
+    expect(tag.classes().some((c) => c.startsWith("app-tag"))).toBe(false);
     // A static tag has no hover card to float.
     await tag.trigger("pointerenter");
     vi.advanceTimersByTime(300);
@@ -111,13 +118,13 @@ describe("MapNameTag faces", () => {
     expect(document.body.querySelector(".map-tag__card")).toBeNull();
   });
 
-  it("jumps to the map's tactics board through AppTag's emitted click", async () => {
-    // AppTag routes its click through the declared emit; this pin is the
-    // regression guard for the jump's only path (the handler moved into the
-    // attr bag the AppTag button now carries).
+  it("jumps to the map's tactics board through the bare button's click", async () => {
+    // The click rides the bare wrapper button; this pin is the regression
+    // guard for the jump's only path (the handler moved into the attr bag
+    // the button carries).
     const spaceId = ANALYSABLE_SPACE_IDS[0];
     const wrapper = mount(MapNameTag, { props: { spaceId, lang: "" } });
-    await wrapper.find("button.app-tag-btn.map-tag").trigger("click");
+    await wrapper.find("button.map-tag").trigger("click");
     expect(mocks.routerPush).toHaveBeenCalledExactlyOnceWith({
       path: "/tactics",
       query: { map: spaceId.replace(/^spaces\//, "") },
@@ -158,7 +165,7 @@ describe("MapNameTag hover card (HkPopover)", () => {
     const wrapper = mount(MapNameTag, {
       props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
     });
-    const btn = wrapper.find("button.app-tag-btn.map-tag");
+    const btn = wrapper.find("button.map-tag");
     await btn.trigger("pointerdown");
     // The click focuses the button — the focus-show must not flash the
     // card right before the router leaves the view.

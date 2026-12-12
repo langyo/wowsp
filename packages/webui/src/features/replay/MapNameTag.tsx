@@ -11,11 +11,18 @@
  * spaces, harbor docks) render as a plain, muted tag — named but not
  * clickable — so the interactive look only promises a jump that can land.
  *
- * The chip FACE is AppTag's: soft accent while the jump can land, the quiet
- * outline voice when it cannot. The `.map-tag` host class stays as this
- * component's identity hook (the HOSTS position the tag with their own
- * class — live-battle__map / replay-view__map), plus it is the element the
- * card anchors against.
+ * The chip FACE is the STANDARD hikari HkTag (2026-12-12 query-surface
+ * direction: the status pills leave AppTag for the plain component —
+ * standard soft anatomy, sm rung, 4px radius): the accent voice (the
+ * amber battle tone AppTag's accent overload used to restate) is the raw
+ * tint recipe over var(--color-accent) via utils/tagTint, and the quiet
+ * face is the plain default variant — the outline overload dies with
+ * AppTag here. The interactive face wraps its HkTag in a BARE
+ * `<button>` (HkTag is a span and must not take listeners; the retired
+ * .app-tag-btn wrapper went with AppTag). The `.map-tag` host class
+ * stays as this component's identity hook (the HOSTS position the tag
+ * with their own class — live-battle__map / replay-view__map), plus it is
+ * the element the card anchors against.
  *
  * The preview card rides hikari's HkPopover (issue #1736's hover-card
  * family — the recipe PostBattleIdentityCard / LiveShipMeta / HoloShipTooltip
@@ -30,13 +37,13 @@
 import { computed, defineComponent, onBeforeUnmount, ref, watch, type PropType } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowUpRight, Map } from "@lucide/vue";
-import { HkPopover } from "@celestia-island/hikari";
+import { HkPopover, HkTag } from "@celestia-island/hikari";
 
-import AppTag from "@/components/base/AppTag";
 import { noteMapMinimapLoadError, resolveMapMinimapUrl } from "@/features/holographic/modelLoader";
 import { t } from "@/i18n";
 import { displayMapName } from "@/utils/mapNames";
 import { isAnalysableSpace } from "@/utils/tacticsMaps";
+import { hkTagTintStyle } from "@/utils/tagTint";
 import "./MapNameTag.scss";
 
 /** Hover-show delay: parity with the global data-hint tooltip. */
@@ -65,9 +72,8 @@ export default defineComponent({
   setup(props, { attrs }) {
     const router = useRouter();
     // The card anchors to the pressed tag BUTTON, captured from the
-    // triggering event (the chip face is AppTag's, so its wrapper is the
-    // only element this component owns — a template ref must never reach
-    // into another component's internals).
+    // triggering event (the button is the element this component owns —
+    // a template ref must never reach into another component's internals).
     const anchorEl = ref<HTMLElement | null>(null);
     const open = ref(false);
 
@@ -154,10 +160,9 @@ export default defineComponent({
     });
 
     // The hover/focus wiring rides ONE spread bag, not named JSX props:
-    // AppTag's type table only declares the props it owns, while these are
-    // native listeners Vue's attr fallthrough lands on the button it
-    // renders — the element the caller's layout hook and the card anchor
-    // both use.
+    // the bag keeps the native listeners together and spreads onto the
+    // BARE wrapper button — the element the caller's layout hook and the
+    // card anchor both use.
     const interactWiring = {
       onPointerenter: scheduleShow,
       onPointerdown: () => (pointerDownAt = performance.now()),
@@ -175,30 +180,32 @@ export default defineComponent({
 
     // Callers pass their layout hook as class (live-battle__map and
     // replay-view__map only position the tag inside their header rows —
-    // the chip face itself is AppTag's) — but the teleported panel makes
+    // the chip face itself is the HkTag's) — but the teleported panel makes
     // this a multi-root component, so Vue skips fallthrough entirely and
     // the class must be merged by hand (the AssetImage pattern). On the
-    // interactive face AppTag moves the merged class onto its BUTTON (the
+    // interactive face the merged class rides the BARE wrapper button (the
     // face span must not duplicate the host attrs).
     return () => (
       <>
         {analysable.value ? (
-          <AppTag
-            interactive
-            face="soft"
-            tone="accent"
+          <button
+            type="button"
             class={["map-tag", attrs.class]}
             {...interactWiring}
             onClick={openTactics}
           >
-            <Map size={13} />
-            {name.value}
-          </AppTag>
+            {/* The accent voice = the raw tint recipe over --color-accent
+                (AppTag's accent overload restated the same tint; the
+                underneath variant is the closest hikari tone, warning, so
+                the DOM keeps a valid soft anatomy class). */}
+            <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
+              {{ icon: () => <Map size={13} />, default: () => name.value }}
+            </HkTag>
+          </button>
         ) : (
-          <AppTag face="outline" tone="default" class={["map-tag", "map-tag--plain", attrs.class]}>
-            <Map size={13} />
-            {name.value}
-          </AppTag>
+          <HkTag variant="default" size="sm" class={["map-tag", "map-tag--plain", attrs.class]}>
+            {{ icon: () => <Map size={13} />, default: () => name.value }}
+          </HkTag>
         )}
         {analysable.value ? (
           <HkPopover

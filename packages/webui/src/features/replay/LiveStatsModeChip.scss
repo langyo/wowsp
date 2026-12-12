@@ -7,16 +7,39 @@
    postBattleShare.scss). The flat `live-battle__mode-*` names keep the
    chip's historical prefix across both hosts. */
 
-/* The chip face itself is AppTag's outline voice (see LiveStatsModeChip.tsx)
-   — the hand-rolled pill this sheet used to press restated HkTag-sm one
-   line-height rung taller than every AppTag beside it and is retired
-   (2026-11-16 review). Only the popover ANCHOR stays here: it must be a
-   one-line flex box exactly the chip's height, or the wrapper would add a
-   line box under the face and hand HkPopover (and the head row) a taller
-   anchor than the chip it holds. */
+/* The chip face itself is the STANDARD hikari HkTag (see
+   LiveStatsModeChip.tsx) — the hand-rolled pill this sheet used to press
+   restated HkTag-sm one line-height rung taller than every pill beside it
+   and is retired (2026-11-16 review), and AppTag's overload classes left
+   with it (2026-12-12 query-surface direction). The sheet keeps the
+   popover ANCHOR — it must be a one-line flex box exactly the chip's
+   height, or the wrapper would add a line box under the face and hand
+   HkPopover (and the head row) a taller anchor than the chip it holds —
+   plus the BARE wrapper button's chrome reset (HkTag is a span; the
+   retired .app-tag-btn recipe restated per site): zeroed chrome so the
+   tag face IS the hit target, and the focus ring the button carries. */
 .live-battle__mode-anchor {
   display: inline-flex;
   align-items: center;
+}
+
+.live-battle__mode-btn {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  line-height: 0;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.live-battle__mode-btn:focus-visible {
+  outline: 2px solid rgb(var(--color-primary));
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 /* The popup teleports to body level (HkPopover), so these rules stay

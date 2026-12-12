@@ -124,6 +124,7 @@
     "teamAvgPr": "Avg PR",
     "compactMode": "Compact mode",
     "fullMode": "Full mode",
+    "moreActions": "More actions",
     "kills": "Kills",
     "sunkAt": "sunk at {time}",
     "hitSource": "from {name} ×{n}",

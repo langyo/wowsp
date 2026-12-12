@@ -269,12 +269,37 @@ async function openRowCard(wrapper: ReturnType<typeof mountPanel>) {
   return document.body.querySelector(".postbattle-idcard") as HTMLElement;
 }
 
-/** The toolbar's full-density toggle (a persisted stats pref — every pin
- *  that flips it restores it, or a later mount inherits full mode). */
-function fullModeToggle(wrapper: ReturnType<typeof mountPanel>) {
-  return wrapper
+/** The toolbar's adjustment toggles (nickname mask, roster density) live
+ *  behind the ⋯ row-actions trigger at the toolbar's far right (2026-12-12
+ *  wave): open its menu — the trigger is an HkIconButton named by its
+ *  aria-label — then press the row named `label`. HkRowActions hosts
+ *  hikari's own HkMenu, which teleports to document.body, so the row is
+ *  waited for there (the same wait the teleported modals below get); the
+ *  menu closes itself on selection. */
+async function toolbarMenuToggle(
+  wrapper: ReturnType<typeof mountPanel>,
+  label: string,
+) {
+  const trigger = wrapper
     .findAll(".replay-view__postbattle-toolbar button")
-    .find((button) => button.text().includes(t("replay.roster.fullMode")));
+    .find((button) => button.attributes("aria-label") === t("replay.roster.moreActions"));
+  expect(trigger).toBeTruthy();
+  await trigger!.trigger("click");
+  const row = await vi.waitFor(() => {
+    const hit = [...document.body.querySelectorAll<HTMLElement>(".hk-menu-row")].find(
+      (el) => el.textContent?.includes(label),
+    );
+    expect(hit).toBeTruthy();
+    return hit as HTMLElement;
+  });
+  row.click();
+}
+
+/** The toolbar's full-density toggle — now a row of the ⋯ menu (a persisted
+ *  stats pref — every pin that flips it restores it, or a later mount
+ *  inherits full mode). */
+function fullModeToggle(wrapper: ReturnType<typeof mountPanel>) {
+  return toolbarMenuToggle(wrapper, t("replay.roster.fullMode"));
 }
 
 /** Open the player-detail window by clicking the first roster row. */
@@ -428,8 +453,9 @@ describe("PostBattlePanel sticky head block", () => {
   it("keeps the toolbar sticky with no header row in the 我的战绩 self view", async () => {
     const wrapper = mountPanel({ stream: EMPTY_STREAM });
     // The switcher only renders when a decoded stream backs the self report;
-    // the second segmented button is the 我的战绩 face.
-    const switchBtns = wrapper.findAll(".replay-view__postbattle-viewswitch-btn");
+    // HkTabs segmented is a radiogroup — the second radio is the 我的战绩
+    // face (the DateRangeTabs.test.tsx finder).
+    const switchBtns = wrapper.findAll('[role="radio"]');
     expect(switchBtns).toHaveLength(2);
     await switchBtns[1].trigger("click");
     // The self report replaces the matrix, but the toolbar keeps its pinned
@@ -653,7 +679,7 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
 
       // Full host: the identity stack floats the full card's own classes.
       const full = mountPanel();
-      await fullModeToggle(full)!.trigger("click");
+      await fullModeToggle(full);
       await vi.waitFor(() => {
         expect(full.find(".replay-view__postbattle-fcell").exists()).toBe(true);
       });
@@ -733,7 +759,7 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
       expect(wrapper.find(".replay-view__postbattle-seals-badge").exists()).toBe(false);
       // The full card keeps the same single-character cluster on its own
       // line, still with no badge.
-      await fullModeToggle(wrapper)!.trigger("click");
+      await fullModeToggle(wrapper);
       await vi.waitFor(() => {
         expect(wrapper.find(".replay-view__postbattle-fcell").exists()).toBe(true);
       });
@@ -756,7 +782,7 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
       await vi.waitFor(() => {
         expect(wrapper.find(".replay-view__postbattle-seals-badge").exists()).toBe(true);
       });
-      await fullModeToggle(wrapper)!.trigger("click");
+      await fullModeToggle(wrapper);
       await vi.waitFor(() => {
         expect(wrapper.find(".replay-view__postbattle-fcell").exists()).toBe(true);
       });
@@ -785,13 +811,9 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
     const rect = stubAnchorRect();
     try {
       const wrapper = mountPanel();
-      // The toolbar's hide-all-nicknames toggle masks every row; the card is a
-      // separate render channel and must ride the same mask.
-      const toggle = wrapper
-        .findAll(".replay-view__postbattle-toolbar button")
-        .find((button) => button.text().includes(t("replay.postbattle.hideAll")));
-      expect(toggle).toBeTruthy();
-      await toggle!.trigger("click");
+      // The toolbar's ⋯ menu now hosts the hide-all-nicknames toggle; the
+      // card is a separate render channel and must ride the same mask.
+      await toolbarMenuToggle(wrapper, t("replay.postbattle.hideAll"));
       const card = await openRowCard(wrapper);
       expect(card.textContent).toContain(NICK_MASK);
       expect(card.textContent).not.toContain("AdmiralA");
@@ -809,12 +831,8 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
     expect(header.exists()).toBe(true);
     expect(header.find(".replay-view__postbattle-col-hlbl").exists()).toBe(true);
     expect(header.findAll(".replay-view__postbattle-col-hval").length).toBeGreaterThan(0);
-    // Flip to the full density through the toolbar's own toggle.
-    const toggle = wrapper
-      .findAll(".replay-view__postbattle-toolbar button")
-      .find((button) => button.text().includes(t("replay.roster.fullMode")));
-    expect(toggle).toBeTruthy();
-    await toggle!.trigger("click");
+    // Flip to the full density through the toolbar's ⋯ menu.
+    await fullModeToggle(wrapper);
     await vi.waitFor(() => {
       expect(wrapper.find(".replay-view__postbattle-fcell").exists()).toBe(true);
     });

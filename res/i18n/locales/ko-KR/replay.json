@@ -124,6 +124,7 @@
     "teamAvgPr": "평균 PR",
     "compactMode": "컴팩트 모드",
     "fullMode": "전체 모드",
+    "moreActions": "더보기",
     "kills": "격침",
     "sunkAt": "{time} 침몰",
     "hitSource": "{name} 로부터 ×{n}",

@@ -12,10 +12,11 @@
  * The body itself is the shared SelfReportBody (the replay results modal's
  * "我的" view renders the exact same component); this host owns the head —
  * the LIVE/settled pills, the battle clock, the map tag and the share
- * actions: copy-shot (the watermarked PNG pipeline, rendered through the
- * shared selfReportView model so the copied image matches the panel) and
- * the ephemeral hide-nicknames toggle — masked nicks never reach the
- * copied image.
+ * actions: the shared ShareShotButton copy-shot (the watermarked PNG
+ * pipeline, rendered through the shared selfReportView model so the copied
+ * image matches the panel — dead until the model lands) and, behind ONE ⋯
+ * row-actions trigger, the ephemeral hide-nicknames toggle — masked nicks
+ * never reach the copied image.
  */
 import {
   computed,
@@ -25,20 +26,21 @@ import {
   ref,
   watch,
 } from "vue";
-import { Camera, Eye, EyeOff } from "@lucide/vue";
-import { HkScrollContainer, HkSpinner } from "@celestia-island/hikari";
+import { EyeOff } from "@lucide/vue";
+import { HkRowActions, HkScrollContainer, HkSpinner, HkTag } from "@celestia-island/hikari";
 
 import type { ArenaInfo } from "@/api";
 import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
-import AppTag from "@/components/base/AppTag";
 import ErrorCard from "@/components/base/ErrorCard";
 import { shipNameFromOfflineDb } from "@/features/holographic/modelLoader";
+import ShareShotButton from "@/features/share/ShareShotButton";
 import { shareFooterStrings } from "@/features/share/shotKit";
 import { useShareImage } from "@/features/share/useShareImage";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { displayMapName } from "@/utils/mapNames";
 import { hasSingleTeamRoster, modeColor, modeKey } from "@/utils/modeColors";
+import { hkTagTintStyle } from "@/utils/tagTint";
 import { useNickMasking } from "./postBattleShare";
 import { renderLiveSelfShot, type SelfShotModel } from "./liveSelfShot";
 import { buildSelfShotModel, fmtClock } from "./selfReportView";
@@ -179,8 +181,11 @@ export default defineComponent({
       const arena = props.arena;
       if (!arena?.matchGroup) return null;
       return (
-        <AppTag
-          color={
+        <HkTag
+          size="sm"
+          // Raw mode hex → the standard soft recipe over the color (the
+          // single helper every raw-color tag site calls).
+          style={hkTagTintStyle(
             modeColor(
               arena.matchGroup,
               arena.scenario,
@@ -188,8 +193,8 @@ export default defineComponent({
               arena.botCount ?? 0,
               arena.scriptedUnitCount ?? 0,
               singleTeamRoster.value,
-            ).color
-          }
+            ).color,
+          )}
         >
           {modeLabelOf(
             arena.matchGroup,
@@ -199,7 +204,7 @@ export default defineComponent({
             arena.scriptedUnitCount ?? 0,
             singleTeamRoster.value,
           )}
-        </AppTag>
+        </HkTag>
       );
     });
 
@@ -237,15 +242,17 @@ export default defineComponent({
                 pills, tags and actions (the "我的战绩" name still rides the
                 copy-shot watermark's title). */}
             {props.ended ? (
-              <AppTag tone="default">{t("replay.live.ended")}</AppTag>
+              <HkTag variant="default" size="sm">{t("replay.live.ended")}</HkTag>
             ) : props.settling ? (
-              <AppTag tone="warning">{t("replay.live.settling")}</AppTag>
+              <HkTag variant="warning" size="sm">{t("replay.live.settling")}</HkTag>
             ) : (
-              <AppTag tone="danger">LIVE</AppTag>
+              <HkTag variant="danger" size="sm">LIVE</HkTag>
             )}
             {modePill.value}
             {!props.ended && clockLabel.value ? (
-              <AppTag tone="default" mono>{clockLabel.value}</AppTag>
+              <HkTag variant="default" size="sm" style={{ fontFamily: "var(--font-mono)" }}>
+                {clockLabel.value}
+              </HkTag>
             ) : null}
             <MapNameTag
               class="live-battle__map"
@@ -255,46 +262,53 @@ export default defineComponent({
             {/* Snapshot sync state: the temp-replay decode's own clock —
                 同步至 M:SS while live, the settled badge once final. */}
             {m ? (
-              <AppTag tone={m.final ? "default" : "primary"} mono>
+              <HkTag
+                variant={m.final ? "default" : "primary"}
+                size="sm"
+                style={{ fontFamily: "var(--font-mono)" }}
+              >
                 {m.final
                   ? t("replay.live.selfSettled")
                   : t("replay.live.selfSyncAt", { time: fmtClock(m.battleTime) })}
-              </AppTag>
+              </HkTag>
             ) : (
-              <AppTag tone="primary">
+              <HkTag variant="primary" size="sm">
                 <HkSpinner size="xs" tone="current" />
                 {t("replay.live.selfSyncing")}
-              </AppTag>
+              </HkTag>
             )}
-            {/* Copy-share-shot: the roster head's same AppTag pill (the
-                unification deleted this head's raw-button pill voice —
-                migrated onto the base here). The live-battle__shot-btn
-                class is the head's info/action split hook, mirroring the
-                roster panel's sheet rule. */}
-            <AppTag
-              interactive
-              face="outline"
+            {/* Copy-share-shot: the shared ShareShotButton ghost HkButton
+                (2026-12-13 wave — no bespoke pill face). No model yet
+                renders a DEAD button, not a spinner (disabled, not busy —
+                no render is in flight to wait for). The class rides the
+                fallthrough onto the HkButton root: the head's
+                info/action split hook, mirroring the roster panel's sheet
+                rule. */}
+            <ShareShotButton
               class="live-battle__shot-btn"
-              disabled={shot.busy.value || !m}
-              onClick={() => void shot.copyShot()}
-            >
-              {shot.busy.value ? <HkSpinner size="xs" tone="current" /> : <Camera size={13} />}
-              {t("share.copyShot")}
-            </AppTag>
-            {/* Hide-all-nicknames toggle — the roster head's masking
-                button, dressed in the same pill voice (green while the
-                mask is on). */}
-            <AppTag
-              interactive
-              face="outline"
-              tone={masking.hideAll.value ? "success" : "default"}
-              onClick={() => masking.toggleAll()}
-            >
-              {masking.hideAll.value ? <Eye size={13} /> : <EyeOff size={13} />}
-              {masking.hideAll.value
-                ? t("replay.live.showNicks")
-                : t("replay.live.hideNicks")}
-            </AppTag>
+              busy={shot.busy.value}
+              disabled={!m}
+              onShot={() => void shot.copyShot()}
+            />
+            {/* The head's one adjustment control (nickname mask) folds
+                behind the standard ⋯ trigger (HkRowActions, 2026-12-13
+                wave). One row is intentional — every query surface
+                carries the same affordance; the menu closes itself on
+                selection. */}
+            <HkRowActions
+              size={24}
+              placement="bottom-end"
+              label={t("replay.roster.moreActions")}
+              items={[
+                {
+                  key: "hideAll",
+                  label: t("replay.postbattle.hideAll"),
+                  icon: EyeOff,
+                  checked: masking.hideAll.value,
+                },
+              ]}
+              onSelect={() => masking.toggleAll()}
+            />
           </div>
 
           {/* Body scroller: the hikari container owns the scrollbar

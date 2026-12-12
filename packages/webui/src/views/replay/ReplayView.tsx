@@ -98,12 +98,16 @@ import {
   HkScrollContainer,
   HkScrollPin,
   HkSpinner,
+  HkTag,
   useBreakpoint,
   useStatusMessage,
   useToast,
 } from "@celestia-island/hikari";
 import BattleIcon from "@/components/base/BattleIcon";
 import { AssetImage } from "@/components/base/AssetImage";
+// AppTag stays for the LIST-RAIL faces (the replay card's pills and the
+// per-server count chips) — the 2026-12-12 direction moves only the
+// replay-review HEAD family to the standard HkTag.
 import AppTag from "@/components/base/AppTag";
 import ErrorCard from "@/components/base/ErrorCard";
 import {
@@ -123,6 +127,7 @@ import {
 import { branchOfReplay, realmUsesShipNameOrder, type ShipDataBranch } from "@/utils/realms";
 import { ipcErrorText } from "@/utils/refusalKey";
 import { isListedPlayer, splitRosterSides } from "@/utils/rosterSides";
+import { hkTagTintStyle } from "@/utils/tagTint";
 import { canonicalNation, resolveNationFlag } from "@/utils/nationFlags";
 import { shipIconUrl, shipTypeClass } from "@/features/holographic/shipIcons";
 import { tierToRoman } from "@wowsp/holo";
@@ -3306,8 +3311,11 @@ export default defineComponent({
               {formatDateTime(parser.current.value.dateTime)}
             </span>
             {parser.current.value.matchGroup ? (
-              <AppTag
-                color={
+              <HkTag
+                size="sm"
+                // Raw mode hex → the standard soft recipe over the color
+                // (the single helper every raw-color tag site calls).
+                style={hkTagTintStyle(
                   (spawnSymmetryOperation.value
                     ? // Decode-time refinement: the spawn probe
                       // promoted a plain-co-op descriptor label to
@@ -3320,8 +3328,8 @@ export default defineComponent({
                         parser.current.value.botCount ?? 0,
                         parser.current.value.scriptedUnitCount ?? 0,
                         hasSingleTeamRoster(parser.current.value.vehicles),
-                      )).color
-                }
+                      )).color,
+                )}
               >
                 {spawnSymmetryOperation.value
                   ? modeLabelOfKey("operation")
@@ -3333,11 +3341,11 @@ export default defineComponent({
                       parser.current.value.scriptedUnitCount ?? 0,
                       hasSingleTeamRoster(parser.current.value.vehicles),
                     )}
-              </AppTag>
+              </HkTag>
             ) : null}
-            <AppTag tone="primary">
+            <HkTag variant="primary" size="sm">
               {formatPlayerCount(parser.current.value.vehicles, isOperation.value)}
-            </AppTag>
+            </HkTag>
             {duration.value > 0 ? (
               <span class="replay-view__meta-item">
                 {t("replay.duration")}: <strong>{formatDuration(duration.value)}</strong>
@@ -3356,39 +3364,53 @@ export default defineComponent({
                 alone is easy to miss, and a vanished pill read
                 as "still spinning" — 2026-11-13 report). */}
             {resultsFace.value === "failed" ? (
-              <AppTag
+              /* The danger face stays a NON-interactive tag: class and
+                  data-hint ride Vue's attr fallthrough onto the HkTag span
+                  (single root, fallthrough intact). */
+              <HkTag
                 class="replay-view__results replay-view__results--failed"
-                tone="danger"
+                variant="danger"
+                size="sm"
                 data-hint={trajectoryError.value || undefined}
               >
                 {t("replay.results")}
-              </AppTag>
+              </HkTag>
             ) : (
-              <AppTag
+              /* The entry faces are BARE wrapper buttons around the
+                  standard HkTag face (HkTag is a span and must not take
+                  listeners; the accent voice = the raw tint recipe over
+                  --color-accent, AppTag's accent overload retired). The
+                  .replay-view__results class hook stays on the button. */
+              <button
+                type="button"
                 class="replay-view__results"
-                interactive
-                tone="accent"
                 onClick={() => (showResults.value = !showResults.value)}
               >
-                {t("replay.results")}
-              </AppTag>
+                <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
+                  {t("replay.results")}
+                </HkTag>
+              </button>
             )}
             {chatCount.value > 0 ? (
-              <AppTag
-                interactive
-                tone="accent"
+              <button
+                type="button"
+                class="replay-view__chat-btn"
                 onClick={() => (showChat.value = !showChat.value)}
               >
-                {t("replay.chatLog")}
-              </AppTag>
+                <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
+                  {t("replay.chatLog")}
+                </HkTag>
+              </button>
             ) : null}
-            <AppTag
-              interactive
-              tone="accent"
+            <button
+              type="button"
+              class="replay-view__report-btn"
               onClick={() => (showReport.value ? closeStaticReport() : void openStaticReport())}
             >
-              {t("replay.report.title")}
-            </AppTag>
+              <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
+                {t("replay.report.title")}
+              </HkTag>
+            </button>
             {/* The reveal shortcut — the meta row's LAST inline
                 item (it used to float over the content corner):
                 transparent ghost icon button that shows the replay

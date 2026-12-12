@@ -124,6 +124,7 @@
     "teamAvgPr": "平均 PR",
     "compactMode": "コンパクト表示",
     "fullMode": "フル表示",
+    "moreActions": "その他の操作",
     "kills": "撃沈",
     "sunkAt": "{time} に沈没",
     "hitSource": "{name} から ×{n}",

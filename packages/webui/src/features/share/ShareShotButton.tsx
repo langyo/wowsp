@@ -7,6 +7,11 @@
  * supplies the built-in ring and forces disabled, so no spinner swap and
  * no bespoke pill face (the old .share-shot-btn sheet retired with the
  * migration).
+ *
+ * `disabled` is for hosts whose shot cannot render YET (the live self
+ * panel before its model lands): a plain dead button, NOT the loading
+ * ring — no render is in flight, so a spinner would promise progress
+ * that never comes. HkButton keeps forcing disabled while `busy`.
  */
 import { defineComponent } from "vue";
 import { Camera } from "@lucide/vue";
@@ -18,11 +23,20 @@ export default defineComponent({
   name: "ShareShotButton",
   props: {
     busy: { type: Boolean, default: false },
+    /** See the header: a shot that cannot render yet renders a dead
+     *  button, not a spinner. */
+    disabled: { type: Boolean, default: false },
   },
   emits: ["shot"],
   setup(props, { emit }) {
     return () => (
-      <HkButton variant="ghost" size="xs" loading={props.busy} onClick={() => emit("shot")}>
+      <HkButton
+        variant="ghost"
+        size="xs"
+        loading={props.busy}
+        disabled={props.disabled}
+        onClick={() => emit("shot")}
+      >
         <Camera size={13} />
         {t("share.copyShot")}
       </HkButton>
