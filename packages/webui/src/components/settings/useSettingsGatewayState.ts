@@ -11,6 +11,7 @@ import { GATEWAY_OFFICIAL_ROOT } from "@/api";
 import { useGatewayStore } from "@/stores/gateway";
 import { useShownPlayer } from "@/composables/useShownPlayer";
 import { gatewayRoute } from "@/features/replay/gateway/gatewayBattle";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 export function useSettingsGatewayState() {
   const gateway = useGatewayStore();
@@ -66,7 +67,7 @@ export function useSettingsGatewayState() {
       syncDraft();
       toast.success(t("gateway.rootSaved"));
     } catch (e) {
-      rootError.value = e instanceof Error ? e.message : String(e);
+      rootError.value = ipcErrorText(e);
     } finally {
       rootBusy.value = false;
     }
@@ -82,7 +83,7 @@ export function useSettingsGatewayState() {
       rootSavedTick.value += 1;
       syncDraft();
     } catch (e) {
-      rootError.value = e instanceof Error ? e.message : String(e);
+      rootError.value = ipcErrorText(e);
     } finally {
       rootBusy.value = false;
     }
@@ -114,7 +115,10 @@ export function useSettingsGatewayState() {
         await gateway.stopPublish();
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      // Display-only mapping: the captcha demand above was tested on the
+      // RAW message and swallowed there, so what reaches this toast is
+      // safe to localize.
+      const msg = ipcErrorText(e);
       if (gateway.isCustomRoot) {
         toast.error(t("gateway.customNodeError", { detail: msg }));
       } else {

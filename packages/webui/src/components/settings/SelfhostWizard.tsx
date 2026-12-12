@@ -32,6 +32,7 @@ import { CheckCircle2, CircleDashed, RotateCw, ServerCog } from "@lucide/vue";
 import { t } from "@/i18n";
 import { useGatewayStore } from "@/stores/gateway";
 import { useClipboard } from "@/composables/useClipboard";
+import { ipcErrorText } from "@/utils/refusalKey";
 import "./SelfhostWizard.scss";
 
 type WizardStep = "env" | "login" | "target" | "kv" | "deploy" | "verify";
@@ -136,7 +137,7 @@ export default defineComponent({
         if (stepId === "verify") verified.value = true;
         advance();
       } catch (e) {
-        stepError.value = e instanceof Error ? e.message : String(e);
+        stepError.value = ipcErrorText(e);
       }
     }
 

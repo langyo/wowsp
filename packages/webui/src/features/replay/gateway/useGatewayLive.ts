@@ -16,6 +16,7 @@ import {
   arenaOfGatewayBattle,
   gatewayRoute,
 } from "@/features/replay/gateway/gatewayBattle";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 export function useGatewayLive() {
   const gateway = useGatewayStore();
@@ -51,7 +52,10 @@ export function useGatewayLive() {
   let needPassword = false;
 
   function fail(e: unknown): void {
-    const msg = e instanceof Error ? e.message : String(e);
+    // Display-only: the dial's captcha/password branches test the RAW
+    // message before this is reached, so mapping here cannot hide a
+    // demand from the sheets.
+    const msg = ipcErrorText(e);
     inlineError.value = msg;
     if (gateway.isCustomRoot) {
       toast.error(t("gateway.customNodeError", { detail: msg }));

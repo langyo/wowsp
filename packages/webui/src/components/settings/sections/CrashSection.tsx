@@ -11,6 +11,7 @@ import { BellOff, CheckCheck, FileDown, ShieldAlert, Trash2 } from "@lucide/vue"
 
 import { api, type CrashFinding, type GameCrashRecord, type SuspectMod } from "@/api";
 import { currentLocale, t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { formatLocalStamp } from "@/utils/format";
 import { useConfigStore } from "@/stores/config";
 import { useCrashStore } from "@/stores/crash";
@@ -194,7 +195,7 @@ export default defineComponent({
       try {
         await crash.markViewed(id);
       } catch (e) {
-        if (reportErrors) toast.error(e instanceof Error ? e.message : String(e));
+        if (reportErrors) toast.error(ipcErrorText(e));
       }
     }
 
@@ -322,7 +323,7 @@ export default defineComponent({
         await crash.exportReport(record.id);
         toast.success(t("crash.section.exportDone"));
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -350,7 +351,7 @@ export default defineComponent({
         toast.success(name + " — " + t("crash.modlist.quarantinedBadge"));
         await refreshAll();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -371,7 +372,7 @@ export default defineComponent({
             await crash.quarantine(s.name, record?.id, record?.gameRoot);
             done += 1;
           } catch (e) {
-            firstError ??= e instanceof Error ? e.message : String(e);
+            firstError ??= ipcErrorText(e);
           }
         }
       } finally {
@@ -397,7 +398,7 @@ export default defineComponent({
         toast.success(name + " — " + t("crash.suspects.deleteDone"));
         await refreshAll();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -407,7 +408,7 @@ export default defineComponent({
         toast.success(t("crash.suspects.ignoreDone"));
         await refreshAll();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -417,7 +418,7 @@ export default defineComponent({
         toast.success(t("crash.suspects.restoreDone"));
         await refreshAll();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -430,7 +431,7 @@ export default defineComponent({
         toast.success(name + " — " + t("crash.suspects.restore"));
         await refreshAll();
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -438,7 +439,7 @@ export default defineComponent({
       try {
         await crash.setSafeguard(enabled);
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 
@@ -450,7 +451,7 @@ export default defineComponent({
         const count = await crash.dismissAll();
         if (count > 0) toast.success(t("crash.section.resetDone", { count }));
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : String(e));
+        toast.error(ipcErrorText(e));
       }
     }
 

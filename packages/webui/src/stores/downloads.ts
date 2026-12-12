@@ -40,6 +40,7 @@ import { useToast } from "@celestia-island/hikari";
 
 import { api, type DownloadProgress } from "@/api";
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { RPC } from "@/rpc";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -399,7 +400,7 @@ export const useDownloadsStore = defineStore("downloads", () => {
     try {
       value = await job();
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = ipcErrorText(e);
     }
     if (passes.value[kind]?.cancelling) {
       // A user cancel is not a failure: the card folds quietly and no error

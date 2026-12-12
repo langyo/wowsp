@@ -117,6 +117,14 @@
     "none": "Rien trouvé"
   },
   "errors": {
+    "noHistory": "Pas encore d'historique de plantage — lancez ou reproduisez d'abord un plantage.",
+    "recordNotFound": "Cet enregistrement de plantage n'existe plus — actualisez la liste.",
+    "noBinVersion": "Aucun dossier de version de jeu valide trouvé sous le répertoire bin de l'installation.",
+    "noInstallToRestart": "Aucune installation de jeu connue à relancer — détectez d'abord une installation.",
+    "stampNotFile": "Ce fichier de tampon n'est pas un fichier normal.",
+    "stampEmpty": "L'image du tampon est vide.",
+    "stampUnsupported": "Ce type d'image de tampon n'est pas pris en charge.",
+    "stampTooLarge": "L'image du tampon fait {size} octets (max {max}).",
     "gameRunning": "Le client du jeu est en cours d'exécution — fermez-le avant de redémarrer ou de changer de mode sans échec.",
     "safeModeUnconfirmed": "L'activation du mode sans échec n'a pas pu être confirmée — le client n'a pas été redémarré."
   },

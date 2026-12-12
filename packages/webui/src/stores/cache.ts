@@ -38,6 +38,7 @@ import { api, type NetworkConfig, type ResStatus, type ResUpdate } from "@/api";
 import { t } from "@/i18n";
 import { useDownloadsStore } from "@/stores/downloads";
 import { isMobileApp } from "@/utils/platform";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 export const useCacheStore = defineStore("resourceCache", () => {
   const downloads = useDownloadsStore();
@@ -175,7 +176,7 @@ export const useCacheStore = defineStore("resourceCache", () => {
         void download(true);
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     } finally {
       integrityChecking.value = false;
     }

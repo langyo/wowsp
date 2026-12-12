@@ -30,6 +30,7 @@ import {
   type GatewaySelfhostStream,
 } from "@/api";
 import { parseGatewayBattleEvent } from "@/features/replay/gateway/gatewayBattle";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 /** Credentials for one socket-start attempt (either field optional — the
  *  health document says which the node demands). */
@@ -80,7 +81,7 @@ export const useGatewayStore = defineStore("gateway", () => {
       config.value = await api.gatewayGetConfig();
       configLoaded.value = true;
     } catch (e) {
-      configError.value = e instanceof Error ? e.message : String(e);
+      configError.value = ipcErrorText(e);
     } finally {
       configBusy.value = false;
     }
@@ -96,7 +97,9 @@ export const useGatewayStore = defineStore("gateway", () => {
       configLoaded.value = true;
       return config.value;
     } catch (e) {
-      configError.value = e instanceof Error ? e.message : String(e);
+      // Display text maps; the REJECTION stays raw — the dial flows test
+      // it for captcha/password demands.
+      configError.value = ipcErrorText(e);
       throw e;
     } finally {
       configBusy.value = false;

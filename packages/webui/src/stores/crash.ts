@@ -36,6 +36,7 @@ import { useSettingsUiStore } from "@/stores/settingsUi";
 import { useGameStatusStore } from "@/stores/gameStatus";
 import { useIngamePluginStore } from "@/stores/ingamePlugin";
 import { sameGamePath } from "@/utils/gamePath";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 export const useCrashStore = defineStore("crash", () => {
   const toast = useToast();
@@ -351,7 +352,7 @@ export const useCrashStore = defineStore("crash", () => {
     try {
       return await api.restartGame(gameRoot);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
       return null;
     } finally {
       restarting.value = false;
@@ -397,7 +398,7 @@ export const useCrashStore = defineStore("crash", () => {
       // of riding the pre-flip snapshot.
       await useIngamePluginStore().refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
       return null;
     } finally {
       restarting.value = false;

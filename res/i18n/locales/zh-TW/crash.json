@@ -117,6 +117,14 @@
     "none": "沒有發現"
   },
   "errors": {
+    "noHistory": "還沒有崩潰記錄——請先執行或重現一次崩潰。",
+    "recordNotFound": "該崩潰記錄已不存在——請重新整理清單。",
+    "noBinVersion": "遊戲安裝目錄的 bin 下沒有有效的版本資料夾。",
+    "noInstallToRestart": "沒有可重新啟動的遊戲安裝——請先偵測安裝。",
+    "stampNotFile": "該印章檔案不是一般檔案。",
+    "stampEmpty": "印章圖片為空。",
+    "stampUnsupported": "不支援該印章圖片格式。",
+    "stampTooLarge": "印章圖片 {size} 位元組，超出上限 {max}。",
     "gameRunning": "遊戲用戶端正在執行 —— 請先關閉它，再重新啟動或切換安全模式。",
     "safeModeUnconfirmed": "無法確認已進入安全模式——未重新啟動遊戲。"
   },
