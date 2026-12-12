@@ -39,6 +39,7 @@
   "client": "Client",
   "refresh": "Actualiser",
   "loading": "Analyse du replay",
+  "notAReplayFile": "Ce fichier n'est pas un replay World of Warships.",
   "select": "Sélectionnez un replay dans la liste pour le charger.",
   "players": "{n} joueurs",
   "mode": {

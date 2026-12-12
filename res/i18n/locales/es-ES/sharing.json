@@ -15,6 +15,18 @@
     "syncDone": "Sincronizado",
     "statusStale": "Uso compartido de repeticiones · {n} contabilizadas, {staged} pendientes, la última lectura falló"
   },
+  "refusals": {
+    "identityMissing": "Configura primero la identidad acreditada.",
+    "consentMissing": "Acepta primero los términos de uso compartido.",
+    "nothingSelected": "No hay repeticiones seleccionadas para compartir.",
+    "nothingNew": "Nada que compartir: todas las repeticiones seleccionadas ya son conocidas o no se necesitan.",
+    "runInFlight": "Ya hay una compartición en curso.",
+    "runCancelled": "Compartición cancelada.",
+    "needsNewerApp": "Las reglas de colección requieren una versión más reciente de la aplicación: actualízala.",
+    "relayBusy": "El relé está ocupado: inténtalo más tarde.",
+    "relayRejected": "El relé rechazó la subida.",
+    "membersRejected": "Todos los miembros del paquete fueron rechazados por el relé."
+  },
   "consent": {
     "contains": "Un archivo de repetición contiene el apodo y el ID de cuenta de todos los jugadores de esa batalla, además de todo el chat.",
     "usedFor": "Las repeticiones recopiladas se usan solo para análisis de mapas y posiciones, seguimiento de calibración de estadísticas e investigación asistida por IA.",

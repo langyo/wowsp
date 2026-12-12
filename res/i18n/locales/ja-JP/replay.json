@@ -39,6 +39,7 @@
   "client": "クライアント",
   "refresh": "更新",
   "loading": "リプレイを解析中",
+  "notAReplayFile": "このファイルは World of Warships のリプレイではありません。",
   "select": "一覧からリプレイを選択して読み込んでください。",
   "players": "{n} 人",
   "mode": {

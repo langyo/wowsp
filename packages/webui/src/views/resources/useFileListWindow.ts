@@ -13,6 +13,7 @@ import {
   type ModInstallRecord,
 } from "@/api";
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 import { localized } from "./display";
 import type { ModHubCtx } from "./useModHub";
 
@@ -133,7 +134,7 @@ export function useFileListWindow(hub: ModHubCtx) {
     try {
       await api.modHubRevealPath(hub.gameRoot.value, binVersion, relPath);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(ipcErrorText(e));
     }
   }
 

@@ -25,6 +25,7 @@ import { notifySettingsSaved } from "@/stores/settingsSavedFlash";
 import { useSettingsUiStore } from "@/stores/settingsUi";
 import { router } from "@/router";
 import { t } from "@/i18n";
+import { ipcErrorText } from "@/utils/refusalKey";
 
 /** Answer shape of the Rust `duplicate_install_check` command. */
 export interface DuplicateInstallInfo {
@@ -118,7 +119,7 @@ export const useDuplicateInstallStore = defineStore("duplicateInstall", () => {
     } catch (e) {
       promptEnabled.value = previous;
       const toast = useToast();
-      toast.error(`${t("settings.dupToggleSaveFailed")}\n${e instanceof Error ? e.message : String(e)}`);
+      toast.error(`${t("settings.dupToggleSaveFailed")}\n${ipcErrorText(e)}`);
     }
   }
 
@@ -136,7 +137,7 @@ export const useDuplicateInstallStore = defineStore("duplicateInstall", () => {
       await check();
     } catch (e) {
       // Tauri rejects with the raw Err string — surface it verbatim.
-      toast.error(`${t("settings.dupUninstallFailed")}\n${e instanceof Error ? e.message : String(e)}`);
+      toast.error(`${t("settings.dupUninstallFailed")}\n${ipcErrorText(e)}`);
     } finally {
       uninstalling.value = false;
     }
