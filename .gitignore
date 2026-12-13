@@ -30,6 +30,12 @@ dist/
 .mimosa/
 __scratch_*.test.ts
 
+# Commit-message drafts staged for `git commit -F` (the .commit-msg.txt
+# helper file class): the commit itself is the durable record, the draft
+# is scaffolding. Committed once by accident in #1983 — never again.
+.commit-msg.txt
+*.commit-msg.txt
+
 # Environment variables
 .env
 .env.local
