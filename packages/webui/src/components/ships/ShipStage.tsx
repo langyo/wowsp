@@ -3,6 +3,7 @@ import {
   computed,
   getCurrentInstance,
   onBeforeUnmount,
+  nextTick,
   onMounted,
   ref,
   shallowRef,
@@ -2257,6 +2258,24 @@ export default defineComponent({
                       aria-expanded={modelPickOpen.value}
                       aria-haspopup="listbox"
                       onClick={() => { modelPickOpen.value = !modelPickOpen.value; }}
+                      onKeydown={(e: KeyboardEvent) => {
+                        // Listbox trigger contract: ArrowDown opens and
+                        // lands on the selected/first row; Escape closes.
+                        if (e.key === "ArrowDown" && !modelPickOpen.value) {
+                          e.preventDefault();
+                          modelPickOpen.value = true;
+                          void nextTick(() => {
+                            const panel = document.querySelector(
+                              ".ship-stage__model-pick-item[aria-selected='true']",
+                            ) ?? document.querySelector(".ship-stage__model-pick-item");
+                            (panel as HTMLElement | null)?.focus();
+                          });
+                        } else if (e.key === "Escape" && modelPickOpen.value) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          modelPickOpen.value = false;
+                        }
+                      }}
                     >
                       <Plane size={12} strokeWidth={2.2} />
                       <span class="ship-stage__model-pick-label">{currentModel.value.label}</span>
@@ -2286,6 +2305,42 @@ export default defineComponent({
                       placement="bottom-end"
                       matchAnchorWidth={false}
                       maxHeight="250px"
+                      onKeydown={(e: KeyboardEvent) => {
+                        // The panel forwards keydown to its owner (the
+                        // contract HkSelect itself uses): arrow keys walk
+                        // the enabled option rows — the listbox pattern's
+                        // roving focus (ReportPlayerPicker's same loop).
+                        if (
+                          e.key !== "ArrowDown" &&
+                          e.key !== "ArrowUp" &&
+                          e.key !== "Home" &&
+                          e.key !== "End"
+                        ) {
+                          return;
+                        }
+                        const rows = [
+                          ...document.querySelectorAll<HTMLButtonElement>(
+                            ".ship-stage__model-pick-item:not(:disabled)",
+                          ),
+                        ];
+                        if (rows.length === 0) return;
+                        e.preventDefault();
+                        const current = rows.indexOf(
+                          document.activeElement as HTMLButtonElement,
+                        );
+                        const next =
+                          e.key === "Home"
+                            ? 0
+                            : e.key === "End"
+                              ? rows.length - 1
+                              : current === -1
+                                ? e.key === "ArrowDown"
+                                  ? 0
+                                  : rows.length - 1
+                                : (current + (e.key === "ArrowDown" ? 1 : -1) + rows.length) %
+                                  rows.length;
+                        rows[next].focus();
+                      }}
                     >
                       <div class="ship-stage__model-pick-menu">
                         <PlaneModelMenu
