@@ -11,18 +11,20 @@
  * spaces, harbor docks) render as a plain, muted tag — named but not
  * clickable — so the interactive look only promises a jump that can land.
  *
- * The chip FACE is the STANDARD hikari HkTag (2026-12-12 query-surface
- * direction: the status pills leave AppTag for the plain component —
- * standard soft anatomy, sm rung, 4px radius): the accent voice (the
- * amber battle tone AppTag's accent overload used to restate) is the raw
- * tint recipe over var(--color-accent) via utils/tagTint, and the quiet
- * face is the plain default variant — the outline overload dies with
- * AppTag here. The interactive face wraps its HkTag in a BARE
- * `<button>` (HkTag is a span and must not take listeners; the retired
- * .app-tag-btn wrapper went with AppTag). The `.map-tag` host class
- * stays as this component's identity hook (the HOSTS position the tag
- * with their own class — live-battle__map / replay-view__map), plus it is
- * the element the card anchors against.
+ * The INTERACTIVE face is the STANDARD hikari ghost HkButton at the xs
+ * rung, icon-only (2026-12-13 user direction: every CLICKABLE affordance
+ * in the query surfaces is a normal-volume button — "标签取巧用图标按钮，
+ * tooltip 保留"; the amber accent tag-in-a-bare-button face from the
+ * 2026-12-12 pass is retired with that wave). Only the Map glyph rides
+ * the button — the map NAME moved into the preview card (the "original
+ * tooltip" surface, below), and the accessible name carries it
+ * (aria-label). The PLAIN face (non-analysable) stays a LABEL: the
+ * standard hikari HkTag default sm — named but not clickable, so it is
+ * not button-ified (labels stay sm tags per the same direction). The
+ * `.map-tag` host class stays as this component's identity hook (the
+ * HOSTS position the tag with their own class — live-battle__map /
+ * replay-view__map), plus it is the element the card anchors against
+ * (the class rides the HkButton root: single root, fallthrough).
  *
  * The preview card rides hikari's HkPopover (issue #1736's hover-card
  * family — the recipe PostBattleIdentityCard / LiveShipMeta / HoloShipTooltip
@@ -37,13 +39,12 @@
 import { computed, defineComponent, onBeforeUnmount, ref, watch, type PropType } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowUpRight, Map } from "@lucide/vue";
-import { HkPopover, HkTag } from "@celestia-island/hikari";
+import { HkButton, HkPopover, HkTag } from "@celestia-island/hikari";
 
 import { noteMapMinimapLoadError, resolveMapMinimapUrl } from "@/features/holographic/modelLoader";
 import { t } from "@/i18n";
 import { displayMapName } from "@/utils/mapNames";
 import { isAnalysableSpace } from "@/utils/tacticsMaps";
-import { hkTagTintStyle } from "@/utils/tagTint";
 import "./MapNameTag.scss";
 
 /** Hover-show delay: parity with the global data-hint tooltip. */
@@ -161,7 +162,7 @@ export default defineComponent({
 
     // The hover/focus wiring rides ONE spread bag, not named JSX props:
     // the bag keeps the native listeners together and spreads onto the
-    // BARE wrapper button — the element the caller's layout hook and the
+    // ghost button root — the element the caller's layout hook and the
     // card anchor both use.
     const interactWiring = {
       onPointerenter: scheduleShow,
@@ -180,28 +181,30 @@ export default defineComponent({
 
     // Callers pass their layout hook as class (live-battle__map and
     // replay-view__map only position the tag inside their header rows —
-    // the chip face itself is the HkTag's) — but the teleported panel makes
-    // this a multi-root component, so Vue skips fallthrough entirely and
-    // the class must be merged by hand (the AssetImage pattern). On the
-    // interactive face the merged class rides the BARE wrapper button (the
-    // face span must not duplicate the host attrs).
+    // the face chrome is the component's own) — but the teleported panel
+    // makes this a multi-root component, so Vue skips fallthrough entirely
+    // and the class must be merged by hand (the AssetImage pattern). On
+    // the interactive face the merged class rides the HkButton root (the
+    // plain face keeps it on the HkTag span).
     return () => (
       <>
         {analysable.value ? (
-          <button
-            type="button"
+          /* The icon-only ghost xs HkButton IS the interactive face
+              (2026-12-13 user direction "标签取巧用图标按钮，tooltip 保留"):
+              only the Map glyph rides the button, the aria-label carries
+              the map name, and the wiring bag + jump land straight on its
+              root (the .map-tag class rides along — single-root
+              fallthrough). */
+          <HkButton
+            variant="ghost"
+            size="xs"
             class={["map-tag", attrs.class]}
+            ariaLabel={name.value}
             {...interactWiring}
             onClick={openTactics}
           >
-            {/* The accent voice = the raw tint recipe over --color-accent
-                (AppTag's accent overload restated the same tint; the
-                underneath variant is the closest hikari tone, warning, so
-                the DOM keeps a valid soft anatomy class). */}
-            <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
-              {{ icon: () => <Map size={13} />, default: () => name.value }}
-            </HkTag>
-          </button>
+            <Map size={13} />
+          </HkButton>
         ) : (
           <HkTag variant="default" size="sm" class={["map-tag", "map-tag--plain", attrs.class]}>
             {{ icon: () => <Map size={13} />, default: () => name.value }}
@@ -223,6 +226,11 @@ export default defineComponent({
             glass={false}
           >
             <div class="map-tag__card-body" role="tooltip">
+              {/* The map name leads the card: the button is icon-only now
+                  (2026-12-13 user direction), so the preview card — the
+                  "original tooltip" surface — carries the name the old tag
+                  face printed. */}
+              <span class="map-tag__card-name">{name.value}</span>
               {thumbUrl.value ? (
                 <img
                   class="map-tag__card-img"

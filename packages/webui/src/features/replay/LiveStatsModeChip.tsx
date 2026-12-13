@@ -14,21 +14,18 @@
  * incomplete-results fallback), so both windows offer the identical
  * editor and every edit re-resolves the roster through the shared store.
  *
- * The face is the STANDARD hikari HkTag (2026-12-12 user direction: the
- * query surfaces' status pills leave AppTag for the plain component —
- * standard soft anatomy, sm rung, 4px radius), wrapped in a BARE
- * `<button>` for the click (HkTag is a span and must not take listeners;
- * the retired `.app-tag-btn` wrapper went with AppTag itself). The
- * hand-rolled `.live-battle__mode-btn` pill an earlier pass replaced
- * restated the same anatomy just over two CSS px taller (20.2px), so the
- * chip read as a misfit beside its neighbors (2026-11-16 review).
- *
- * The chip wears the NEUTRAL default voice at all times — the customized
- * state speaks through the label flip alone (战绩筛选 ⇄ 显示列), never
- * through a green success tone (2026-12-12 user direction "别整成绿色":
- * the chip sits beside neutral pills in both host rows, and a tone
- * flip read the columns state as an activated toggle instead of an
- * editable filter).
+ * The trigger is the STANDARD hikari ghost HkButton (xs rung —
+ * 2026-12-13 user direction: every CLICKABLE affordance in the query
+ * surfaces is a normal-volume button, never a bare button around a short
+ * sm tag, so the chip stops alternating short/tall beside the toolbar's
+ * 24px buttons; the sm-HkTag-in-a-wrapper-button face this module carried
+ * since the 2026-12-12 pass is retired with that wave). The ShipWheel
+ * glyph + label ride the button's default slot; the customized state
+ * speaks through the label flip alone (战绩筛选 ⇄ 显示列) — the trigger
+ * NEVER wears a green success tone (2026-12-12 user direction
+ * "别整成绿色": the chip sits beside neutral pills in both host rows,
+ * and a tone flip would read the columns state as an activated toggle
+ * instead of an editable filter).
  *
  * `aiSort` (the results modal's share bar alone) appends a SECOND block
  * under the editor: the AI confidence switch — one knob owning the AI
@@ -46,14 +43,14 @@
  * (teleported to body level, outside this anchor's subtree) count as
  * inside. Escape still closes; phones dock the popup as a bottom sheet.
  *
- * `anchorRef` rides the wrapper DIV, never the chip face: HkPopover takes
+ * `anchorRef` rides the wrapper DIV, never the trigger: HkPopover takes
  * an ELEMENT (not a component), and the anchor must keep covering the
- * chip subtree across every face re-render, which is exactly the subtree
- * the shield exempts.
+ * trigger subtree across every face re-render, which is exactly the
+ * subtree the shield exempts.
  */
 import { computed, defineComponent, ref } from "vue";
 
-import { HkPopover, HkSwitch, HkTag } from "@celestia-island/hikari";
+import { HkButton, HkPopover, HkSwitch } from "@celestia-island/hikari";
 import { ShipWheel } from "@lucide/vue";
 
 import { t } from "@/i18n";
@@ -76,8 +73,8 @@ export default defineComponent({
     const prefs = useStatsPrefsStore();
     const open = ref(false);
     // The popover anchor is the wrapper (an ELEMENT HkPopover can measure),
-    // not the chip face: the shield's outside-click exemption only covers
-    // the anchor's subtree, and the wrapper owns the whole chip.
+    // not the ghost trigger: the shield's outside-click exemption only
+    // covers the anchor's subtree, and the wrapper owns the whole chip.
     const anchor = ref<HTMLElement | null>(null);
 
     /** The columns off the shipped defaults — the chip then names what it
@@ -96,21 +93,20 @@ export default defineComponent({
 
     return () => (
       <div ref={anchor} class="live-battle__mode-anchor">
-        {/* Bare button wrapper (HkTag is a span): the click, the accessible
-            name and the cursor live here; the STANDARD HkTag face lives
-            inside. Neutral at all times — the customized state speaks
-            through the label flip alone (2026-12-12 user direction
-            "别整成绿色"). */}
-        <button
-          type="button"
-          class="live-battle__mode-btn"
-          aria-label={t("replay.live.statsSourceTitle")}
+        {/* The standard ghost xs HkButton IS the trigger (2026-12-13 user
+            direction: clickable affordances are normal-volume buttons —
+            no bare-button + sm-tag wrapper anymore). Neutral at all
+            times — the customized state speaks through the label flip
+            alone (2026-12-12 user direction "别整成绿色"). */}
+        <HkButton
+          variant="ghost"
+          size="xs"
+          ariaLabel={t("replay.live.statsSourceTitle")}
           onClick={() => (open.value = !open.value)}
         >
-          <HkTag variant="default" size="sm">
-            {{ icon: () => <ShipWheel size={13} />, default: () => label.value }}
-          </HkTag>
-        </button>
+          <ShipWheel size={13} />
+          {label.value}
+        </HkButton>
         <HkPopover
           modelValue={open.value}
           onUpdate:modelValue={(v: boolean) => (open.value = v)}

@@ -3376,41 +3376,39 @@ export default defineComponent({
                 {t("replay.results")}
               </HkTag>
             ) : (
-              /* The entry faces are BARE wrapper buttons around the
-                  standard HkTag face (HkTag is a span and must not take
-                  listeners; the accent voice = the raw tint recipe over
-                  --color-accent, AppTag's accent overload retired). The
-                  .replay-view__results class hook stays on the button. */
-              <button
-                type="button"
+              /* The open face is the standard ghost xs HkButton (2026-12-13
+                  user direction: these three are JUMP actions, so they are
+                  normal-volume buttons — the accent-tinted tag in a bare
+                  wrapper from the previous wave retired here, and the
+                  tint moves to hikari's ghost voice). The host class hook
+                  stays on the button root via fallthrough. */
+              <HkButton
+                variant="ghost"
+                size="xs"
                 class="replay-view__results"
                 onClick={() => (showResults.value = !showResults.value)}
               >
-                <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
-                  {t("replay.results")}
-                </HkTag>
-              </button>
+                {t("replay.results")}
+              </HkButton>
             )}
             {chatCount.value > 0 ? (
-              <button
-                type="button"
+              <HkButton
+                variant="ghost"
+                size="xs"
                 class="replay-view__chat-btn"
                 onClick={() => (showChat.value = !showChat.value)}
               >
-                <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
-                  {t("replay.chatLog")}
-                </HkTag>
-              </button>
+                {t("replay.chatLog")}
+              </HkButton>
             ) : null}
-            <button
-              type="button"
+            <HkButton
+              variant="ghost"
+              size="xs"
               class="replay-view__report-btn"
               onClick={() => (showReport.value ? closeStaticReport() : void openStaticReport())}
             >
-              <HkTag variant="warning" size="sm" style={hkTagTintStyle("var(--color-accent)")}>
-                {t("replay.report.title")}
-              </HkTag>
-            </button>
+              {t("replay.report.title")}
+            </HkButton>
             {/* The reveal shortcut — the meta row's LAST inline
                 item (it used to float over the content corner):
                 transparent ghost icon button that shows the replay

@@ -1,41 +1,22 @@
 /* Map-name tag — the shared "which map am I on" chip (live battle head,
-   replay-review header, the holographic report head). The chip FACE is
-   the STANDARD hikari HkTag (2026-12-12 query-surface direction): the
-   accent voice (the raw tint recipe over --color-accent, see
-   MapNameTag.tsx) marks the jump, the plain default variant marks a space
-   /tactics cannot board — AppTag's outline overload died with AppTag
-   here. No pill anatomy lives here — the hand-rolled box this sheet used
-   to restate pressed HkTag-sm 2.2 CSS px taller than every pill in the
-   same head row (2026-11-16 review), and the interactive hover already
-   carries the affordance. The `.map-tag` / `.map-tag--plain` classes stay
-   as the component's identity hooks (tests match them; hosts position the
-   tag with their own class), and `.map-tag` is the element the preview
-   card anchors against. The preview card rides hikari's HkPopover —
-   placement, flip/clamp and the popup z band are the component's; this
-   sheet keeps the card's skin plus the interactive face's BARE wrapper
-   button reset (the retired .app-tag-btn recipe restated per site: zeroed
-   chrome so the tag face IS the hit target). */
-
-/* button.map-tag, not .map-tag: the plain face is a span wearing the same
-   identity class — the reset must never touch its HkTag border. */
-button.map-tag {
-  appearance: none;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  line-height: 0;
-  display: inline-flex;
-  cursor: pointer;
-}
-
-button.map-tag:focus-visible {
-  outline: 2px solid rgb(var(--color-primary));
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
+   replay-review header, the holographic report head). The INTERACTIVE
+   face is the standard hikari ghost HkButton at the xs rung, icon-only
+   (2026-12-13 user direction "标签取巧用图标按钮，tooltip 保留" — every
+   clickable affordance in the query surfaces is a normal-volume button;
+   the accent-tag-in-a-bare-button face retired with that wave), and the
+   PLAIN face stays the standard hikari HkTag default sm (a label — named
+   but not clickable). No face anatomy lives here — the hand-rolled box
+   this sheet used to restate pressed HkTag-sm 2.2 CSS px taller than
+   every pill in the same head row (2026-11-16 review) is long gone, and
+   the bare wrapper button's chrome reset died with it (2026-12-13 wave:
+   HkButton carries its own chrome and focus ring). The `.map-tag` /
+   `.map-tag--plain` classes stay as the component's identity hooks
+   (tests match them; hosts position the tag with their own class), and
+   `.map-tag` is the element the preview card anchors against. The
+   preview card rides hikari's HkPopover — placement, flip/clamp and the
+   popup z band are the component's; this sheet keeps only the card's
+   skin, the name line the icon-only button gave up, and the tactics
+   foot. */
 
 /* The compound panel-seat selector out-ranks .hk-popover-panel's base
    box rules wherever the bundle orders the sheets (the pinned-anchor
@@ -52,6 +33,21 @@ button.map-tag:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* The map name — moved into the card when the interactive face went
+   icon-only (the button no longer prints it): a quiet one-line label
+   above the minimap, styled to the card's small register. */
+.map-tag__card-name {
+  padding: 0 2px;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--color-text) / 85%);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 /* The bundled minimap art is square by construction (the water+land
