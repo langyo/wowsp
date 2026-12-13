@@ -123,7 +123,11 @@
   /* The locate pill and the presentation alarm are BARE wrapper buttons
      around their standard HkTag faces (HkTag is a span and must not take
      listeners; the retired .app-tag-btn recipe restated per site): zeroed
-     chrome so the tag face IS the hit target, plus the focus ring. */
+     chrome so the tag face IS the hit target, plus the focus ring. The
+     faces inside run the md rung (2026-12-13 wave: state-tinted
+     clickables carry normal volume in their wrapper buttons — the reset
+     stays; the wave's button conversions elsewhere let HkButton own its
+     chrome and dropped those resets). */
   &__locate-btn,
   &__present-btn {
     appearance: none;

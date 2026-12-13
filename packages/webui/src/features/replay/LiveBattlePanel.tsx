@@ -1898,7 +1898,12 @@ export default defineComponent({
                 status at all, and dropping the widget there would look
                 flaky. */}
             {/* Bare button wrapper (HkTag is a span): the click and the
-                data-hint ride the button, the standard HkTag face inside. */}
+                data-hint ride the button, the standard HkTag face inside.
+                The face runs the md rung (2026-12-13 user direction:
+                state-tinted clickables upgrade sm → md — normal volume
+                ~23px, so the pill stops reading short beside the 24px
+                buttons — while its tinted state voice stays; the head's
+                LABEL pills keep sm). */}
             <button
               type="button"
               class="live-battle__locate-btn"
@@ -1915,7 +1920,7 @@ export default defineComponent({
                         ? "danger"
                         : "default"
                 }
-                size="sm"
+                size="md"
               >
                 {locateState.value.spin ? (
                   <HkSpinner size="xs" tone="current" />
@@ -1940,7 +1945,10 @@ export default defineComponent({
                 data-hint={t("replay.live.presentFailedHint")}
                 onClick={openLocateSettings}
               >
-                <HkTag variant="danger" size="sm">
+                {/* md rung too (2026-12-13 user direction: state-tinted
+                    clickables carry normal volume; the danger voice
+                    stays). */}
+                <HkTag variant="danger" size="md">
                   <TriangleAlert size={13} />
                   {t("replay.live.presentFailed")}
                 </HkTag>

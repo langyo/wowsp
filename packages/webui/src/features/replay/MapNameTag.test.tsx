@@ -9,14 +9,15 @@
  * floating a card) and the card's content contract (minimap art + tactics
  * foot) riding the teleported panel.
  *
- * The chip FACE contract rides here too: the tag is the STANDARD hikari
- * HkTag (2026-12-12 query-surface direction — the status pills leave
- * AppTag for the plain component; the accent voice is the raw tint recipe
- * over --color-accent, the quiet face the plain default variant) inside a
- * BARE wrapper button on the interactive face, and the card's anchor is
- * the triggering event's currentTarget — the button is the element the
- * component owns, so a template ref must never reach into another
- * component's internals.
+ * The FACE contract rides here too: the interactive face is the STANDARD
+ * hikari ghost HkButton at the xs rung, icon-only (2026-12-13 user
+ * direction "标签取巧用图标按钮，tooltip 保留" — every clickable affordance
+ * in the query surfaces is a normal-volume button; the sm accent tag in a
+ * bare button retired with that wave, and the map name it printed moved
+ * into the preview card), while the non-analysable face stays a plain
+ * HkTag sm label. The card's anchor is the triggering event's
+ * currentTarget — the button is the element the component owns, so a
+ * template ref must never reach into another component's internals.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({ routerPush: vi.fn() }));
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: mocks.routerPush }) }));
 
 import { initLocaleMessages, setLocale } from "@/i18n";
+import { displayMapName } from "@/utils/mapNames";
 import { ANALYSABLE_SPACE_IDS } from "@/utils/tacticsMaps";
 import MapNameTag from "./MapNameTag";
 
@@ -80,24 +82,23 @@ async function openCard() {
 }
 
 describe("MapNameTag faces", () => {
-  it("presses an analysable map through the standard HkTag accent face in a bare button", () => {
+  it("presses an analysable map through the icon-only ghost xs HkButton", () => {
     const wrapper = mount(MapNameTag, {
       props: { spaceId: ANALYSABLE_SPACE_IDS[0], lang: "" },
     });
-    // The host class lands on the BARE wrapper button (the callers'
-    // layout hook, and the button the card anchors against), never the
-    // face span.
+    // The interactive face is the standard ghost xs HkButton (2026-12-13
+    // user direction): hikari's own button anatomy, normal volume, and
+    // the host class rides the button root (layout hook + card anchor).
     const btn = wrapper.find("button.map-tag");
     expect(btn.exists()).toBe(true);
-    const tag = btn.find("span.hk-tag");
-    expect(tag.classes()).toContain("hk-tag-sm");
-    // Standard HkTag only — no AppTag overload classes left.
-    expect(tag.classes().some((c) => c.startsWith("app-tag"))).toBe(false);
-    // The accent voice is the raw tint recipe over --color-accent, painted
-    // inline on the standard anatomy. (happy-dom's style serializer drops
-    // the color-mix() parts it cannot parse — the surviving color line
-    // still pins the accent route.)
-    expect(tag.attributes("style")).toContain("--color-accent");
+    expect(btn.classes()).toContain("hk-btn-ghost");
+    expect(btn.classes()).toContain("hk-btn-xs");
+    // Icon-only: NO text rides the button — the map name moved into the
+    // preview card, and the accessible name carries it instead.
+    expect(btn.text()).toBe("");
+    expect(btn.attributes("aria-label")).toBe(displayMapName(ANALYSABLE_SPACE_IDS[0], ""));
+    // No tag face rides the trigger anymore.
+    expect(btn.find("span.hk-tag").exists()).toBe(false);
   });
 
   it("renders a space /tactics cannot board as a plain, static tag", async () => {
@@ -118,8 +119,8 @@ describe("MapNameTag faces", () => {
     expect(document.body.querySelector(".map-tag__card")).toBeNull();
   });
 
-  it("jumps to the map's tactics board through the bare button's click", async () => {
-    // The click rides the bare wrapper button; this pin is the regression
+  it("jumps to the map's tactics board through the ghost button's click", async () => {
+    // The click rides the ghost xs HkButton; this pin is the regression
     // guard for the jump's only path (the handler moved into the attr bag
     // the button carries).
     const spaceId = ANALYSABLE_SPACE_IDS[0];
@@ -145,8 +146,13 @@ describe("MapNameTag hover card (HkPopover)", () => {
     const wrapper = await openCard();
     const card = cardPanel();
     expect(card).not.toBeNull();
-    // The card content rides the panel: the bundled minimap art and the
-    // tactics foot (the jump itself stays on the tag click).
+    // The card content rides the panel: the map NAME (moved here when the
+    // button went icon-only — 2026-12-13 user direction), the bundled
+    // minimap art and the tactics foot (the jump itself stays on the
+    // button click).
+    const name = card!.querySelector(".map-tag__card-name");
+    expect(name).not.toBeNull();
+    expect(name!.textContent).toBe(displayMapName(ANALYSABLE_SPACE_IDS[0], ""));
     expect(card!.querySelector(".map-tag__card-img")).not.toBeNull();
     expect(card!.querySelector(".map-tag__card-foot")).not.toBeNull();
     wrapper.unmount();

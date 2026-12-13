@@ -2,9 +2,11 @@
  * Tests for the live view's phone-pairing entry (PhonePairingEntry — the
  * user-requested live-stats pairing entry points):
  *
- *  - both faces render — the head row's icon-only pill (aria-label +
- *    data-hint tooltip, no label text) and the waiting placeholder's
- *    labeled pill;
+ *  - both faces render — the head row's icon-only ghost xs button
+ *    (aria-label + data-hint tooltip, no label text) and the waiting
+ *    placeholder's labeled one (2026-12-13 query-surface direction: the
+ *    entry pill left the bare-button-around-a-sm-tag face for the
+ *    standard normal-volume HkButton);
  *  - the PHONE branch renders NOTHING (the acquisition wizard it used
  *    to deep-link into was retired with the PIN pairing mode) and never
  *    mounts the desktop modal;
@@ -19,12 +21,14 @@
  * The api module is mocked (gateway commands + the listener wiring); the
  * pinia stores are real so the modal reads the same state the app does;
  * the router and the platform gate are mocked per branch. hikari's
- * HkModal/HkTabs/HkTag stubs mirror the real contracts the host suites
- * stub the same way (HkTabs keeps the no-emit-for-active-key guard; the
- * HkTag stub carries variant/size through as data attributes so the
- * pill faces stay pinnable — 2026-12-12 query-surface direction: the
- * entry pill is a bare button around the standard HkTag face, the modal's
- * phase pill a plain HkTag wearing the PHASE_TONE variant).
+ * HkModal/HkTabs/HkTag/HkButton stubs mirror the real contracts the host
+ * suites stub the same way (HkTabs keeps the no-emit-for-active-key
+ * guard; the HkTag stub carries variant/size through as data attributes
+ * so the pill faces stay pinnable; the HkButton stub emits the real
+ * hk-btn/variant/size classes and the aria-label from the ariaLabel prop
+ * — 2026-12-13 query-surface direction: the entry pill is the standard
+ * ghost xs HkButton, the modal's phase pill a plain HkTag wearing the
+ * PHASE_TONE variant).
  */
 import { createPinia, setActivePinia } from "pinia";
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -158,9 +162,31 @@ const HkAlert = defineComponent({
   setup: (props) => () => h("p", { class: "stub-HkAlert" }, props.message),
 });
 
+/** Mirrors the real HkButton contract (HkButton.tsx): the hk-btn base +
+ *  variant/size classes, and the accessible name from the ariaLabel PROP
+ *  — the real component re-sets aria-label after its attr spread, so an
+ *  aria-label attr would be dropped. The stub-HkBtn marker keeps the
+ *  footer-button lookups stable. */
 const HkButton = defineComponent({
   name: "HkButton",
-  setup: (_props, { slots }) => () => h("button", { class: "stub-HkBtn", type: "button" }, slots.default?.() ?? []),
+  props: {
+    variant: { type: String, default: "primary" },
+    size: { type: String, default: "md" },
+    ariaLabel: { type: String, default: undefined },
+  },
+  setup(props, { attrs, slots }) {
+    return () =>
+      h(
+        "button",
+        {
+          ...attrs,
+          type: "button",
+          class: ["stub-HkBtn", "hk-btn", `hk-btn-${props.variant}`, `hk-btn-${props.size}`, attrs.class],
+          "aria-label": props.ariaLabel,
+        },
+        slots.default?.() ?? [],
+      );
+  },
 });
 
 const HkSpinner = defineComponent({
@@ -194,7 +220,7 @@ function mountEntry(props: { labeled?: boolean } = {}) {
   return wrapper;
 }
 
-/** The entry's interactive pill (the bare wrapper button). */
+/** The entry's interactive pill (the ghost xs HkButton). */
 const entryButton = (wrapper: ReturnType<typeof mountEntry>) =>
   wrapper.find<HTMLButtonElement>("button.phone-pairing-entry");
 
@@ -228,13 +254,12 @@ describe("PhonePairingEntry", () => {
     expect(btn.attributes("aria-label")).toBe(t("replay.live.pairingEntryHintDesktop"));
     expect(btn.attributes("data-hint")).toBe(t("replay.live.pairingEntryHintDesktop"));
     expect(btn.text()).not.toContain(t("replay.live.pairingEntry"));
-    // The pill face is the STANDARD HkTag (quiet default, sm) inside the
-    // bare button — no AppTag overload classes left (2026-12-12
-    // query-surface direction).
-    const tag = btn.find("span.stub-HkTag");
-    expect(tag.exists()).toBe(true);
-    expect(tag.attributes("data-variant")).toBe("default");
-    expect(tag.attributes("data-size")).toBe("sm");
+    // The pill IS the standard ghost xs HkButton now (2026-12-13
+    // query-surface direction: clickable affordances are normal-volume
+    // buttons) — no tag face inside it, no AppTag overload classes.
+    expect(btn.classes()).toContain("hk-btn-ghost");
+    expect(btn.classes()).toContain("hk-btn-xs");
+    expect(btn.find("span.stub-HkTag").exists()).toBe(false);
     expect(btn.classes().some((c) => c.startsWith("app-tag"))).toBe(false);
     // No modal until clicked.
     expect(wrapper.find(".stub-HkModal").exists()).toBe(false);

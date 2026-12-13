@@ -201,24 +201,26 @@ export default defineComponent({
       const hint = t("replay.live.pairingEntryHintDesktop");
       return (
         <>
-          {/* Bare button wrapper (HkTag is a span): the click, the
-              accessible name and the tooltip ride the button; the STANDARD
-              HkTag face (quiet default variant, sm) lives inside. */}
-          <button
-            type="button"
+          {/* The standard ghost xs HkButton IS the pill (2026-12-13 user
+              direction: clickable affordances in the query surfaces are
+              normal-volume buttons — the sm-tag-in-a-bare-button face
+              retired with that wave). The click, the accessible name and
+              the tooltip ride the button root via fallthrough; the
+              ariaLabel PROP carries the hint (an aria-label ATTR would be
+              dropped — HkButton re-sets aria-label from its props after
+              the attr spread). */}
+          <HkButton
+            variant="ghost"
+            size="xs"
             {...attrs}
             class={["phone-pairing-entry", attrs.class]}
-            aria-label={hint}
+            ariaLabel={hint}
             data-hint={hint}
             onClick={onClick}
           >
-            <HkTag variant="default" size="sm">
-              {{
-                icon: () => <Smartphone size={13} />,
-                default: () => (props.labeled ? t("replay.live.pairingEntry") : null),
-              }}
-            </HkTag>
-          </button>
+            <Smartphone size={13} />
+            {props.labeled ? t("replay.live.pairingEntry") : null}
+          </HkButton>
           <PhonePairingModal
             modelValue={open.value}
             onUpdate:modelValue={(v: boolean) => (open.value = v)}
