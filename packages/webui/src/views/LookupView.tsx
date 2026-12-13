@@ -1035,18 +1035,15 @@ export default defineComponent({
                           const type = infoOf(s.shipId)?.type || off?.type || "";
                           const badge = shipTypeBadgeShort(type || undefined, s.shipId);
                           return (
-                            <div
+                            /* A real <button>: focus, Enter/Space and the
+                               row's semantics are the element's own (the
+                               hand-rolled keydown pair retires). */
+                            <button
+                              type="button"
                               class="lookup-view__ship lookup-view__ship--link"
                               key={s.shipId}
-                              role="button"
-                              tabindex={0}
                               data-hint={t("ships.detail.openHint")}
                               onClick={() => shipDetail.openShip(s.shipId, displayName(s), result.value!.realm)}
-                              onKeydown={(e: KeyboardEvent) => {
-                                if (e.key !== "Enter" && e.key !== " ") return;
-                                e.preventDefault();
-                                shipDetail.openShip(s.shipId, displayName(s), result.value!.realm);
-                              }}
                             >
                               <span class="lookup-view__ship-ico">
                                 <BattleIcon type={type} variant="white" size={18} />
@@ -1088,7 +1085,7 @@ export default defineComponent({
                                   "—"
                                 )}
                               </span>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>

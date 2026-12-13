@@ -520,7 +520,7 @@ describe("SharingSection wizard", () => {
     // The intro step's single identity control is the select-chrome
     // trigger; the old inline realm/name free-form fields are gone (the
     // only input left is the consent checkbox).
-    const trigger = wizard!.querySelector<HTMLButtonElement>("button.hk-select-trigger");
+    const trigger = wizard!.querySelector<HTMLButtonElement>("button.sharing-sec__identity-trigger");
     expect(trigger, "identity trigger exists").toBeTruthy();
     expect(
       wizard!.querySelectorAll('input:not([type="checkbox"])'),

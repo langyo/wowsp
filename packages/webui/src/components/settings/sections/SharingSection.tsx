@@ -1221,27 +1221,32 @@ export default defineComponent({
                       preferred / remove); the old inline realm/name
                       free-form editor is gone — new identities are bound
                       through the picker's add-player row. The trigger
-                      reuses hikari's select chrome so it reads as the
-                      dropdown field it replaced. */}
+                      OWNS its chrome (2026-12-14): it used to borrow
+                      hikari's internal .hk-select-* classes, so an upstream
+                      rename would silently restyle it — the field look now
+                      lives in this section's own SCSS. It is a launch
+                      button (the real picker is the account window), not a
+                      select. */}
                   <div class="sharing-sec__identity sharing-sec__identity--wizard">
                     <span class="sharing-sec__identity-field">
-                      <label class="hk-select-label">
+                      <span class="sharing-sec__identity-label">
                         {t("sharing.wizard.identitySource")}
-                      </label>
+                      </span>
                       <button
                         type="button"
-                        class="hk-select-trigger"
+                        class="sharing-sec__identity-trigger"
+                        aria-haspopup="dialog"
                         onClick={() => (pickerOpen.value = true)}
                       >
                         <span
                           class={[
-                            "hk-select-value",
+                            "sharing-sec__identity-value",
                             pickedLabel.value ? null : "sharing-sec__identity-placeholder",
                           ]}
                         >
                           {pickedLabel.value ?? t("sharing.wizard.identityChoose")}
                         </span>
-                        <ChevronDown size={16} class="hk-select-arrow" />
+                        <ChevronDown size={16} class="sharing-sec__identity-arrow" />
                       </button>
                     </span>
                   </div>
