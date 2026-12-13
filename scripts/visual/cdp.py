@@ -201,13 +201,16 @@ class CdpSession:
             data = base64.b64decode(res["data"])
         except (KeyError, ValueError) as e:
             raise CdpError(f"Page.captureScreenshot returned no usable data: {e}") from e
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(data)
-        # PNG IHDR carries the pixel size; no PIL round-trip (a missing Pillow
-        # would otherwise turn a GOOD capture into a failed one).
+        # Validate BEFORE writing: a rejected payload must not leave a fresh
+        # bogus PNG on disk that a later conversion pass would happily adopt.
         if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 24:
             raise CdpError("Page.captureScreenshot returned a non-PNG payload")
-        return struct.unpack(">II", data[16:24])
+        # PNG IHDR carries the pixel size; no PIL round-trip (a missing Pillow
+        # would otherwise turn a GOOD capture into a failed one).
+        size = struct.unpack(">II", data[16:24])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+        return size
 
 
 class CdpCapture:

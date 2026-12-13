@@ -257,6 +257,10 @@ VIEWS: list[dict] = [
         "extra": "open_settings_appearance",
         "post_ready": "document.querySelector('.hk-settings__rail-item.is-active[data-section=\"appearance\"]') !== null"
                       " && document.querySelector('.settings-modal__themes') !== null",
+        # No route of its own (it is a modal over whatever was on screen), so
+        # the gate is the modal's own content root — without it a modal that
+        # never opened would save the previous view under settings.webp.
+        "gate": "document.querySelector('.hk-modal-content.hk-settings-host') !== null",
         "settle": 1.5,
         "timeout": 60.0,
     },
@@ -271,8 +275,23 @@ POST_SETTLE = 2.0
 # override did not apply, which would ship a tile different from the rest.
 EXPECT_SIZE: tuple[int, int] | None = None
 
+# How old a raw capture may be and still be converted. A 144-frame run with a
+# slow WG endpoint can take many hours, so this is deliberately wide; its job
+# is only to exclude files left by a PREVIOUS rig (nineteen days, in the case
+# that motivated it), never to police the current run.
+STALE_CAPTURE_HOURS = 36.0
+
 # True once the Vue app has mounted (index.html dismisses #loading-screen).
 MOUNTED = "document.querySelector('#loading-screen.hidden, .sidebar') !== null"
+
+# True once the DASHBOARD has actually committed — not merely once the URL
+# says "/". pushState rewrites the URL synchronously, so the URL is true
+# before the lazy route chunk resolves; the dashboard's own content root is
+# the earliest proof the view swapped in.
+HOME_LANDED = (
+    "location.pathname === '/'"
+    " && document.querySelector('.dashboard-view__content') !== null"
+)
 
 # True while no title-bar loading chip is up. The dashboard's WG round-trips
 # and the lookup's search both surface there; a screenshot taken while one
@@ -512,11 +531,14 @@ def goto_url(d: WowspDriver, sig: Signals, url: str) -> None:
     The bounce LANDING is awaited rather than slept on: routes are lazy, so a
     cold "/" chunk makes vue-router await it, and pushing the target URL
     mid-flight would cancel the bounce and leave the old view mounted.
+    `location.pathname` is NOT a landing signal — pushState rewrites it
+    synchronously, before vue-router has swapped the view — so the wait is on
+    the dashboard's own DOM, which only exists once the route committed.
 
     NOTE: the control server's /eval is fire-and-forget (win.eval), so the
-    script cannot read a boolean back from the script; it probes the page's
-    URL through the Signals channel instead, and only pays the bounce wait
-    when the page really was already at the target.
+    script cannot read a boolean back from the script; it probes the page
+    through the Signals channel instead, and only pays the bounce wait when
+    the page really was already at the target.
     """
     already_there = sig.wait_for(
         d, f"(location.pathname + location.search === {json.dumps(url)})",
@@ -529,8 +551,7 @@ def goto_url(d: WowspDriver, sig: Signals, url: str) -> None:
             "window.dispatchEvent(new PopStateEvent('popstate'));"
             "})()"
         )
-        sig.wait_for(d, "(location.pathname === '/')", timeout=6.0,
-                     label="bounce home")
+        sig.wait_for(d, HOME_LANDED, timeout=15.0, label="bounce home")
     d.eval(
         f"(function() {{"
         f"window.history.pushState({{}}, '', {json.dumps(url)});"
@@ -754,7 +775,9 @@ EXTRA_FNS: dict[str, object] = {
 
 
 def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
-                 theme_suffix: str) -> Path:
+                 theme_suffix: str) -> Path | None:
+    """Capture one (locale, theme, view) tile, or None when the view never
+    became the one asked for (the caller records it in MISSED)."""
     stem = view["stem"]
     label = f"{docs_lang}/{stem}{theme_suffix or ''}"
     open_name = view.get("open")
@@ -779,19 +802,12 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     cond = f"({view['ready']}) && ({MOUNTED}) && ({LOADING_CLEAR})"
     # The career card can render with real data or with em dashes, depending
     # on whether the WG round-trip answered fully at that moment — the
-    # endpoint flips between a full payload and one without `statistics.pvp`
-    # (logged as hidden=true) several times a minute. Keep re-issuing the
-    # view until it lands the full payload, bounded by the same retry budget
-    # so a persistently broken endpoint still falls through to a capture
-    # instead of stopping the run.
-    quality = view.get("quality")
-    # The career card can render with real data or with em dashes, depending
-    # on whether the WG round-trip answered fully at that moment — the
     # endpoint flips between a full payload and one without statistics.pvp
     # (logged as hidden=true) several times a minute, and sometimes answers
     # nothing at all. Re-issue the view until it lands the full payload,
     # bounded by the quality budget so a persistently broken endpoint still
     # falls through to a capture instead of stopping the run.
+    quality = view.get("quality")
     deadline = time.monotonic() + view.get("quality_budget", 240.0)
     timeout = view.get("timeout", 120.0)
     ok = False
@@ -851,21 +867,32 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     # Last gate: a view whose navigation never landed must NOT be captured —
     # a timed-out lookup used to save the PREVIOUS view's frame under the
     # lookup name, which is worse than a missing file (nothing signals it).
-    # The route is the one cheap, always-present fact to prove this.
+    # A route proves it directly; a route-less view (the settings MODAL) has
+    # no URL of its own, so it proves itself with its own content root —
+    # otherwise a modal that never opened saves the resources frame.
     route = view.get("route")
+    gate = view.get("gate")
+    if route is None and gate is None:
+        # Every view needs one of the two; fail loudly rather than shipping
+        # whatever happens to be on screen.
+        print(f"   !! {label}: no route or gate declared, skipping capture",
+              flush=True)
+        MISSED.append(f"{label} no-gate")
+        return None
     if route is not None:
-        want_path = route.split("?")[0] or "/"
-        here_ok = sig.wait_for(
-            d,
-            f"(location.pathname === {json.dumps(want_path)})",
-            timeout=5.0,
-            label=f"{label} route check",
-        )
-        if not here_ok:
-            print(f"   !! {label}: not on {want_path}, skipping capture",
-                  flush=True)
-            MISSED.append(f"{label} wrong-route")
-            return None
+        gate_js = f"(location.pathname === {json.dumps(route.split('?')[0] or '/')})"
+        gate_desc = route.split("?")[0] or "/"
+    else:
+        gate_js = gate
+        gate_desc = "its own content root"
+    here_ok = sig.wait_for(
+        d, gate_js, timeout=5.0, label=f"{label} route check"
+    )
+    if not here_ok:
+        print(f"   !! {label}: not on {gate_desc}, skipping capture",
+              flush=True)
+        MISSED.append(f"{label} wrong-view")
+        return None
     # Final guarantee: the conflict scan lands seconds after the reload, so
     # keep answering cards through the capture window.
     clear_blocking_cards(d, 5.0)
@@ -1002,14 +1029,13 @@ def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
     from PIL import Image
     views = views or VIEWS
 
-    # A raw PNG is only THIS run's capture if it is recent. Stale files from
-    # an older rig (a 2560x1601 PrintWindow frame from nineteen days ago)
-    # would otherwise be silently converted under the new name — which is how
-    # fr's dark set shipped at the wrong size once. The window is generous
-    # (a full 144-frame run can take hours) but still excludes yesterday's.
-    import time as _time
-
-    stale_cutoff = _time.time() - 12 * 3600
+    # A raw PNG is only usable if it is recent: a stale file from an older
+    # rig (a 2560x1601 PrintWindow frame from nineteen days ago) would
+    # otherwise be silently converted under the new name — which is how fr's
+    # dark set shipped at the wrong size once. The window is anchored to the
+    # conversion moment and stays generous, because a full 144-frame run
+    # against a slow WG endpoint can legitimately take many hours.
+    stale_cutoff = time.time() - STALE_CAPTURE_HOURS * 3600
 
     raw_dir = raw_screenshot_dir()
     total = 0
