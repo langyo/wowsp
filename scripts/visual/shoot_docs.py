@@ -71,7 +71,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from driver import WowspDriver  # noqa: E402
+from driver import WowspDriver, raw_screenshot_dir as raw_capture_dir  # noqa: E402
 
 # ── capture plan ────────────────────────────────────────────────────────
 
@@ -95,6 +95,22 @@ THEMES: list[tuple[str, str, str]] = [
     ("light", "", "light"),
     ("dark", ".dark", "dark"),
 ]
+
+# A career card carrying REAL numbers rather than em dashes. `hidden_profile`
+# is the same flag the app derives when the WG payload has no statistics.pvp,
+# and the endpoint flips between a full and a partial payload several times a
+# minute — so the stats views use this as a quality gate: re-issue the view
+# until a full payload lands (bounded), instead of shipping a card of dashes
+# or waiting indefinitely on a broken endpoint.
+CAREER_DATA = (
+    "(function(){"
+    "if(document.querySelector('.stats-card .hk-tag--danger'))return false;"
+    "var n=document.querySelector('.stats-card__battles-total');"
+    "if(!n)return false;"
+    "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
+    "return t.length>0 && Number(t)>0;"
+    "})()"
+)
 
 # Per-view capture plans — every view gets its OWN way of getting there and
 # its OWN recognition of "this page is up and its data landed". Generic keys:
@@ -121,15 +137,16 @@ VIEWS: list[dict] = [
     # NOTE on the career card: its battle total is a BETTER signal than the
     # ship lists (they come from different requests), but it is not always
     # obtainable — a privacy-hidden profile, or a WG endpoint outage, leaves
-    # the card at "—" while the ship lists still render. Requiring a figure
-    # unconditionally hangs forever in that state, so the gate accepts the
-    # dash too and the capture pass reports it as a soft miss instead.
+    # the card at "—" while the ship lists still render. That is why it is a
+    # QUALITY gate (retry until the payload is full) rather than a readiness
+    # gate (wait forever): the endpoint flips several times a minute.
     {
         "stem": "dashboard",
         "route": "/",
         "ready": "document.querySelector('.dashboard-view__content') !== null"
                  " && document.querySelector('.dash-ship-table__row') !== null"
                  " && document.querySelector('.dashboard-view__dist .hk-donut') !== null",
+        "quality": CAREER_DATA,
         "timeout": 180.0,
     },
     # The career card exists only after the request resolved, the pending
@@ -138,13 +155,21 @@ VIEWS: list[dict] = [
     # here — for a privacy-hidden profile (hidden=true) the WG endpoints
     # answer the ship lists but leave the career totals empty, so the card
     # legitimately renders "—". Requiring a figure would wait forever.
+    #
+    # The WG endpoint also just FAILS outright some minutes (a 60s timeout
+    # in the app's transport logs leaves the view with no pending row and no
+    # result). capture_view's own re-attempt re-issues the search through
+    # goto_url's bounce, so the budget here stays modest: a permanently
+    # broken endpoint falls through to a frame of em dashes rather than
+    # stalling the whole run.
     {
         "stem": "lookup",
         "route": "/lookup?name=langyo&realm=asia",
         "ready": "document.querySelector('.lookup-view__result') !== null"
                  " && document.querySelector('.lookup-view__pending') === null"
                  " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null",
-        "timeout": 180.0,
+        "quality": CAREER_DATA,
+        "timeout": 150.0,
     },
     # tech-tree is the default mode; .ship-card only exists in grid mode.
     {
@@ -237,8 +262,8 @@ VIEWS: list[dict] = [
 POST_SETTLE = 2.0
 
 # Every capture must land at ONE pixel size (docs images are a set). The rig
-# overrides this from --size; a mismatch means the window moved to a monitor
-# with a different DPI mid-run, which silently produced half-size images.
+# derives this from --viewport × --dpr; a mismatch means the emulation
+# override did not apply, which would ship a tile different from the rest.
 EXPECT_SIZE: tuple[int, int] | None = None
 
 # True once the Vue app has mounted (index.html dismisses #loading-screen).
@@ -461,7 +486,7 @@ def switch_session(d: WowspDriver, sig: Signals, ui_locale: str, theme_mode: str
     )
 
 
-def goto_url(d: WowspDriver, url: str) -> None:
+def goto_url(d: WowspDriver, sig: Signals, url: str) -> None:
     """Navigate to a route WITH a query string via history + popstate.
 
     The sidebar links carry no query, so query URLs (e.g.
@@ -472,17 +497,29 @@ def goto_url(d: WowspDriver, url: str) -> None:
     the same URL while already there is a no-op that leaves the view
     empty — which cost the 2026-12-13 run its lookup frames. Bounce through
     "/" first so the view remounts and re-reads the query.
+
+    The bounce LANDING is awaited rather than slept on: routes are lazy, so a
+    cold "/" chunk makes vue-router await it, and pushing the target URL
+    mid-flight would cancel the bounce and leave the old view mounted.
     """
-    d.eval(
+    bounced = d.eval(
         "(function(){"
         "if(location.pathname + location.search === "
         f"{json.dumps(url)}) {{"
         "window.history.pushState({}, '', '/');"
         "window.dispatchEvent(new PopStateEvent('popstate'));"
+        "return true;"
         "}"
+        "return false;"
         "})()"
     )
-    time.sleep(1.5)
+    # The control server's /eval is fire-and-forget, so always confirm the
+    # bounce from the page itself; the wait is skipped when no bounce was
+    # needed (it cannot be observed from here anyway, and the push below is
+    # a no-op re-navigation of the same URL).
+    if bounced:
+        sig.wait_for(d, "(location.pathname === '/')", timeout=10.0,
+                     label="bounce home")
     d.eval(
         f"(function() {{"
         f"window.history.pushState({{}}, '', {json.dumps(url)});"
@@ -626,14 +663,20 @@ def edge_band(path: Path, min_cols: int = 4) -> str | None:
     with Image.open(path) as im:
         grey = im.convert("L")
         w, h = grey.size
-        cols = 0
-        for x in range(min(24, w)):
-            black = sum(1 for y in range(0, h, 8) if grey.getpixel((x, y)) < 12)
-            if black >= (h // 8) * 0.99:
+        rows = list(range(0, h, 8))
+        for edge, label in ((0, "left"), (1, "right")):
+            cols = 0
+            # Contiguous from the edge only: a dark column AFTER a light one is
+            # content, not an unpainted band.
+            for step in range(min(24, w)):
+                x = step if edge == 0 else w - 1 - step
+                black = sum(1 for y in rows if grey.getpixel((x, y)) < 12)
+                if black < len(rows) * 0.99:
+                    break
                 cols += 1
-            elif cols >= min_cols:
-                break
-        return f"{cols}px black band at x=0" if cols >= min_cols else None
+            if cols >= min_cols:
+                return f"{cols}px black band at x={0 if edge == 0 else 'w-1'} ({label})"
+        return None
 
 
 def titlebar_toast_present(path: Path) -> bool:
@@ -689,7 +732,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
         else:
             route = view["route"]
             if "?" in route:
-                goto_url(d, route)
+                goto_url(d, sig, route)
             else:
                 d.goto(route)
 
@@ -700,8 +743,37 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     clear_titlebar_toasts(d, 0.3)
     clean_chrome(d)
     cond = f"({view['ready']}) && ({MOUNTED}) && ({LOADING_CLEAR})"
+    # The career card can render with real data or with em dashes, depending
+    # on whether the WG round-trip answered fully at that moment — the
+    # endpoint flips between a full payload and one without `statistics.pvp`
+    # (logged as hidden=true) several times a minute. Keep re-issuing the
+    # view until it lands the full payload, bounded by the same retry budget
+    # so a persistently broken endpoint still falls through to a capture
+    # instead of stopping the run.
+    quality = view.get("quality")
+    deadline = time.monotonic() + view.get("quality_budget", 240.0)
     timeout = view.get("timeout", 120.0)
-    ok = sig.wait_for(d, cond, timeout=timeout, label=f"{label} ready")
+    ok = False
+    attempt = 0
+    while True:
+        attempt += 1
+        ok = sig.wait_for(d, cond, timeout=timeout,
+                          label=f"{label} ready" + (f" (attempt {attempt})" if attempt > 1 else ""))
+        if not ok:
+            break
+        if quality is None:
+            break
+        full = sig.wait_for(d, f"({quality}) && ({MOUNTED})", timeout=8.0,
+                            label=f"{label} data check")
+        if full:
+            break
+        if time.monotonic() >= deadline:
+            print(f"   ?? {label}: data still incomplete after "
+                  f"{attempt} attempt(s), capturing as-is", flush=True)
+            MISSED.append(f"{label} incomplete-data")
+            break
+        reach()
+        time.sleep(1.5)
     if not ok:
         # One re-attempt: a cold chunk or a dropped API request should not
         # cost a whole locale its screenshot. Re-run the opener so the view
@@ -727,6 +799,24 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             if not ok2:
                 MISSED.append(f"{label} (post)")
     time.sleep(view.get("settle", 0.0))
+    # Last gate: a view whose navigation never landed must NOT be captured —
+    # a timed-out lookup used to save the PREVIOUS view's frame under the
+    # lookup name, which is worse than a missing file (nothing signals it).
+    # The route is the one cheap, always-present fact to prove this.
+    route = view.get("route")
+    if route is not None:
+        want_path = route.split("?")[0] or "/"
+        here_ok = sig.wait_for(
+            d,
+            f"(location.pathname === {json.dumps(want_path)})",
+            timeout=5.0,
+            label=f"{label} route check",
+        )
+        if not here_ok:
+            print(f"   !! {label}: not on {want_path}, skipping capture",
+                  flush=True)
+            MISSED.append(f"{label} wrong-route")
+            return None
     # Final guarantee: the conflict scan lands seconds after the reload, so
     # keep answering cards through the capture window.
     clear_blocking_cards(d, 5.0)
@@ -785,10 +875,10 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
 
 
 # The career KPIs (winrate / battle total) are the slowest request on the
-# dashboard: a cold locale load can take minutes on a slow WG round-trip, and
-# a capture that beats it ships a dashboard of em dashes. Readiness therefore
-# requires a non-zero battle total (see VIEWS), and each session warms the
-# dashboard FIRST so the 5-minute TTL covers the capture pass.
+# dashboard, so each session warms the dashboard first: the 5-minute stats TTL
+# then covers the capture pass instead of a slow first load starving the
+# capture's own budget. The gate is the ship table + donut, not the career
+# card — that one is a QUALITY gate (see CAREER_DATA).
 WARMUP_READY = (
     "document.querySelector('.dash-ship-table__row') !== null"
     " && document.querySelector('.dashboard-view__dist .hk-donut') !== null"
@@ -837,10 +927,8 @@ def capture_all(d: WowspDriver, locales: dict[str, str],
 
 
 def raw_screenshot_dir() -> Path:
-    import os
-
-    base = os.environ.get("APPDATA") or str(Path.home())
-    return Path(base) / "WoWSP" / "screenshots"
+    # One definition, in driver.py — the capture transport owns the location.
+    return raw_capture_dir()
 
 
 def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
@@ -921,10 +1009,20 @@ def main() -> int:
 
     import os
 
-    cdp_port = args.cdp_port or (
-        int(os.environ["WOWSP_CDP_PORT"]) if os.environ.get("WOWSP_CDP_PORT") else None
-    )
-    vw, vh = (int(n) for n in args.viewport.lower().split("x"))
+    cdp_port = args.cdp_port
+    if cdp_port is None:
+        env_port = os.environ.get("WOWSP_CDP_PORT", "").strip()
+        if env_port:
+            try:
+                cdp_port = int(env_port)
+            except ValueError:
+                ap.error(f"WOWSP_CDP_PORT={env_port!r} is not a port number")
+    try:
+        vw, vh = (int(n) for n in args.viewport.lower().split("x"))
+    except ValueError:
+        ap.error(f"--viewport must look like 1280x800, got {args.viewport!r}")
+    if vw <= 0 or vh <= 0 or args.dpr <= 0:
+        ap.error("--viewport dimensions and --dpr must be positive")
     if not args.skip_capture and cdp_port is None:
         ap.error(
             "capture needs the CDP port: launch with WOWSP_CDP_PORT=<port> and "

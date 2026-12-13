@@ -225,34 +225,31 @@ class WowspDriver:
             )
         out = raw_screenshot_dir() / f"{name}.png"
         if self._cdp is None:
-            self._cdp = cdp.CdpCapture(
-                self.cdp_port, self.viewport_css[0], self.viewport_css[1],
-                self.device_scale,
-            ).__enter__()
-        last_error: Exception | None = None
+            self._cdp = self._open_cdp()
         for attempt in range(retries + 1):
             try:
                 self._cdp.capture(out)
-            except Exception as e:  # noqa: BLE001 — retry a transient socket error
-                last_error = e
-                # The session died; a retry reopens it (and re-pins).
+            except cdp.CdpError:
+                # A dead session fails the whole run, not one tile: retrying
+                # through a fresh connection only helps when the endpoint is
+                # transiently unavailable, which CdpCapture.__enter__ already
+                # polls for. Re-raise; the caller decides.
                 self.close()
-                if attempt < retries:
-                    time.sleep(1.0)
-                    self._cdp = cdp.CdpCapture(
-                        self.cdp_port, self.viewport_css[0], self.viewport_css[1],
-                        self.device_scale,
-                    ).__enter__()
-                    continue
                 raise
             if out.exists() and out.stat().st_size > 5000:
                 return out
+            self.close()
             if attempt < retries:
                 time.sleep(1.0)
+                self._cdp = self._open_cdp()
                 continue
-        if last_error is not None:
-            raise last_error
         return out  # last attempt even if still small (caller can assert)
+
+    def _open_cdp(self) -> "cdp.CdpCapture":
+        return cdp.CdpCapture(
+            self.cdp_port, self.viewport_css[0], self.viewport_css[1],
+            self.device_scale,
+        ).__enter__()
 
     def close(self) -> None:
         """Release the CDP session (idempotent)."""

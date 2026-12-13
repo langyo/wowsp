@@ -235,25 +235,38 @@ pub fn apply_webview_args() {
 /// gallery is one pixel size on every machine and no window chrome (not even
 /// the invisible resize borders) can leak in.
 ///
-/// Opt-in via `WOWSP_CDP_PORT`; the port is honoured only when it parses.
-/// A user-supplied `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` that already does
-/// not carry the flag ends up WITHOUT it (apply_webview_args returned early
-/// before us) — the rig reports the missing endpoint instead of fighting the
-/// override.
+/// Opt-in via `WOWSP_CDP_PORT`; a value that does not parse as a decimal port
+/// is ignored with a warning. An existing `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
+/// value (user override, or the flags apply_webview_args just composed) is kept
+/// and the CDP flag is appended to it — unless it already carries a
+/// `--remote-debugging-port=` with a value, which wins (the user asked for a
+/// specific port, possibly `0` = ephemeral).
+///
+/// NOTE: WebView2 ignores the env var for ELEVATED hosts, so running the app
+/// from an admin shell yields no CDP endpoint; the rig then reports the
+/// missing opt-in rather than hanging.
+#[cfg(feature = "test-harness")]
 pub fn enable_cdp_port() {
-    let Ok(port) = std::env::var("WOWSP_CDP_PORT") else {
+    let Ok(raw) = std::env::var("WOWSP_CDP_PORT") else {
         return;
     };
-    if port.parse::<u16>().is_err() {
-        tracing::warn!(port, "test-harness: WOWSP_CDP_PORT is not a port, ignoring");
+    let Ok(port) = raw.trim().parse::<u16>() else {
+        tracing::warn!(raw, "test-harness: WOWSP_CDP_PORT is not a port, ignoring");
         return;
+    };
+    if port == 0 {
+        tracing::warn!("test-harness: WOWSP_CDP_PORT=0 asks for an ephemeral port");
     }
     let flag = format!("--remote-debugging-port={port}");
     let current = std::env::var(WEBVIEW_ARGS_ENV).unwrap_or_default();
-    if current
-        .split_whitespace()
-        .any(|a| a.starts_with("--remote-debugging-port"))
-    {
+    // Only a flag WITH a value is a real override: a bare switch is ignored
+    // by Chromium, so treating it as "already handled" would silently keep
+    // debugging off.
+    if current.split_whitespace().any(|a| {
+        a.strip_prefix("--remote-debugging-port=")
+            .is_some_and(|v| !v.is_empty())
+    }) {
+        tracing::info!("test-harness: a remote-debugging-port flag is already set, leaving it");
         return;
     }
     let joined = if current.is_empty() {

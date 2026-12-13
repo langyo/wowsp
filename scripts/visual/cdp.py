@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import struct
 import threading
 import urllib.request
 from pathlib import Path
@@ -65,6 +66,7 @@ def discover_page_url(port: int, timeout: float = DEFAULT_DISCOVERY_TIMEOUT) -> 
             last_err = e
             time.sleep(0.5)
             continue
+        candidates: list[tuple[str, str]] = []
         for target in targets:
             if target.get("type") != "page":
                 continue
@@ -72,7 +74,15 @@ def discover_page_url(port: int, timeout: float = DEFAULT_DISCOVERY_TIMEOUT) -> 
             ws = target.get("webSocketDebuggerUrl") or ""
             if not ws or url.startswith(("devtools://", "chrome-extension://")):
                 continue
-            return ws
+            candidates.append((url, ws))
+        if candidates:
+            # Prefer the app shell over the tray panel / overlay windows, which
+            # are also type=page (tray.html, the overlay surfaces). `main` is
+            # created first, so keeping list order is the fallback.
+            for url, ws in candidates:
+                if "/tray.html" not in url and "overlay" not in url:
+                    return ws
+            return candidates[0][1]
         last_err = CdpError(f"no usable page target in {json.dumps(targets)[:400]}")
         time.sleep(0.5)
     raise CdpError(
@@ -106,6 +116,7 @@ class CdpSession:
             await self._ws.close()
 
     async def _read_loop(self) -> None:
+        reason = "socket closed"
         try:
             async for raw in self._ws:
                 msg = json.loads(raw)
@@ -117,9 +128,14 @@ class CdpSession:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 — surface as pending failures
+            reason = f"socket closed: {e}"
+        finally:
+            # A CLEAN close (1000/1001) ends the async-for without raising, so
+            # the sweep has to live in `finally`: otherwise in-flight calls sit
+            # until their own timeout and report a misleading "timed out".
             for fut in self._pending.values():
                 if not fut.done():
-                    fut.set_exception(CdpError(f"CDP socket closed: {e}"))
+                    fut.set_exception(CdpError(f"CDP {reason}"))
             self._pending.clear()
 
     async def call(self, method: str, params: dict | None = None,
@@ -169,6 +185,11 @@ class CdpSession:
             },
         )
 
+    async def unpin_viewport(self) -> None:
+        """Drop the emulation override so a still-running app relayouts to its
+        real window size (WebView2 does not reliably reset it on detach)."""
+        await self.call("Emulation.clearDeviceMetricsOverride")
+
     async def screenshot(self, out: Path) -> tuple[int, int]:
         """Capture the current viewport to `out` (PNG); returns its size."""
         res = await self.call(
@@ -176,13 +197,17 @@ class CdpSession:
             {"format": "png", "captureBeyondViewport": False, "fromSurface": True},
             timeout=60.0,
         )
-        data = base64.b64decode(res["data"])
+        try:
+            data = base64.b64decode(res["data"])
+        except (KeyError, ValueError) as e:
+            raise CdpError(f"Page.captureScreenshot returned no usable data: {e}") from e
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
-        from PIL import Image
-
-        with Image.open(out) as im:
-            return im.size
+        # PNG IHDR carries the pixel size; no PIL round-trip (a missing Pillow
+        # would otherwise turn a GOOD capture into a failed one).
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 24:
+            raise CdpError("Page.captureScreenshot returned a non-PNG payload")
+        return struct.unpack(">II", data[16:24])
 
 
 class CdpCapture:
@@ -212,19 +237,41 @@ class CdpCapture:
             target=self._loop.run_forever, name="wowsp-cdp", daemon=True
         )
         self._thread.start()
-        self._session = self._run(self._open())
-        self._run(self._session.pin_viewport(self.width, self.height, self.dsf))
+        try:
+            self._session = self._run(self._open())
+            self._run(self._session.pin_viewport(self.width, self.height, self.dsf))
+        except BaseException:
+            # Python does not call __exit__ when __enter__ raises, so the
+            # loop thread would keep running on an empty loop forever.
+            self._shutdown()
+            raise
         return self
 
     def __exit__(self, *exc) -> None:
+        self._shutdown()
+
+    def _shutdown(self) -> None:
         try:
             if self._session is not None:
-                self._run(self._session.__aexit__(None, None, None))
+                try:
+                    self._run(self._session.unpin_viewport(), timeout=15.0)
+                except Exception:  # noqa: BLE001 — teardown is best-effort
+                    pass
+                try:
+                    self._run(self._session.__aexit__(None, None, None))
+                except Exception:  # noqa: BLE001 — teardown is best-effort
+                    pass
+                self._session = None
         finally:
-            if self._loop is not None:
-                self._loop.call_soon_threadsafe(self._loop.stop)
-            if self._thread is not None:
-                self._thread.join(timeout=5.0)
+            loop, thread = self._loop, self._thread
+            if loop is not None:
+                loop.call_soon_threadsafe(loop.stop)
+            if thread is not None:
+                thread.join(timeout=5.0)
+            if loop is not None and not loop.is_running():
+                loop.close()
+            self._loop = None
+            self._thread = None
 
     async def _open(self) -> CdpSession:
         ws = discover_page_url(self.port)

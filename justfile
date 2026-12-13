@@ -51,7 +51,9 @@ _dev-site port='4173':
 
 # The docs screenshot rig (scripts/visual/shoot_docs.py) captures over the
 # WebView2 DevTools protocol, never the native window: the fixed CDP port is
-# part of the harness contract.
+# part of the harness contract (loopback-only). WebView2 ignores the flag for
+# ELEVATED hosts, so do not run this from an admin shell — the rig would then
+# report a missing endpoint.
 _dev-test *FLAGS='':
     WOWSP_CDP_PORT=9223 cargo tauri dev --features test-harness {{FLAGS}}
 
@@ -138,8 +140,10 @@ dump-icon-grids *ARGS='':
 _test-unit *FLAGS='':
     cargo test --workspace {{FLAGS}}
 
+# Captures go over CDP, so the port has to reach the PYTEST process too — the
+# app-side `just dev test` only exports it to the app.
 _test-visual *FLAGS='':
-    python -m pytest scripts/visual -c scripts/pyproject.toml {{FLAGS}} -m visual
+    WOWSP_CDP_PORT=9223 python -m pytest scripts/visual -c scripts/pyproject.toml {{FLAGS}} -m visual
 
 _test-e2e *FLAGS='':
     python -m pytest scripts/e2e -c scripts/pyproject.toml {{FLAGS}} -m ui
