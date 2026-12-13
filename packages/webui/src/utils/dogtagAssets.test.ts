@@ -47,10 +47,18 @@ describe("dogtagAssets", () => {
     expect(mod.dogtagEntry(1)).toBeNull();
   });
 
-  it("keeps bundled URLs when the pack download fails", async () => {
+  it("keeps bundled URLs when the pack download fails and allows a later retry", async () => {
+    const fetchMock = mockFetch(PACK_MAP);
+    vi.stubGlobal("fetch", fetchMock);
     const mod = await import("./dogtagAssets");
     await mod.initDogtagPack(() => Promise.reject(new Error("offline")));
     expect(mod.dogtagAssetUrl("PCNP053.webp")).toBe("/dogtags/PCNP053.webp");
+
+    // A later download succeeds — initDogtagPack must not stay permanently latched on the failure.
+    await mod.initDogtagPack(() => Promise.resolve("C:/cache"));
+    expect(mod.dogtagAssetUrl("PCNP999.webp")).toBe(
+      "asset://localhost/C:/cache/dogtags/PCNP999.webp",
+    );
   });
 
   it("overlays the pack map and rewrites part URLs to the cache", async () => {

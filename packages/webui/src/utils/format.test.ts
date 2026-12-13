@@ -3,14 +3,22 @@
  *  formatLocalStamp: UTC backend stamps rendering as the local wall clock. */
 import { describe, expect, it } from "vitest";
 
-import { formatLocalStamp, formatSpeed } from "./format";
+import { formatEta, formatLocalStamp, formatSpeed } from "./format";
 
 describe("formatSpeed", () => {
-  it("renders one-decimal MB/s", () => {
+  it("renders one-decimal MB/s at or above 0.1 MB/s", () => {
     expect(formatSpeed(1_048_576)).toBe("1.0 MB/s");
     expect(formatSpeed(1.5 * 1_048_576)).toBe("1.5 MB/s");
     expect(formatSpeed(524_288)).toBe("0.5 MB/s");
     expect(formatSpeed(12.34 * 1_048_576)).toBe("12.3 MB/s");
+  });
+
+  it("drops to KB/s and B/s below 0.1 MB/s instead of rounding to 0.0 MB/s", () => {
+    expect(formatSpeed(50 * 1_024)).toBe("50 KB/s");
+    expect(formatSpeed(1_024)).toBe("1 KB/s");
+    expect(formatSpeed(1_023.6)).toBe("1 KB/s");
+    expect(formatSpeed(512)).toBe("512 B/s");
+    expect(formatSpeed(0.4)).toBe("1 B/s");
   });
 
   it("falls back to an em-dash without a usable sample", () => {
@@ -69,5 +77,16 @@ describe("formatLocalStamp", () => {
     expect(formatLocalStamp("")).toBe("");
     expect(formatLocalStamp(null)).toBe("");
     expect(formatLocalStamp(undefined)).toBe("");
+  });
+});
+
+describe("formatEta", () => {
+  it("formats compact MM:SS and H:MM:SS durations and drops absurd stall-decay ETAs", () => {
+    expect(formatEta(75)).toBe("01:15");
+    expect(formatEta(3665)).toBe("1:01:05");
+    expect(formatEta(0)).toBe("");
+    expect(formatEta(-5)).toBe("");
+    expect(formatEta(100 * 3600)).toBe("");
+    expect(formatEta(1e9)).toBe("");
   });
 });

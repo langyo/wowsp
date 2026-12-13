@@ -135,6 +135,14 @@ export const DOWNLOAD_CARD_GRACE_MS = 400;
 /** Phases that mean "the pass is over". */
 const TERMINAL_PHASES = new Set(["done", "error"]);
 
+/** Phases where the transfer is finished and an atomic commit/installer is
+ *  running (or the pass already ended) — user cancel cannot abort these. */
+const NON_ABORTABLE_PHASES = new Set(["apply", "installing", "install", "done", "error"]);
+
+/** Phases that represent active transfer/commit work (outrank pre-transfer
+ *  verification and queued waiting on the single-slot card). */
+const ACTIVE_WORK_PHASES = new Set(["download", "apply", "installing", "install"]);
+
 /** One context's live pass. Absent = the context never ran this session. */
 export interface ResourcePass {
   kind: string;
@@ -169,6 +177,13 @@ export interface ResourcePass {
   /** True once the user asked to cancel; the rejection is then expected and
    *  must not read as a failure. */
   cancelling: boolean;
+  /** Monotonic per-pass identity (distinguishes restarts even inside 1 ms). */
+  runId: number;
+  /** Keep the floating card hidden while still in the pre-transfer `verify`
+   *  phase (used by automatic background ensure passes so offline/no-op
+   *  checks never pop a download card). Cleared on the first real transfer
+   *  tick (`queued` / `race` / `download` / `apply`). */
+  deferCard: boolean;
   /** When the pass started (ms) — the card's mount-grace reference. */
   startedAt: number;
   /** Wall clock of the newest update (ms) — orders concurrent passes. */
@@ -186,6 +201,12 @@ export function passPercent(pass: ResourcePass | null): number | null {
 /** True while the pass has not reported a terminal phase. */
 export function passLive(pass: ResourcePass | null): boolean {
   return pass != null && !TERMINAL_PHASES.has(pass.phase);
+}
+
+/** True while the pass can still accept a user cancel (busy, registry declares
+ *  a cancel verb, and not already in a non-abortable commit/install phase). */
+export function isPassAbortable(pass: ResourcePass | null): boolean {
+  return Boolean(pass && pass.busy && pass.cancellable && !NON_ABORTABLE_PHASES.has(pass.phase));
 }
 
 function specFor(kind: string): DownloadContextSpec | undefined {
@@ -235,6 +256,7 @@ export interface PassReport {
   segments?: number;
   percent?: number | null;
   error?: string | null;
+  deferCard?: boolean;
 }
 
 export const useDownloadsStore = defineStore("downloads", () => {
@@ -247,7 +269,8 @@ export const useDownloadsStore = defineStore("downloads", () => {
    *  The context stays the only transport subscriber; owners subscribe here,
    *  so there is still exactly ONE listener process-wide. */
   const tickHandlers = new Map<string, Set<(tick: DownloadProgress) => void>>();
-  let wired = false;
+  const handleBusTick = (tick: DownloadProgress) => noteTick(tick);
+  let nextRunId = 1;
 
   /** Subscribe an owner to its kind's raw ticks (owner-sourced contexts).
    *  Returns the detach. The handler runs AFTER the ledger fold, so an owner
@@ -267,22 +290,30 @@ export const useDownloadsStore = defineStore("downloads", () => {
 
   /** Wire the ONE bus registration this layer owns. Idempotent (the api
    *  module fans the transport listener out to every subscriber). */
+  /** Wire the ONE bus registration this layer owns. Idempotent via the api
+   *  module's handler Set; re-invoking on each `begin` also lets a transient
+   *  early-boot listen rejection recover automatically on the next pass. */
   function ensureWired(): void {
-    if (wired) return;
-    wired = true;
+    if (!api.listenDownloadProgress) return;
     try {
-      api.listenDownloadProgress?.((tick: DownloadProgress) => noteTick(tick));
+      api.listenDownloadProgress(handleBusTick);
     } catch {
-      // No transport (browser dev / older shell): passes still run through
-      // `track` and simply never receive byte ticks.
+      // No transport (browser dev / older shell): leave unwired so a later
+      // call can still attach if the bridge becomes available.
     }
   }
 
   /** Fold one bus tick into its context's pass. Only `bus`-sourced contexts
-   *  listen: an owner-driven batch computes its own overall number, and a tick
-   *  for a context nobody raised is ignored (no ghost cards). */
+   *  listen: an owner-driven batch computes its own overall number, silent
+   *  contexts ignore ticks, and a tick for an unraised or already-settled pass
+   *  is ignored (no ghost cards and no late error tick overwriting a neutral
+   *  user cancel). Terminal bus ticks (`done` / `error`) are also ignored for
+   *  bus-sourced passes: `settle()` owned by `track()` is the authoritative
+   *  terminal transition, so a pre-return `done`/`error` tick with zeroed
+   *  bytes never wipes the live bar or the fold-out snapshot before settle. */
   function noteTick(tick: DownloadProgress): void {
     const source = specFor(tick.kind)?.source ?? "bus";
+    if (source === "none") return;
     if (source === "owner") {
       // A batch owns its numbers; still forward the raw per-item tick so the
       // owner can fold it, but never touch the pass here.
@@ -297,8 +328,12 @@ export const useDownloadsStore = defineStore("downloads", () => {
       return;
     }
     const current = passes.value[tick.kind];
-    if (!current) return;
+    if (!current || !current.busy) return;
+    if (TERMINAL_PHASES.has(tick.phase)) return;
     const detail = tick.detail ?? {};
+    // A deferred background pass earns the floating card only once it leaves
+    // pre-transfer `verify` and enters a real transfer/install phase.
+    const reveal = current.deferCard && tick.phase !== "verify";
     passes.value = {
       ...passes.value,
       [tick.kind]: {
@@ -310,6 +345,7 @@ export const useDownloadsStore = defineStore("downloads", () => {
         segment: detail.segment ?? current.segment,
         segments: detail.segments ?? current.segments,
         error: tick.error ?? current.error,
+        deferCard: reveal ? false : current.deferCard,
         updatedAt: Date.now(),
       },
     };
@@ -319,7 +355,7 @@ export const useDownloadsStore = defineStore("downloads", () => {
    *  their own numbers; the ledger stays the single source the card reads. */
   function report(kind: string, patch: PassReport): void {
     const current = passes.value[kind];
-    if (!current) return;
+    if (!current || !current.busy) return;
     passes.value = {
       ...passes.value,
       [kind]: { ...current, ...patch, updatedAt: Date.now() },
@@ -327,10 +363,13 @@ export const useDownloadsStore = defineStore("downloads", () => {
   }
 
   /** Raise (or reset) one context's pass. Headline/step default from the
-   *  registry; an owner may override them through `report`. */
-  function begin(kind: string, phase = "queued", patch: PassReport = {}): void {
+   *  registry; an owner may override them through `report`. Defaults to
+   *  `verify` (honest pre-transfer resolution) — `queued` is only painted
+   *  when the Rust FIFO hub actually queues this job behind another transfer. */
+  function begin(kind: string, phase = "verify", patch: PassReport = {}): number {
     ensureWired();
     const now = Date.now();
+    const runId = nextRunId++;
     const label = patch.label ?? (specFor(kind)?.labelKey ? t(specFor(kind)!.labelKey!) : kind);
     passes.value = {
       ...passes.value,
@@ -349,17 +388,23 @@ export const useDownloadsStore = defineStore("downloads", () => {
         cancellable: specFor(kind)?.cancel != null,
         busy: true,
         cancelling: false,
+        runId,
+        deferCard: patch.deferCard ?? false,
         startedAt: now,
         updatedAt: now,
       },
     };
+    return runId;
   }
 
   /** Settle one context's pass. Terminal state stays in the ledger so the
-   *  shared card can fold out on it; a later `begin` overwrites it. */
-  function settle(kind: string, error: string | null): void {
+   *  shared card can fold out on it; a later `begin` overwrites it. When
+   *  `expectedRunId` is supplied, a stale caller can never settle a newer
+   *  pass of the same kind. */
+  function settle(kind: string, error: string | null, expectedRunId?: number): void {
     const current = passes.value[kind];
     if (!current) return;
+    if (expectedRunId !== undefined && current.runId !== expectedRunId) return;
     passes.value = {
       ...passes.value,
       [kind]: {
@@ -386,14 +431,28 @@ export const useDownloadsStore = defineStore("downloads", () => {
    * `quiet` suppresses the OUTCOME announcements only (the pass and its card
    * still run): boot-time lanes keep their historical silence about failures,
    * which are not the user's doing and would nag on every offline launch.
+   *
+   * `deferCard` keeps the floating card hidden until the backend leaves the
+   * initial `verify` phase for an actual transfer/install phase — so an
+   * automatic check that turns out to be up to date or offline never flashes
+   * a download card at all.
    */
   async function track<T>(
     kind: string,
     job: () => Promise<T>,
-    options: { quiet?: boolean } = {},
-  ): Promise<{ ok: boolean; value: T | null; error: string | null }> {
+    options: { quiet?: boolean; deferCard?: boolean } = {},
+  ): Promise<{ ok: boolean; value: T | null; error: string | null; cancelled: boolean }> {
+    const existing = passes.value[kind];
+    if (existing?.busy) {
+      return {
+        ok: false,
+        value: null,
+        error: "download already in flight",
+        cancelled: false,
+      };
+    }
     const spec = specFor(kind);
-    begin(kind);
+    const runId = begin(kind, "verify", { deferCard: options.deferCard ?? false });
     const startedAt = Date.now();
     let value: T | null = null;
     let error: string | null = null;
@@ -402,28 +461,48 @@ export const useDownloadsStore = defineStore("downloads", () => {
     } catch (e) {
       error = ipcErrorText(e);
     }
-    if (passes.value[kind]?.cancelling) {
+    const current = passes.value[kind];
+    // Only a rejected pass with a requested cancel counts as cancelled: if the
+    // backend already crossed into non-abortable commit/apply and succeeded
+    // (`error == null`), the install genuinely landed and must not read as cancelled.
+    const cancelled = error != null && current?.runId === runId && Boolean(current.cancelling);
+    if (cancelled) {
       // A user cancel is not a failure: the card folds quietly and no error
       // toast fires (the pass card's own cancel action was the intent).
       error = null;
     }
-    settle(kind, error);
-    if (!options.quiet) {
+    settle(kind, error, runId);
+    if (!options.quiet && !cancelled) {
       if (error) {
         toast.error(t("settings.downloadFailedDetail", { message: error }));
-      } else if (spec?.presentation === "card" && Date.now() - startedAt < DOWNLOAD_CARD_GRACE_MS) {
+      } else if (
+        spec?.presentation === "card" &&
+        !options.deferCard &&
+        Date.now() - startedAt < DOWNLOAD_CARD_GRACE_MS
+      ) {
         // The card never mounts inside the grace window — say it worked.
         const label = passes.value[kind]?.label ?? kind;
         toast.success(t("settings.downloadDone", { label }));
       }
     }
-    return { ok: error == null, value, error };
+    return { ok: error == null, value, error, cancelled };
+  }
+
+  /** Promote a deferred live pass onto the shared card (e.g. when a user
+   *  explicitly triggers an action that joins an already-running boot ensure). */
+  function revealCard(kind: string): void {
+    const current = passes.value[kind];
+    if (!current || !current.busy || !current.deferCard) return;
+    passes.value = {
+      ...passes.value,
+      [kind]: { ...current, deferCard: false, updatedAt: Date.now() },
+    };
   }
 
   /** Abort one running pass through its registry cancel verb. */
   async function cancel(kind: string): Promise<void> {
     const current = passes.value[kind];
-    if (!current || !current.busy || current.cancelling || !current.cancellable) return;
+    if (!current || current.cancelling || !isPassAbortable(current)) return;
     passes.value = { ...passes.value, [kind]: { ...current, cancelling: true } };
     try {
       await specFor(kind)?.cancel?.();
@@ -432,22 +511,32 @@ export const useDownloadsStore = defineStore("downloads", () => {
     }
   }
 
-  /** The pass the shared card shows: the newest LIVE card pass, else the
-   *  newest settled one (the fold-out snapshot). Null while every card
-   *  context is idle. */
+  /** The pass the shared card shows, ranked across three live tiers (each
+   *  broken by `CARD_KINDS` priority order so concurrent passes never
+   *  ping-pong): actively transferring/applying > resolving (`verify`/`race`)
+   *  > `queued`; else the newest settled pass that was actually presented.
+   *  Passes with `deferCard` still set stay invisible until revealed. */
   const cardPass = computed<ResourcePass | null>(() => {
-    let live: ResourcePass | null = null;
+    let workingLive: ResourcePass | null = null;
+    let resolvingLive: ResourcePass | null = null;
+    let queuedLive: ResourcePass | null = null;
     let settled: ResourcePass | null = null;
     for (const kind of CARD_KINDS) {
       const pass = passes.value[kind];
-      if (!pass) continue;
+      if (!pass || pass.deferCard) continue;
       if (pass.busy) {
-        if (!live || pass.updatedAt >= live.updatedAt) live = pass;
-      } else if (!settled || pass.updatedAt >= settled.updatedAt) {
+        if (ACTIVE_WORK_PHASES.has(pass.phase)) {
+          if (!workingLive) workingLive = pass;
+        } else if (pass.phase === "queued") {
+          if (!queuedLive) queuedLive = pass;
+        } else if (!resolvingLive) {
+          resolvingLive = pass;
+        }
+      } else if (!settled || pass.updatedAt > settled.updatedAt) {
         settled = pass;
       }
     }
-    return live ?? settled;
+    return workingLive ?? resolvingLive ?? queuedLive ?? settled;
   });
 
   /** True while any card context runs — the shared card's raise signal. */
@@ -497,6 +586,7 @@ export const useDownloadsStore = defineStore("downloads", () => {
     report,
     settle,
     track,
+    revealCard,
     cancel,
     passFor,
     busyFor,

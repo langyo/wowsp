@@ -184,6 +184,16 @@ const JOB_ID: &str = "data-pack";
 /// but nothing stops a second webview from calling it too.
 static REFRESH_ACTIVE: Mutex<bool> = Mutex::new(false);
 
+struct RefreshGuard;
+
+impl Drop for RefreshGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = REFRESH_ACTIVE.lock() {
+            *guard = false;
+        }
+    }
+}
+
 /// The `wowsp-data.json` manifest published alongside the dataset assets
 /// (publisher: `scripts/publish_data_pack.py`, snake_case keys — the
 /// attributes must never introduce a rename the publisher doesn't share).
@@ -380,34 +390,80 @@ pub fn get_ship_kit(realm: Option<String>) -> CommandResult<Option<String>> {
 /// manifest, skip what is already current, download + verify + cache what
 /// changed. Returns whether anything changed. Single-flight — a second
 /// concurrent call is a no-op success, not an error.
+/// Per-lane outcome of one data-pack refresh pass so `resources::refresh_resources`
+/// only stamps `checkedAt` for lanes that actually succeeded.
+pub(crate) struct DataLaneRefresh {
+    pub changed: bool,
+    pub kit_ok: bool,
+    pub shipdata_ok: bool,
+}
+
 #[tauri::command]
 pub async fn refresh_data_pack() -> CommandResult<bool> {
-    {
+    Ok(refresh_data_pack_lanes().await?.changed)
+}
+
+/// Single-flight refresh returning per-lane success flags for the unified
+/// resource ledger (`commands/resources.rs`).
+pub(crate) async fn refresh_data_pack_lanes() -> anyhow::Result<DataLaneRefresh> {
+    let _refresh_guard = {
         let mut guard = REFRESH_ACTIVE
             .lock()
             .map_err(|_| anyhow!("lock poisoned"))?;
         if *guard {
-            return Ok(false);
+            return Ok(DataLaneRefresh {
+                changed: false,
+                kit_ok: false,
+                shipdata_ok: false,
+            });
         }
         *guard = true;
-    }
-    let result = refresh_datasets().await;
-    if let Ok(mut guard) = REFRESH_ACTIVE.lock() {
-        *guard = false;
-    }
-    result.map_err(Into::into)
+        RefreshGuard
+    };
+    refresh_datasets().await
 }
 
 /// One pass over every dataset this shell knows. Each lane is independent:
 /// a failure (or a manifest that lacks the dataset) leaves the other lane's
 /// cache and every bundled fallback untouched.
-async fn refresh_datasets() -> anyhow::Result<bool> {
+async fn refresh_datasets() -> anyhow::Result<DataLaneRefresh> {
     let clients = super::network::HttpPair::build(|b| b)?;
     let manifest = fetch_manifest(&clients).await?;
-    let mut changed = refresh_kit_dataset(&manifest, &KIT_WG_LANE).await?;
-    changed |= refresh_kit_dataset(&manifest, &KIT_LESTA_LANE).await?;
-    changed |= refresh_shipdata_dataset(&manifest).await?;
-    Ok(changed)
+    let mut changed = false;
+    let mut last_err: Option<anyhow::Error> = None;
+
+    let mut run_lane = |label: &str, res: anyhow::Result<bool>| -> bool {
+        match res {
+            Ok(lane_changed) => {
+                changed |= lane_changed;
+                true
+            },
+            Err(e) => {
+                tracing::warn!(lane = label, error = %e, "data-pack lane failed");
+                last_err = Some(e);
+                false
+            },
+        }
+    };
+
+    let wg_ok = run_lane("kit-wg", refresh_kit_dataset(&manifest, &KIT_WG_LANE).await);
+    let lesta_ok = run_lane(
+        "kit-lesta",
+        refresh_kit_dataset(&manifest, &KIT_LESTA_LANE).await,
+    );
+    let shipdata_ok = run_lane("ship-gameparams", refresh_shipdata_dataset(&manifest).await);
+    let kit_ok = wg_ok || lesta_ok;
+
+    if !kit_ok && !shipdata_ok {
+        if let Some(e) = last_err {
+            return Err(e);
+        }
+    }
+    Ok(DataLaneRefresh {
+        changed,
+        kit_ok,
+        shipdata_ok,
+    })
 }
 
 async fn refresh_kit_dataset(manifest: &DataManifest, lane: &KitLane) -> anyhow::Result<bool> {
@@ -468,7 +524,7 @@ async fn refresh_shipdata_dataset(manifest: &DataManifest) -> anyhow::Result<boo
         // is not an error — the carried snapshot simply stays.
         return Ok(false);
     };
-    if shipdata_is_current(entry)? {
+    if shipdata_is_current(entry).await? {
         return Ok(false);
     }
     // The asset name becomes a URL path segment under data-latest.
@@ -503,10 +559,25 @@ async fn refresh_shipdata_dataset(manifest: &DataManifest) -> anyhow::Result<boo
     outcome
 }
 
-/// Whether the cached bundle already carries the manifest's content.
-fn shipdata_is_current(entry: &DatasetEntry) -> anyhow::Result<bool> {
+/// Pure filesystem core of [`shipdata_is_current`]: checks both sidecar sha256
+/// match AND full body sha256 integrity via [`shipdata_path_in`] so a corrupted
+/// non-empty zip with a matching sidecar is repaired on the next refresh.
+fn shipdata_is_current_in(dir: &Path, entry: &DatasetEntry) -> anyhow::Result<bool> {
+    let meta_matches =
+        shipdata_meta_in(dir)?.is_some_and(|m| m.sha256.eq_ignore_ascii_case(&entry.sha256));
+    if !meta_matches {
+        return Ok(false);
+    }
+    Ok(shipdata_path_in(dir)?.is_some())
+}
+
+/// Whether the cached bundle already carries the manifest's verified content.
+async fn shipdata_is_current(entry: &DatasetEntry) -> anyhow::Result<bool> {
     let dir = appdata::appdata_dir_path()?;
-    Ok(shipdata_meta_in(&dir)?.is_some_and(|m| m.sha256.eq_ignore_ascii_case(&entry.sha256)))
+    let entry = entry.clone();
+    tokio::task::spawn_blocking(move || shipdata_is_current_in(&dir, &entry))
+        .await
+        .map_err(|e| anyhow!("verify shipdata task: {e}"))?
 }
 
 /// The cached bundle's sidecar (None when absent or unparsable).
@@ -1125,5 +1196,38 @@ mod tests {
         assert!(install_kit_in(&dir, body, &entry(&"0".repeat(64)), &KIT_WG_LANE).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shipdata_is_current_in_rejects_missing_or_corrupt_zip() {
+        let dir = std::env::temp_dir().join(format!("wowsp-shipdata-cur-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // SHIPDATA_META / SHIPDATA_FILE live under the data-pack/ subdirectory.
+        fs::create_dir_all(dir.join("data-pack")).unwrap();
+        let good_bytes = b"PK\x03\x04fake-zip-payload";
+        let sha = sha256_hex(good_bytes);
+        let e = entry(&sha);
+        fs::write(
+            dir.join(SHIPDATA_META),
+            serde_json::to_string(&KitMeta {
+                sha256: sha.clone(),
+                version: e.version.clone(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        // Missing zip with matching sidecar → not current.
+        assert!(!shipdata_is_current_in(&dir, &e).unwrap());
+
+        // Corrupt non-empty zip with matching sidecar → not current (must self-repair).
+        fs::write(dir.join(SHIPDATA_FILE), b"corrupted-bytes").unwrap();
+        assert!(!shipdata_is_current_in(&dir, &e).unwrap());
+
+        // Verified zip with matching sidecar → current.
+        fs::write(dir.join(SHIPDATA_FILE), good_bytes).unwrap();
+        assert!(shipdata_is_current_in(&dir, &e).unwrap());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

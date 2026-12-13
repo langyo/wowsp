@@ -362,14 +362,17 @@ fn probe(id: &str, data: &Path, cache: &Path) -> Probe {
         },
         "res-pack" => {
             // The pack's stamp ({treeSha256, version}); size over its three
-            // sub-directories (an insights-only tree is not a pack).
+            // sub-directories, while presence stays keyed on `models/` alone
+            // (matching `get_res_status` — an insights-only tree is not a pack).
             let stamp: Option<serde_json::Value> = read_json(&cache.join(".res-version.json"));
-            let size: u64 = ["models", "dogtags", "insights"]
-                .iter()
-                .map(|d| dir_size(&cache.join(d)))
-                .sum();
+            let models_size = dir_size(&cache.join("models"));
+            let size: u64 = models_size
+                + ["dogtags", "insights"]
+                    .iter()
+                    .map(|d| dir_size(&cache.join(d)))
+                    .sum::<u64>();
             Probe {
-                present: size > 0,
+                present: models_size > 0,
                 version: stamp
                     .as_ref()
                     .and_then(|v| v["version"].as_str().map(String::from)),
@@ -542,18 +545,23 @@ fn refresh_plan(ids: Option<&[String]>) -> RefreshPlan {
 pub async fn refresh_resources(ids: Option<Vec<String>>) -> CommandResult<Vec<String>> {
     let plan = refresh_plan(ids.as_deref());
     let mut done: Vec<String> = Vec::new();
-    let mut data_touched = false;
+    let mut kit_touched = false;
+    let mut shipdata_touched = false;
     let mut res_touched = false;
 
     if plan.data_lane {
-        match super::data_pack::refresh_data_pack().await {
-            Ok(_) => data_touched = true,
+        match super::data_pack::refresh_data_pack_lanes().await {
+            Ok(outcome) => {
+                kit_touched = outcome.kit_ok;
+                shipdata_touched = outcome.shipdata_ok;
+            },
             Err(e) => tracing::warn!(error = %e, "resource refresh: data lane failed"),
         }
     }
     if plan.res_check {
         match super::model_pack::check_res_update().await {
-            Ok(_) => res_touched = true,
+            Ok(upd) if upd.latest_tree_sha256.is_some() => res_touched = true,
+            Ok(_) => tracing::warn!("resource refresh: res manifest unreachable"),
             Err(e) => tracing::warn!(error = %e, "resource refresh: res check failed"),
         }
     }
@@ -567,8 +575,10 @@ pub async fn refresh_resources(ids: Option<Vec<String>>) -> CommandResult<Vec<St
         }
     }
 
-    if data_touched {
+    if kit_touched {
         done.push("data-kit".into());
+    }
+    if shipdata_touched {
         done.push("data-ship-gameparams".into());
     }
     if res_touched {
@@ -802,5 +812,18 @@ mod tests {
         assert_eq!(upd.kind, "update");
         assert_eq!(upd.channel, "app");
         assert_eq!(upd.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn res_pack_probe_ignores_insights_only_cache() {
+        let data = TempDir::new("data-ins");
+        let cache = TempDir::new("cache-ins");
+        fs::create_dir_all(cache.0.join("insights")).unwrap();
+        fs::write(cache.0.join("insights/index.json"), [0u8; 32]).unwrap();
+
+        let rows = status_in(&data.0, &cache.0);
+        let pack = rows.iter().find(|r| r.id == "res-pack").unwrap();
+        assert!(!pack.present, "insights-only cache must not report present");
+        assert_eq!(pack.size_bytes, 32);
     }
 }

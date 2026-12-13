@@ -113,10 +113,14 @@ The shared card's contract:
   while the current item has no fraction the number floors at `done / total`
   instead of "unknown" — completed items are facts, so the bar only ever moves
   forward and never flips to the indeterminate slide at an item boundary.
-- **Mount grace** (`DOWNLOAD_CARD_GRACE_MS`, 400 ms): a pass that lands inside
-  it never mounts the card — its outcome is the toast instead (a
-  flash-in/flash-out reads as a glitch, and "already current" is the most
-  common shape).
+- **Mount grace** (`DOWNLOAD_CARD_GRACE_MS`, 400 ms) and **deferred boot cards**:
+  a pass that lands inside the grace window never mounts the card — its outcome
+  is the toast instead (a flash-in/flash-out reads as a glitch, and "already
+  current" is the most common shape). Background ensure passes (`deferCard`)
+  additionally keep the card hidden during pre-transfer verification so an
+  already-present or offline check never flashes a phantom download card — the
+  card raises only once a real transfer phase (`queued`/`race`/`download`/`apply`)
+  begins.
 - **Fold-out, not snap-away**: the terminal pass keeps the card mounted for the
   leave transition, serving a frozen snapshot (real text, real progress).
 - **One cancel**: only a context that declares a registry cancel verb offers

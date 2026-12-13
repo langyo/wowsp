@@ -129,30 +129,41 @@ export const useUpdaterStore = defineStore("updater", () => {
    *  gates on `portableResolved` so it cannot resolve before the probe
    *  lands; a missing command (browser dev / older shell) resolves to false,
    *  i.e. normal-build behavior. Never throws. */
-  async function probePortable(): Promise<void> {
-    try {
-      portable.value = await invoke<boolean>("is_portable");
-    } catch {
-      portable.value = false;
-    }
-    // The probe has landed either way — portable-specific UI may resolve now.
-    portableResolved.value = true;
+  let portablePromise: Promise<void> | null = null;
+  let initPromise: Promise<void> | null = null;
+
+  function probePortable(): Promise<void> {
+    if (portablePromise) return portablePromise;
+    portablePromise = (async () => {
+      try {
+        portable.value = await invoke<boolean>("is_portable");
+      } catch {
+        portable.value = false;
+      }
+      // The probe has landed either way — portable-specific UI may resolve now.
+      portableResolved.value = true;
+    })();
+    return portablePromise;
   }
 
-  async function init() {
-    // The desktop init path needs the portable flag before its delayed
-    // passes read it; every surface's boot also probes directly (AppShell).
-    await probePortable();
-    // The unified download context owns the bus registration (one listener for
-    // every kind); this store no longer binds one of its own.
-    downloads.ensureWired();
-    // Read the startup reconciliation's verdict (desktop only — the
-    // commands are windows-gated; absent in browser dev mode).
-    try {
-      stranded.value = await invoke<UpdateStrandedInfo | null>(RPC.update_stranded_info);
-    } catch {
-      stranded.value = null;
-    }
+  function init(): Promise<void> {
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      // The desktop init path needs the portable flag before its delayed
+      // passes read it; every surface's boot also probes directly (AppShell).
+      await probePortable();
+      // The unified download context owns the bus registration (one listener for
+      // every kind); this store no longer binds one of its own.
+      downloads.ensureWired();
+      // Read the startup reconciliation's verdict (desktop only — the
+      // commands are windows-gated; absent in browser dev mode).
+      try {
+        stranded.value = await invoke<UpdateStrandedInfo | null>(RPC.update_stranded_info);
+      } catch {
+        stranded.value = null;
+      }
+    })();
+    return initPromise;
   }
 
   /** The recovery card's 干净重装: re-run the installer the stranded
@@ -242,13 +253,19 @@ export const useUpdaterStore = defineStore("updater", () => {
     // context's pass therefore stays BUSY through the hand-off (it is settled
     // by the process exiting), which is exactly what keeps the card and the
     // AboutModal pill up while the spawn happens.
-    const outcome = await downloads.track("update", () => invoke(RPC.update_download, {}));
-    if (outcome.ok) return;
-    const msg = outcome.error ?? "";
-    if (msg.includes("update cancelled")) {
+    const outcome = await downloads.track("update", () => invoke(RPC.update_download, {}), {
+      quiet: true,
+    });
+    if (outcome.cancelled) {
       // A user cancel is not a failure: the Rust side kept the part file as
       // the resume base. Read it as "not now" — dismiss the prompt for the
       // session like 稍后 would.
+      dismissed.value = true;
+      return;
+    }
+    if (outcome.ok) return;
+    const msg = outcome.error ?? "";
+    if (msg.includes("update cancelled")) {
       dismissed.value = true;
     } else {
       error.value = msg;

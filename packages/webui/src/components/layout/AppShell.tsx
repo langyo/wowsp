@@ -271,6 +271,15 @@ export default defineComponent({
       // path.
       if (!import.meta.env.DEV) {
         void cacheStore.init();
+        if (!mobileApp) {
+          // Local-only dogtag wiring right at boot (no network, no download
+          // card): ensures a present pack serves updated dogtags immediately
+          // even while the app-update check is pending or deferred.
+          void api
+            .resCacheRoot()
+            .then((root) => (root ? initDogtagPack(async () => root) : undefined))
+            .catch(() => {});
+        }
         // Ship-data hot updates (the `data-latest` release): a few KB,
         // silent, fire-and-forget — the bundled assets serve until this
         // lands and every failure (offline, mirror hiccup, older shell)
@@ -317,49 +326,51 @@ export default defineComponent({
               // waits for the post-update restart.
               return;
             }
-            // Dog-tag assets prefer the cached pack (models + dogtags ship
-            // as one content-addressed pack); the bundled snapshot serves
-            // while the pack is absent. The ensure pass runs through the
-            // cache store, i.e. inside the unified download context, so its
-            // bytes render on the shared top-right card (the shell's two
-            // loaders ride the SMALL same pass — one wins).
-            void initDogtagPack(() => cacheStore.ensure()).catch(() => {});
             const status = await api.getResStatus();
-            // Ship GLBs are pruned from the production dist, so every
-            // model URL resolves through the pack cache root — wire it
-            // even when the pack is present (local-only, no manifest
-            // fetch; missing packs wire through the ensure flow below).
-            void api
-              .resCacheRoot()
-              .then((root) => (root ? initModelPack(async () => root) : undefined))
-              .catch(() => {});
-            if (!status.present) {
-              await initModelPack(() => cacheStore.ensure());
+            if (status.present) {
+              // The resource pack is already on disk: wire BOTH models and
+              // dogtags straight from the local cache root (no network, no
+              // ensure pass, no top-right download card).
+              const root = await api.resCacheRoot().catch(() => null);
+              if (root) {
+                void initDogtagPack(async () => root).catch(() => {});
+                void initModelPack(async () => root).catch(() => {});
+              }
+              // Refresh the remote manifest silently so the resources panel's
+              // banner (and post-app-update prompt below) has fresh info.
+              await cacheStore.refreshUpdates();
+              // First boot after an app update (the installer's relaunch —
+              // the last-run version moved): the pack stood down while the
+              // update was pending, so ask for its catch-up now instead of
+              // waiting for the user to find the panel. A normal boot (same
+              // version) stays silent — the resources-panel banner suffices;
+              // a first-ever boot has no previous version to compare.
+              const currentVersion = await getVersion().catch(() => null);
+              if (
+                currentVersion &&
+                prevRunVersion &&
+                prevRunVersion !== currentVersion &&
+                cacheStore.anyUpdateAvailable
+              ) {
+                void cacheStore.offerUpdatePrompt();
+              }
               return;
             }
-            // Present (or status unavailable): refresh the remote manifest
-            // so the resources panel's banner is ready when it opens.
-            await cacheStore.refreshUpdates();
-            // First boot after an app update (the installer's relaunch —
-            // the last-run version moved): the pack stood down while the
-            // update was pending, so ask for its catch-up now instead of
-            // waiting for the user to find the panel. A normal boot (same
-            // version) stays silent — the resources-panel banner suffices;
-            // a first-ever boot has no previous version to compare.
-            const currentVersion = await getVersion().catch(() => null);
-            if (
-              currentVersion &&
-              prevRunVersion &&
-              prevRunVersion !== currentVersion &&
-              cacheStore.anyUpdateAvailable
-            ) {
-              void cacheStore.offerUpdatePrompt();
-            }
+            // Pack is genuinely absent (lite install / wiped cache): pull it
+            // once and share that single ensure pass across both loaders.
+            void initDogtagPack(() => cacheStore.ensure()).catch(() => {});
+            await initModelPack(() => cacheStore.ensure());
           } catch {
-            // Older shell / offline — fall back to the unconditional
-            // ensure so the pack still wires up (it serves whatever is on
-            // disk when the network is unreachable).
-            void initModelPack(() => cacheStore.ensure()).catch(() => {});
+            // Older shell / status command failed — prefer the local-only root
+            // first so a present pack still never triggers a download card.
+            const root = await api.resCacheRoot().catch(() => null);
+            if (root) {
+              void initDogtagPack(async () => root).catch(() => {});
+              void initModelPack(async () => root).catch(() => {});
+            } else {
+              void initDogtagPack(() => cacheStore.ensure()).catch(() => {});
+              void initModelPack(() => cacheStore.ensure()).catch(() => {});
+            }
           }
         })();
       }

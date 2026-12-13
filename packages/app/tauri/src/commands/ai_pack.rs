@@ -733,7 +733,22 @@ pub async fn ai_pack_download(app: AppHandle) -> CommandResult<()> {
     download_hub::clear_pending(kind::AI_MODELS, JOB_ID);
     let cache = paths::ensure_cache_dir()?;
     let installed = local_status(&cache);
-    let (manifest, _endpoint, manifest_sha, key_id) = fetch_manifest().await?;
+    emit(
+        Some(&app),
+        phase::VERIFY,
+        0,
+        0,
+        Some(serde_json::json!({ "file": MANIFEST_NAME })),
+        None,
+    );
+    let (manifest, _endpoint, manifest_sha, key_id) = tokio::select! {
+        biased;
+        () = download_hub::cancelled_scope(kind::AI_MODELS, JOB_ID) => {
+            download_hub::clear_pending(kind::AI_MODELS, JOB_ID);
+            return Err(anyhow!("AI model pack download cancelled").into());
+        },
+        res = fetch_manifest() => res?,
+    };
     if let Some(installed_seq) = installed.seq {
         if manifest.seq < installed_seq {
             return Err(anyhow!(
