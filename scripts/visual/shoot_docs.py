@@ -117,13 +117,25 @@ VIEWS: list[dict] = [
     # before the WG round-trips land — a shell-only condition matches a
     # "0 ships · 0 battles" frame. A table row only exists with loaded
     # ships, and the donut proves the distribution block drew.
+    #
+    # The career card is a SEPARATE request from the ship lists, and it is
+    # the SLOW one: a zh-CN pass shipped a dashboard whose ships had landed
+    # while every career KPI still read "—". Its battle total is the
+    # discriminator — empty/0 means the account query has not resolved — so
+    # the condition also requires a real figure there.
     {
         "stem": "dashboard",
         "route": "/",
         "ready": "document.querySelector('.dashboard-view__content') !== null"
                  " && document.querySelector('.dash-ship-table__row') !== null"
-                 " && document.querySelector('.dashboard-view__dist .hk-donut') !== null",
-        "timeout": 180.0,
+                 " && document.querySelector('.dashboard-view__dist .hk-donut') !== null"
+                 " && (function(){"
+                 "var n=document.querySelector('.stats-card__battles-total');"
+                 "if(!n)return false;"
+                 "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
+                 "return t.length>0 && Number(t)>0;"
+                 "})()",
+        "timeout": 300.0,
     },
     # The career card exists only after the request resolved, the pending
     # row must be gone, and a ship row proves the per-ship list rendered
@@ -133,7 +145,13 @@ VIEWS: list[dict] = [
         "route": "/lookup?name=langyo&realm=asia",
         "ready": "document.querySelector('.lookup-view__result') !== null"
                  " && document.querySelector('.lookup-view__pending') === null"
-                 " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null",
+                 " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null"
+                 " && (function(){"
+                 "var n=document.querySelector('.stats-card__battles-total');"
+                 "if(!n)return false;"
+                 "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
+                 "return t.length>0 && Number(t)>0;"
+                 "})()",
         "timeout": 150.0,
     },
     # tech-tree is the default mode; .ship-card only exists in grid mode.
@@ -722,12 +740,17 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     clear_blocking_cards(d, 5.0)
     clear_titlebar_toasts(d, 1.5)
     # The renderer-side capture never sees the OS cursor, so no hover tooltip
-    # can leak in; dropping webview focus still keeps focus rings out.
+    # can leak in; dropping webview focus still keeps focus rings and
+    # typeahead suggestion lists (the lookup history dropdown) out of frame.
     d.eval(
         "(function(){var a=document.activeElement;"
-        "if(a&&typeof a.blur==='function')a.blur();})()"
+        "if(a&&typeof a.blur==='function')a.blur();"
+        # Escape closes an already-open suggestion popover that a blur alone
+        # leaves behind (the lookup history list is focus-driven).
+        "var ev=new KeyboardEvent('keydown',{key:'Escape',bubbles:true});"
+        "document.body.dispatchEvent(ev);})()"
     )
-    time.sleep(0.3)
+    time.sleep(0.4)
     raw_name = raw_stem(docs_lang, stem, theme_suffix)
     path = capture_best(d, raw_name)
     # Self-healing: the conflict scan lands seconds after the reload (the card
@@ -769,6 +792,35 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     return path
 
 
+# The career KPIs (winrate / battle total) are the slowest request on the
+# dashboard: a cold locale load can take minutes on a slow WG round-trip, and
+# a capture that beats it ships a dashboard of em dashes. Readiness therefore
+# requires a non-zero battle total (see VIEWS), and each session warms the
+# dashboard FIRST so the 5-minute TTL covers the capture pass.
+WARMUP_READY = (
+    "(function(){"
+    "var n=document.querySelector('.stats-card__battles-total');"
+    "if(!n)return false;"
+    "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
+    "return t.length>0 && Number(t)>0;"
+    "})()"
+)
+
+
+def warm_up_dashboard(d: WowspDriver, sig: Signals, label: str) -> None:
+    """Load the dashboard once so its WG round-trips land before any capture.
+
+    Route order starts with the dashboard anyway; warming it up front means a
+    slow first load is paid here (with a generous budget) instead of starving
+    the capture's own readiness wait. Failure is non-fatal — the capture's
+    readiness retry still applies.
+    """
+    d.goto("/")
+    ok = sig.wait_for(d, WARMUP_READY, timeout=300.0, label=f"{label} warmup")
+    if ok:
+        print(f"   {label}: career data warm", flush=True)
+
+
 def capture_all(d: WowspDriver, locales: dict[str, str],
                 themes: list[tuple[str, str, str]],
                 views: list[dict] | None = None) -> None:
@@ -781,6 +833,7 @@ def capture_all(d: WowspDriver, locales: dict[str, str],
                 flush=True,
             )
             switch_session(d, sig, ui_locale, theme_mode)
+            warm_up_dashboard(d, sig, f"{docs_lang}{theme_suffix}")
             for view in views:
                 capture_view(d, sig, docs_lang, view, theme_suffix)
     if MISSED:
