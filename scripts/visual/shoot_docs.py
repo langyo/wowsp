@@ -169,7 +169,12 @@ VIEWS: list[dict] = [
                  " && document.querySelector('.lookup-view__pending') === null"
                  " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null",
         "quality": CAREER_DATA,
-        "timeout": 150.0,
+        # A failed WG query leaves the page with no pending row and no result;
+        # sitting out a long budget on that dead page is pure waste. The
+        # shorter timeout makes the retry loop turn over quickly instead, and
+        # the quality_budget below still bounds the total.
+        "timeout": 60.0,
+        "quality_budget": 420.0,
     },
     # tech-tree is the default mode; .ship-card only exists in grid mode.
     {
@@ -751,6 +756,13 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     # so a persistently broken endpoint still falls through to a capture
     # instead of stopping the run.
     quality = view.get("quality")
+    # The career card can render with real data or with em dashes, depending
+    # on whether the WG round-trip answered fully at that moment — the
+    # endpoint flips between a full payload and one without statistics.pvp
+    # (logged as hidden=true) several times a minute, and sometimes answers
+    # nothing at all. Re-issue the view until it lands the full payload,
+    # bounded by the quality budget so a persistently broken endpoint still
+    # falls through to a capture instead of stopping the run.
     deadline = time.monotonic() + view.get("quality_budget", 240.0)
     timeout = view.get("timeout", 120.0)
     ok = False
@@ -759,18 +771,26 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
         attempt += 1
         ok = sig.wait_for(d, cond, timeout=timeout,
                           label=f"{label} ready" + (f" (attempt {attempt})" if attempt > 1 else ""))
-        if not ok:
+        if ok:
+            if quality is None:
+                break
+            full = sig.wait_for(d, f"({quality}) && ({MOUNTED})", timeout=8.0,
+                                label=f"{label} data check")
+            if full:
+                break
+            if time.monotonic() >= deadline:
+                print(f"   ?? {label}: data still incomplete after "
+                      f"{attempt} attempt(s), capturing as-is", flush=True)
+                MISSED.append(f"{label} incomplete-data")
+                break
+        elif time.monotonic() >= deadline:
+            # Never became ready and the retry budget is spent: ship whatever
+            # the page shows (the route gate below still guards the name).
+            MISSED.append(label)
             break
-        if quality is None:
-            break
-        full = sig.wait_for(d, f"({quality}) && ({MOUNTED})", timeout=8.0,
-                            label=f"{label} data check")
-        if full:
-            break
-        if time.monotonic() >= deadline:
-            print(f"   ?? {label}: data still incomplete after "
-                  f"{attempt} attempt(s), capturing as-is", flush=True)
-            MISSED.append(f"{label} incomplete-data")
+        elif quality is None:
+            # No data quality to chase — the caller's single re-attempt (below)
+            # is the historical behaviour for plain views.
             break
         reach()
         time.sleep(1.5)
