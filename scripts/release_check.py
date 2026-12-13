@@ -27,8 +27,9 @@ Usage:
 Exit codes:
   0  every job green (or queued-and-waived on record)
   1  a code-level failure — fix it, never tag around it
-  2  inconclusive: a job was still queued/running past the budget (rerun or
-     waive on record with --waive-queued)
+  2  inconclusive: a job was still queued/running past the budget (rerun, or
+     waive the never-started jobs on record with --waive-queued — a job that
+     IS running is never waivable, its verdict simply does not exist yet)
 
 All network access goes through the `gh` CLI against api.github.com; this
 script performs no direct HTTP. `just release-check` wraps the same script.
@@ -59,7 +60,11 @@ FAIL_CONCLUSIONS = {
     "startup_failure",
     "stale",
 }
-PENDING_STATUSES = {"queued", "in_progress", "requested", "waiting", "pending"}
+# A job that never started is the §8.2 environmental class (runner
+# congestion); a job that is running carries no verdict yet and must never be
+# waived -- the release gate waits for it either way.
+QUEUED_STATUSES = {"queued", "requested", "waiting", "pending"}
+RUNNING_STATUSES = {"in_progress"}
 
 
 def eprint(*args: object) -> None:
@@ -89,9 +94,10 @@ def gh(args: list[str]) -> str:
 
 
 def classify(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """Split the run's jobs into failed / pending / ok names (pure)."""
+    """Split the run's jobs into failed / running / queued / ok names (pure)."""
     failed: list[str] = []
-    pending: list[str] = []
+    running: list[str] = []
+    queued: list[str] = []
     ok: list[str] = []
     for job in jobs:
         name = str(job.get("name") or job.get("display_id") or "?")
@@ -101,22 +107,31 @@ def classify(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
             failed.append(name)
         elif conclusion in OK_CONCLUSIONS:
             ok.append(name)
-        elif status in PENDING_STATUSES or not conclusion:
-            pending.append(name)
+        elif status in RUNNING_STATUSES:
+            running.append(name)
+        elif status in QUEUED_STATUSES or not conclusion:
+            queued.append(name)
         else:
             # An unknown terminal conclusion must not pass silently.
             failed.append(f"{name} ({conclusion or status or 'unknown'})")
-    return {"failed": failed, "pending": pending, "ok": ok}
+    return {"failed": failed, "running": running, "queued": queued, "ok": ok}
 
 
 def verdict(
     jobs: list[dict[str, Any]], *, waive_queued: bool
 ) -> tuple[int, dict[str, list[str]]]:
-    """Map a job list to (exit code, classification). Pure."""
+    """Map a job list to (exit code, classification). Pure.
+
+    A running job is never waivable: its verdict simply does not exist yet.
+    Only a job that never left the queue can be waived as the §8.2
+    environmental class.
+    """
     parts = classify(jobs)
     if parts["failed"]:
         return 1, parts
-    if parts["pending"]:
+    if parts["running"]:
+        return 2, parts
+    if parts["queued"]:
         return (0 if waive_queued else 2), parts
     return 0, parts
 
@@ -183,7 +198,7 @@ def snapshot(run_id: str) -> dict[str, Any]:
     parts = classify(run.get("jobs") or [])
     print(
         f"  ... {len(parts['ok'])} ok / {len(parts['failed'])} failed / "
-        f"{len(parts['pending'])} pending",
+        f"{len(parts['running'])} running / {len(parts['queued'])} queued",
         flush=True,
     )
     return run
@@ -199,7 +214,8 @@ def wait_for(run_id: str, minutes: float) -> dict[str, Any]:
     deadline = time.monotonic() + minutes * 60
     while True:
         run = snapshot(run_id)
-        if not classify(run.get("jobs") or [])["pending"]:
+        parts = classify(run.get("jobs") or [])
+        if not parts["running"] and not parts["queued"]:
             return run
         if time.monotonic() >= deadline:
             return run
@@ -266,7 +282,8 @@ def report(run: dict[str, Any], args: argparse.Namespace) -> int:
                     "url": run.get("url"),
                     "head": run.get("headSha"),
                     "failed": parts["failed"],
-                    "pending": parts["pending"],
+                    "running": parts["running"],
+                    "queued": parts["queued"],
                     "ok": parts["ok"],
                 },
                 indent=2,
@@ -276,10 +293,12 @@ def report(run: dict[str, Any], args: argparse.Namespace) -> int:
     print_table(run)
     if parts["failed"]:
         print("FAILED (code-level, never waivable): " + ", ".join(parts["failed"]))
-    if parts["pending"]:
+    if parts["running"]:
+        print("STILL RUNNING (no verdict yet, never waivable): " + ", ".join(parts["running"]))
+    if parts["queued"]:
         print(
-            "STILL PENDING (AGENTS.md section 8.2 environmental class): "
-            + ", ".join(parts["pending"])
+            "STILL QUEUED (AGENTS.md section 8.2 environmental class): "
+            + ", ".join(parts["queued"])
         )
     if code == 0:
         print(f"GREEN - tag this exact commit: {run.get('headSha')}")
@@ -307,7 +326,7 @@ def self_test() -> int:
             ],
             False,
             0,
-            {"failed": [], "pending": [], "ok": ["Rust (windows)", "Frontend (ubuntu)", "Type escape hatches"]},
+            {"failed": [], "running": [], "queued": [], "ok": ["Rust (windows)", "Frontend (ubuntu)", "Type escape hatches"]},
         ),
         (
             "code-level failure outranks a queued job",
@@ -317,28 +336,35 @@ def self_test() -> int:
             ],
             False,
             1,
-            {"failed": ["Rust (windows)"], "pending": ["Type escape hatches"], "ok": []},
+            {"failed": ["Rust (windows)"], "running": [], "queued": ["Type escape hatches"], "ok": []},
         ),
         (
             "queued job is inconclusive",
             [job("Type escape hatches", "queued", None)],
             False,
             2,
-            {"failed": [], "pending": ["Type escape hatches"], "ok": []},
+            {"failed": [], "running": [], "queued": ["Type escape hatches"], "ok": []},
         ),
         (
             "queued job waived on record",
             [job("Type escape hatches", "queued", None)],
             True,
             0,
-            {"failed": [], "pending": ["Type escape hatches"], "ok": []},
+            {"failed": [], "running": [], "queued": ["Type escape hatches"], "ok": []},
+        ),
+        (
+            "a running job is never waivable",
+            [job("Rust (windows)", "in_progress", None)],
+            True,
+            2,
+            {"failed": [], "running": ["Rust (windows)"], "queued": [], "ok": []},
         ),
         (
             "unknown terminal conclusion fails closed",
             [job("Mystery", "completed", "weird")],
             False,
             1,
-            {"failed": ["Mystery (weird)"], "pending": [], "ok": []},
+            {"failed": ["Mystery (weird)"], "running": [], "queued": [], "ok": []},
         ),
     ]
     failures = 0
