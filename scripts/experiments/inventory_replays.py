@@ -8,7 +8,11 @@ prediction of batch-ingest compatibility (decoder method tables cover
 
 Usage:
   python scripts/experiments/inventory_replays.py [dirs ...]
-Defaults to the Steam install replays folder + the Downloads replay.
+
+Directories are scanned as given. With none on the command line the script
+falls back to ``WOWSP_REPLAY_DIR`` (environment or the git-ignored repo-root
+``.env``) and then to the auto-detected install's ``replays/`` folder; the
+``~/Downloads`` folder is only added when it actually contains replays.
 """
 
 from __future__ import annotations
@@ -19,10 +23,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-DEFAULT_DIRS = [
-    Path(r"D:/SteamLibrary/steamapps/common/World of Warships/replays"),
-    Path.home() / "Downloads",
-]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
+import env_paths  # noqa: E402  (scripts/utils is not a package)
 
 # Ship-class tag: chars 3-4 of the vehicle code (e.g. PASB108 -> SB).
 CLASS_TAGS = {
@@ -57,8 +59,34 @@ def ship_class(vehicle: str | None) -> str:
     return CLASS_TAGS.get(vehicle[2:4], "unknown")
 
 
+def default_dirs() -> list[Path]:
+    """The replay folders to scan when none were given on the command line."""
+    dirs: list[Path] = []
+    try:
+        dirs.append(
+            env_paths.resolve_dir(
+                None,
+                what="the replays folder",
+                flag="[dirs ...]",
+                env_key=env_paths.REPLAY_DIR_ENV,
+                detect=env_paths.replay_dir_detector(),
+            )
+        )
+    except env_paths.MissingPath:
+        pass  # no install anywhere — the Downloads sweep may still find replays
+    downloads = Path.home() / "Downloads"
+    if downloads.is_dir() and any(downloads.glob("*.wowsreplay")):
+        dirs.append(downloads)
+    return dirs
+
+
 def main() -> int:
-    roots = [Path(a) for a in sys.argv[1:]] or DEFAULT_DIRS
+    roots = [Path(a) for a in sys.argv[1:]] or default_dirs()
+    if not roots:
+        env_paths.die(
+            "no replay folder to scan — pass [dirs ...] or set "
+            f"{env_paths.REPLAY_DIR_ENV} (environment or .env)"
+        )
     rows = []
     for root in roots:
         if not root.is_dir():

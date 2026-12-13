@@ -10,21 +10,26 @@ archived (same relative path + same size). Safe to run repeatedly.
 
 Usage:
   python scripts/experiments/archive_replays.py [--src DIR] [--dst DIR] [--dry-run]
-Default source: the Steam install's replays folder.
+
+Source resolution, first hit wins: ``--src``, then ``WOWSP_REPLAY_DIR``
+(environment or the git-ignored repo-root ``.env``), then the detected
+install's ``replays/`` folder.
 """
 
 from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 from pathlib import Path
 
-DEFAULT_SRC = Path(r"D:/SteamLibrary/steamapps/common/World of Warships/replays")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
+import env_paths  # noqa: E402  (scripts/utils is not a package)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--src", type=Path, default=DEFAULT_SRC, help="game replays folder")
+    p.add_argument("--src", type=Path, help="game replays folder (or WOWSP_REPLAY_DIR)")
     p.add_argument(
         "--dst",
         type=Path,
@@ -34,27 +39,34 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
 
-    if not args.src.is_dir():
-        print(f"source not found: {args.src}")
-        return 2
+    try:
+        src = env_paths.resolve_dir(
+            args.src,
+            what="the replays folder",
+            flag="--src",
+            env_key=env_paths.REPLAY_DIR_ENV,
+            detect=env_paths.replay_dir_detector(),
+        )
+    except env_paths.MissingPath as exc:
+        env_paths.die(str(exc))
 
-    replays = sorted(args.src.rglob("*.wowsreplay"))
+    replays = sorted(src.rglob("*.wowsreplay"))
     new, kept = [], 0
-    for src in replays:
-        rel = src.relative_to(args.src)
+    for replay in replays:
+        rel = replay.relative_to(src)
         dst = args.dst / rel
-        if dst.is_file() and dst.stat().st_size == src.stat().st_size:
+        if dst.is_file() and dst.stat().st_size == replay.stat().st_size:
             kept += 1
             continue
-        new.append((src, dst))
+        new.append((replay, dst))
 
     print(f"archive {args.dst}")
     print(f"  source replays: {len(replays)} (already archived {kept}, new {len(new)})")
-    for src, dst in new:
-        print(f"  + {src.relative_to(args.src)}")
+    for replay, dst in new:
+        print(f"  + {replay.relative_to(src)}")
         if not args.dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
+            shutil.copy2(replay, dst)
     if args.dry_run:
         print("(dry run — nothing copied)")
     else:

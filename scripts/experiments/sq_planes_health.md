@@ -1,11 +1,11 @@
 # receive_squadronPlanesHealth u64 — packing cracked
 
 **Status: SOLVED.** Validated on the reference capture
-`D:\SteamLibrary\...\replays\14.5.0.0\20250708_192303_PJSA108-Shokaku_37_Ridge.wowsreplay`
-(client 14.5.0, Shokaku CV recorder, full 20-min battle): **815 synchronized
-(packed u64, hp float) samples across 167 squadrons — 0 violations**; 155
-fresh death transitions all consistent; 3,825 digit instances use only
-{1, 2, 4}.
+`20250708_192303_PJSA108-Shokaku_37_Ridge.wowsreplay` (client 14.5.0, Shokaku
+CV recorder, full 20-min battle, read from the local replay corpus — point
+`WOWSP_TEST_REPLAY_DIR` at it): **815 synchronized (packed u64, hp float)
+samples across 167 squadrons — 0 violations**; 155 fresh death transitions all
+consistent; 3,825 digit instances use only {1, 2, 4}.
 
 Reproducer: `cargo test -p wowsp_replay_core dump_sq_planes_health_series`
 (corpus probe added in `packages/app/replay_core/src/packets/tests.rs`, writes

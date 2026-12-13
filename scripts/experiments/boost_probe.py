@@ -1,18 +1,41 @@
 
 #!/usr/bin/env python
 """E27e boost-signal probe: aggregate changeThrottleMode / squadronNotify /
-squadronOutOfFuel / dropJato across every CV replay in the Steam replays
-folder, and cross-reference throttle windows against the healForsage
-consumable brackets. Standalone (pycryptodome), mirrors packets.rs framing."""
-import struct, sys, zlib, glob, os, json
+squadronOutOfFuel / dropJato across every CV replay in a replays folder, and
+cross-reference throttle windows against the healForsage consumable brackets.
+Standalone (pycryptodome), mirrors packets.rs framing.
+
+Usage:
+  python scripts/experiments/boost_probe.py [--dir REPLAY_DIR]
+
+The folder comes from ``--dir``, then ``WOWSP_REPLAY_DIR`` (environment or the
+git-ignored repo-root ``.env``), then the detected install's ``replays/``.
+"""
+import argparse, struct, sys, zlib, glob, os, json
 from collections import Counter, defaultdict
+from pathlib import Path
 from Cryptodome.Cipher import Blowfish
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
+import env_paths  # noqa: E402  (scripts/utils is not a package)
 
 KEY = bytes([0x29,0xB7,0xC9,0x09,0x38,0x3F,0x84,0x88,0xFA,0x98,0xEC,0x4E,0x13,0x19,0x79,0xFB])
 IDS = {57:"throttle",56:"notify",49:"outOfFuel",50:"dropJato",60:"consUsed",64:"consStop",63:"consInterrupt",61:"consPaused",74:"consSelected",75:"consEnabled"}
-# Corpus dir is machine-local; pass an alternative as argv[1].
-REPLAY_DIR = sys.argv[1] if len(sys.argv) > 1 else r"D:\SteamLibrary\steamapps\common\World of Warships\replays\14.5.0.0"
 CV_PAT = ("PJSA","PJSB","PASA")  # Shokaku/Hotaka/Yorktown hull prefixes
+
+_ap = argparse.ArgumentParser(description=__doc__)
+_ap.add_argument("--dir", type=Path, help="replay folder (or WOWSP_REPLAY_DIR)")
+_args = _ap.parse_args()
+try:
+    REPLAY_DIR = env_paths.resolve_dir(
+        _args.dir,
+        what="the replays folder",
+        flag="--dir",
+        env_key=env_paths.REPLAY_DIR_ENV,
+        detect=env_paths.replay_dir_detector(),
+    )
+except env_paths.MissingPath as exc:
+    env_paths.die(str(exc))
 
 def decrypt_stream(dirty):
     cipher = Blowfish.new(KEY, Blowfish.MODE_ECB)
