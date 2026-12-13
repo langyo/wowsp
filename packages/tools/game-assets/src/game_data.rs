@@ -23,7 +23,9 @@ use crate::error::GameDataError;
 use crate::rpc::entitydefs::EntitySpec;
 use crate::rpc::entitydefs::parse_scripts;
 
-/// List all available build numbers in the game directory's `bin/` folder, sorted ascending.
+/// List the build numbers in the game directory's `bin/` folder that hold an `idx` directory,
+/// sorted ascending. The game leaves a build's folder behind without its `idx` after an update,
+/// and nothing can be read from it.
 pub fn list_available_builds(game_dir: &Path) -> Result<Vec<u32>, GameDataError> {
     let bin_dir = game_dir.join("bin");
     let mut builds: Vec<u32> = Vec::new();
@@ -31,6 +33,7 @@ pub fn list_available_builds(game_dir: &Path) -> Result<Vec<u32>, GameDataError>
         let entry = entry?;
         if entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
             && let Some(build_num) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+            && entry.path().join("idx").is_dir()
         {
             builds.push(build_num);
         }
@@ -222,4 +225,22 @@ pub fn build_game_vfs_for_build(game_dir: &Path, build: u32) -> Result<VfsPath, 
     }
 
     Ok(pkg_vfs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_build_folder_without_an_idx_directory_is_not_available() {
+        let game_dir = std::env::temp_dir().join(format!("wowsunpack-available-builds-{}", std::process::id()));
+        for dir in ["bin/10846255", "bin/13533378/idx", "bin/13699633/idx", "bin/other/idx"] {
+            std::fs::create_dir_all(game_dir.join(dir)).unwrap();
+        }
+
+        let builds = list_available_builds(&game_dir);
+        std::fs::remove_dir_all(&game_dir).unwrap();
+
+        assert_eq!(builds.unwrap(), [13533378, 13699633]);
+    }
 }
