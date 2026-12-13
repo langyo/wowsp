@@ -957,6 +957,15 @@ def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
     from PIL import Image
     views = views or VIEWS
 
+    # A raw PNG is only THIS run's capture if it is recent. Stale files from
+    # an older rig (a 2560x1601 PrintWindow frame from nineteen days ago)
+    # would otherwise be silently converted under the new name — which is how
+    # fr's dark set shipped at the wrong size once. The window is generous
+    # (a full 144-frame run can take hours) but still excludes yesterday's.
+    import time as _time
+
+    stale_cutoff = _time.time() - 12 * 3600
+
     raw_dir = raw_screenshot_dir()
     total = 0
     for docs_lang in locales.values():
@@ -968,6 +977,12 @@ def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
                 src = raw_dir / f"{raw_stem(docs_lang, stem, theme_suffix)}.png"
                 if not src.exists():
                     print(f"   !! missing {src}", file=sys.stderr)
+                    continue
+                if src.stat().st_mtime < stale_cutoff:
+                    print(
+                        f"   !! stale raw capture {src.name} — re-shoot this view",
+                        file=sys.stderr,
+                    )
                     continue
                 dst = out_dir / webp_name(stem, theme_suffix)
                 with Image.open(src) as img:
