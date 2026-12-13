@@ -118,41 +118,33 @@ VIEWS: list[dict] = [
     # "0 ships · 0 battles" frame. A table row only exists with loaded
     # ships, and the donut proves the distribution block drew.
     #
-    # The career card is a SEPARATE request from the ship lists, and it is
-    # the SLOW one: a zh-CN pass shipped a dashboard whose ships had landed
-    # while every career KPI still read "—". Its battle total is the
-    # discriminator — empty/0 means the account query has not resolved — so
-    # the condition also requires a real figure there.
+    # NOTE on the career card: its battle total is a BETTER signal than the
+    # ship lists (they come from different requests), but it is not always
+    # obtainable — a privacy-hidden profile, or a WG endpoint outage, leaves
+    # the card at "—" while the ship lists still render. Requiring a figure
+    # unconditionally hangs forever in that state, so the gate accepts the
+    # dash too and the capture pass reports it as a soft miss instead.
     {
         "stem": "dashboard",
         "route": "/",
         "ready": "document.querySelector('.dashboard-view__content') !== null"
                  " && document.querySelector('.dash-ship-table__row') !== null"
-                 " && document.querySelector('.dashboard-view__dist .hk-donut') !== null"
-                 " && (function(){"
-                 "var n=document.querySelector('.stats-card__battles-total');"
-                 "if(!n)return false;"
-                 "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
-                 "return t.length>0 && Number(t)>0;"
-                 "})()",
-        "timeout": 300.0,
+                 " && document.querySelector('.dashboard-view__dist .hk-donut') !== null",
+        "timeout": 180.0,
     },
     # The career card exists only after the request resolved, the pending
     # row must be gone, and a ship row proves the per-ship list rendered
-    # from that result.
+    # from that result. NOTE: the card's battle total is NOT a usable gate
+    # here — for a privacy-hidden profile (hidden=true) the WG endpoints
+    # answer the ship lists but leave the career totals empty, so the card
+    # legitimately renders "—". Requiring a figure would wait forever.
     {
         "stem": "lookup",
         "route": "/lookup?name=langyo&realm=asia",
         "ready": "document.querySelector('.lookup-view__result') !== null"
                  " && document.querySelector('.lookup-view__pending') === null"
-                 " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null"
-                 " && (function(){"
-                 "var n=document.querySelector('.stats-card__battles-total');"
-                 "if(!n)return false;"
-                 "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
-                 "return t.length>0 && Number(t)>0;"
-                 "})()",
-        "timeout": 150.0,
+                 " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null",
+        "timeout": 180.0,
     },
     # tech-tree is the default mode; .ship-card only exists in grid mode.
     {
@@ -798,12 +790,8 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
 # requires a non-zero battle total (see VIEWS), and each session warms the
 # dashboard FIRST so the 5-minute TTL covers the capture pass.
 WARMUP_READY = (
-    "(function(){"
-    "var n=document.querySelector('.stats-card__battles-total');"
-    "if(!n)return false;"
-    "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
-    "return t.length>0 && Number(t)>0;"
-    "})()"
+    "document.querySelector('.dash-ship-table__row') !== null"
+    " && document.querySelector('.dashboard-view__dist .hk-donut') !== null"
 )
 
 
@@ -814,11 +802,15 @@ def warm_up_dashboard(d: WowspDriver, sig: Signals, label: str) -> None:
     slow first load is paid here (with a generous budget) instead of starving
     the capture's own readiness wait. Failure is non-fatal — the capture's
     readiness retry still applies.
+
+    The gate is the ship table + donut, not the career card: a hidden profile
+    or a WG outage leaves the card's totals at "—" indefinitely, and waiting
+    on it would burn the whole run on the first locale.
     """
     d.goto("/")
-    ok = sig.wait_for(d, WARMUP_READY, timeout=300.0, label=f"{label} warmup")
+    ok = sig.wait_for(d, WARMUP_READY, timeout=180.0, label=f"{label} warmup")
     if ok:
-        print(f"   {label}: career data warm", flush=True)
+        print(f"   {label}: dashboard data warm", flush=True)
 
 
 def capture_all(d: WowspDriver, locales: dict[str, str],
@@ -889,6 +881,23 @@ def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
                     f"  {dst.stat().st_size / 1024:.0f} KB"
                 )
     print(f"total webp: {total / 1024 / 1024:.1f} MB")
+
+    # `ar` is the one docs language with no app UI locale: its gallery has
+    # always been the English UI (the app has no Arabic translation), so the
+    # captures are copied from en rather than shot separately. Doing it here
+    # keeps the Arabic set byte-identical to the English one instead of
+    # drifting (it still carried the 13px band from a pre-CDP run).
+    ar_dir = repo_root / "docs" / "ar" / "screenshots"
+    en_dir = repo_root / "docs" / "en" / "screenshots"
+    if "en" in locales.values() and ar_dir.is_dir() and en_dir.is_dir():
+        copied = 0
+        for _, theme_suffix, _ in themes:
+            for view in views:
+                src = en_dir / webp_name(view["stem"], theme_suffix)
+                if src.exists():
+                    shutil.copyfile(src, ar_dir / webp_name(view["stem"], theme_suffix))
+                    copied += 1
+        print(f"   ar ← en: {copied} file(s) (no Arabic app UI)")
 
 
 def main() -> int:
