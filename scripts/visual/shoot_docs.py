@@ -506,24 +506,24 @@ def goto_url(d: WowspDriver, sig: Signals, url: str) -> None:
     The bounce LANDING is awaited rather than slept on: routes are lazy, so a
     cold "/" chunk makes vue-router await it, and pushing the target URL
     mid-flight would cancel the bounce and leave the old view mounted.
+
+    NOTE: the control server's /eval is fire-and-forget (win.eval), so the
+    script cannot read a boolean back from the script; it probes the page's
+    URL through the Signals channel instead, and only pays the bounce wait
+    when the page really was already at the target.
     """
-    bounced = d.eval(
-        "(function(){"
-        "if(location.pathname + location.search === "
-        f"{json.dumps(url)}) {{"
-        "window.history.pushState({}, '', '/');"
-        "window.dispatchEvent(new PopStateEvent('popstate'));"
-        "return true;"
-        "}"
-        "return false;"
-        "})()"
+    already_there = sig.wait_for(
+        d, f"(location.pathname + location.search === {json.dumps(url)})",
+        timeout=2.0, label="at target?",
     )
-    # The control server's /eval is fire-and-forget, so always confirm the
-    # bounce from the page itself; the wait is skipped when no bounce was
-    # needed (it cannot be observed from here anyway, and the push below is
-    # a no-op re-navigation of the same URL).
-    if bounced:
-        sig.wait_for(d, "(location.pathname === '/')", timeout=10.0,
+    if already_there:
+        d.eval(
+            "(function(){"
+            "window.history.pushState({}, '', '/');"
+            "window.dispatchEvent(new PopStateEvent('popstate'));"
+            "})()"
+        )
+        sig.wait_for(d, "(location.pathname === '/')", timeout=6.0,
                      label="bounce home")
     d.eval(
         f"(function() {{"
