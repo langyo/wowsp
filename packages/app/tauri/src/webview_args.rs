@@ -225,6 +225,61 @@ pub fn apply_webview_args() {
     unsafe { std::env::set_var(WEBVIEW_ARGS_ENV, args.join(" ")) };
 }
 
+/// Dev-only (test-harness builds): append a `--remote-debugging-port` flag so
+/// the docs screenshot rig can drive the webview over CDP.
+///
+/// The rig then captures with `Page.captureScreenshot` after pinning
+/// `Emulation.setDeviceMetricsOverride` — headless in the sense that nothing
+/// touches the native window, the OS cursor, or the composited surface: the
+/// frame comes straight from the renderer at an exact viewport × DPR, so the
+/// gallery is one pixel size on every machine and no window chrome (not even
+/// the invisible resize borders) can leak in.
+///
+/// Opt-in via `WOWSP_CDP_PORT`; a value that does not parse as a decimal port
+/// is ignored with a warning. An existing `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
+/// value (user override, or the flags apply_webview_args just composed) is kept
+/// and the CDP flag is appended to it — unless it already carries a
+/// `--remote-debugging-port=` with a value, which wins (the user asked for a
+/// specific port, possibly `0` = ephemeral).
+///
+/// NOTE: WebView2 ignores the env var for ELEVATED hosts, so running the app
+/// from an admin shell yields no CDP endpoint; the rig then reports the
+/// missing opt-in rather than hanging.
+#[cfg(feature = "test-harness")]
+pub fn enable_cdp_port() {
+    let Ok(raw) = std::env::var("WOWSP_CDP_PORT") else {
+        return;
+    };
+    let Ok(port) = raw.trim().parse::<u16>() else {
+        tracing::warn!(raw, "test-harness: WOWSP_CDP_PORT is not a port, ignoring");
+        return;
+    };
+    if port == 0 {
+        tracing::warn!("test-harness: WOWSP_CDP_PORT=0 asks for an ephemeral port");
+    }
+    let flag = format!("--remote-debugging-port={port}");
+    let current = std::env::var(WEBVIEW_ARGS_ENV).unwrap_or_default();
+    // Only a flag WITH a value is a real override: a bare switch is ignored
+    // by Chromium, so treating it as "already handled" would silently keep
+    // debugging off.
+    if current.split_whitespace().any(|a| {
+        a.strip_prefix("--remote-debugging-port=")
+            .is_some_and(|v| !v.is_empty())
+    }) {
+        tracing::info!("test-harness: a remote-debugging-port flag is already set, leaving it");
+        return;
+    }
+    let joined = if current.is_empty() {
+        flag
+    } else {
+        format!("{current} {flag}")
+    };
+    // SAFETY: same single early-startup mutation contract as
+    // apply_webview_args — runs before the Tauri runtime creates any webview.
+    unsafe { std::env::set_var(WEBVIEW_ARGS_ENV, joined) };
+    tracing::info!(port, "test-harness: CDP remote debugging enabled");
+}
+
 /// The WebView2 proxy flag for the current policy: Some("--proxy-server=…")
 /// only in manual mode with a usable URL. System mode needs no mirror (the
 /// webview already follows the OS proxy), and none mode deliberately leaves

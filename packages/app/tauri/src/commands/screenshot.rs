@@ -1,8 +1,9 @@
 //! Main-window screenshot capture (for visual self-verification).
 //!
 //! Captures the WoWSP main window's client area via the Windows GDI API
-//! (`GetDC` + `BitBlt` → top-down BGRA DIB → swizzle to RGBA → PNG), then
-//! saves it to a file path and returns the absolute path.
+//! (`PrintWindow` full surface → crop to the client offset → top-down BGRA
+//! DIB → swizzle to RGBA → PNG), then saves it to a file path and returns
+//! the absolute path.
 //!
 //! Two callers use this: the `capture_main_window` Tauri command (callable
 //! from the webview) and the dev-only `test_harness` HTTP control server
@@ -96,7 +97,9 @@ pub(crate) fn capture_window_png(
 ) -> Result<()> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, SetForegroundWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetWindowRect, SetForegroundWindow,
+    };
 
     let hwnd_raw = win.hwnd().map_err(|e| anyhow!("get hwnd: {e}"))?;
     let hwnd = HWND(hwnd_raw.0);
@@ -135,6 +138,29 @@ pub(crate) fn capture_window_png(
         }
     }
 
+    // The window rect covers the full surface INCLUDING the invisible resize
+    // borders Tauri keeps on `decorations: false` + `resizable` windows, and
+    // PrintWindow renders that full surface anchored at the DC origin. A
+    // client-sized bitmap used to clip it: the border area then painted as an
+    // unpainted black band down the left edge of every capture and the client
+    // content shifted. Capture at the window size, then crop out the client
+    // sub-rect (its offset inside the window comes from MapWindowPoints).
+    let mut wrect = windows::Win32::Foundation::RECT::default();
+    unsafe {
+        GetWindowRect(hwnd, &mut wrect).map_err(|e| anyhow!("GetWindowRect: {e}"))?;
+    }
+    let win_w = (wrect.right - wrect.left).max(width);
+    let win_h = (wrect.bottom - wrect.top).max(height);
+    let mut pts = [windows::Win32::Foundation::POINT::default()];
+    unsafe {
+        // Client (0,0) → screen coordinates; minus the window origin gives
+        // the offset of the client area inside the full window surface.
+        windows::Win32::Graphics::Gdi::MapWindowPoints(Some(hwnd), None, &mut pts);
+    }
+    let client_origin = pts[0];
+    let off_x = (client_origin.x - wrect.left).clamp(0, win_w - width);
+    let off_y = (client_origin.y - wrect.top).clamp(0, win_h - height);
+
     let mut pixels: Vec<u8>;
 
     unsafe {
@@ -143,35 +169,57 @@ pub(crate) fn capture_window_png(
             anyhow::bail!("GetDC failed");
         }
 
-        let hdc_mem = CreateCompatibleDC(Some(hdc_window));
-        if hdc_mem.is_invalid() {
+        // Full-surface DC: what PrintWindow paints into.
+        let hdc_full = CreateCompatibleDC(Some(hdc_window));
+        let hbmp_full = CreateCompatibleBitmap(hdc_window, win_w, win_h);
+        if hdc_full.is_invalid() || hbmp_full.is_invalid() {
+            let _ = DeleteObject(hbmp_full.into());
+            let _ = DeleteDC(hdc_full);
             let _ = ReleaseDC(Some(hwnd), hdc_window);
-            anyhow::bail!("CreateCompatibleDC failed");
+            anyhow::bail!("full-surface DC setup failed");
         }
-
-        let hbmp = CreateCompatibleBitmap(hdc_window, width, height);
-        if hbmp.is_invalid() {
-            let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(Some(hwnd), hdc_window);
-            anyhow::bail!("CreateCompatibleBitmap failed");
-        }
-
-        let old_bmp = SelectObject(hdc_mem, hbmp.into());
+        let old_full = SelectObject(hdc_full, hbmp_full.into());
 
         // WebView2 renders via DirectComposition, so BitBlt from the window DC
         // captures only a blank surface. PrintWindow with PW_RENDERFULLCONTENT
         // (Windows 8.1+) forces the compositor to paint into our DC.
-        let ok = windows::Win32::Storage::Xps::PrintWindow(
+        let printed = windows::Win32::Storage::Xps::PrintWindow(
             hwnd,
-            hdc_mem,
+            hdc_full,
             windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS(
                 windows::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT,
             ),
         );
-        if !ok.as_bool() {
-            // Fallback: try BitBlt (works for non-composited windows).
-            if BitBlt(
-                hdc_mem,
+
+        // Client-area DC: what actually lands in the PNG. The BitBlt fallback
+        // reads straight from the window DC, whose origin is already the
+        // client origin.
+        let hdc_out = CreateCompatibleDC(Some(hdc_window));
+        let hbmp_out = CreateCompatibleBitmap(hdc_window, width, height);
+        if hdc_out.is_invalid() || hbmp_out.is_invalid() {
+            let _ = SelectObject(hdc_full, old_full);
+            let _ = DeleteObject(hbmp_full.into());
+            let _ = DeleteDC(hdc_full);
+            let _ = ReleaseDC(Some(hwnd), hdc_window);
+            anyhow::bail!("client DC setup failed");
+        }
+        let old_out = SelectObject(hdc_out, hbmp_out.into());
+
+        let blitted = if printed.as_bool() {
+            BitBlt(
+                hdc_out,
+                0,
+                0,
+                width,
+                height,
+                Some(hdc_full),
+                off_x,
+                off_y,
+                SRCCOPY,
+            )
+        } else {
+            BitBlt(
+                hdc_out,
                 0,
                 0,
                 width,
@@ -181,15 +229,11 @@ pub(crate) fn capture_window_png(
                 0,
                 SRCCOPY,
             )
-            .is_err()
-            {
-                let _ = SelectObject(hdc_mem, old_bmp);
-                let _ = DeleteObject(hbmp.into());
-                let _ = DeleteDC(hdc_mem);
-                let _ = ReleaseDC(Some(hwnd), hdc_window);
-                anyhow::bail!("PrintWindow + BitBlt both failed");
-            }
-        }
+        };
+
+        // GetDIBits requires the bitmap NOT to be selected into a DC.
+        let _ = SelectObject(hdc_full, old_full);
+        let _ = SelectObject(hdc_out, old_out);
 
         let mut bi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -209,27 +253,35 @@ pub(crate) fn capture_window_png(
         };
 
         pixels = vec![0u8; (width as usize) * (height as usize) * 4];
-        let got = GetDIBits(
-            hdc_mem,
-            hbmp,
-            0,
-            height as u32,
-            Some(pixels.as_mut_ptr() as *mut core::ffi::c_void),
-            &mut bi,
-            DIB_RGB_COLORS,
-        );
-        if got == 0 {
-            let _ = SelectObject(hdc_mem, old_bmp);
-            let _ = DeleteObject(hbmp.into());
-            let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(Some(hwnd), hdc_window);
-            anyhow::bail!("GetDIBits returned 0");
-        }
+        let got = if blitted.is_err() {
+            0
+        } else {
+            GetDIBits(
+                hdc_window,
+                hbmp_out,
+                0,
+                height as u32,
+                Some(pixels.as_mut_ptr() as *mut core::ffi::c_void),
+                &mut bi,
+                DIB_RGB_COLORS,
+            )
+        };
 
-        let _ = SelectObject(hdc_mem, old_bmp);
-        let _ = DeleteObject(hbmp.into());
-        let _ = DeleteDC(hdc_mem);
+        let _ = DeleteObject(hbmp_out.into());
+        let _ = DeleteDC(hdc_out);
+        let _ = DeleteObject(hbmp_full.into());
+        let _ = DeleteDC(hdc_full);
         let _ = ReleaseDC(Some(hwnd), hdc_window);
+
+        if got == 0 {
+            match blitted {
+                Err(e) if printed.as_bool() => {
+                    anyhow::bail!("client crop BitBlt failed: {e}");
+                },
+                Err(_) => anyhow::bail!("PrintWindow + BitBlt both failed"),
+                Ok(()) => anyhow::bail!("GetDIBits returned 0"),
+            }
+        }
     }
 
     // Swizzle BGRA → RGBA; force alpha opaque (BitBlt gives 0 in alpha).

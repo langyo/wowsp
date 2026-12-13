@@ -6,9 +6,10 @@ the dev-only HTTP control server (gated behind the `test-harness` cargo
 feature) via WowspDriver.
 
 Prerequisites:
-    1. Build the app with the test harness:
-           cargo tauri dev --features test-harness
-       (or: just test visual, which does this for you)
+    1. Build the app with the test harness AND the CDP port:
+           WOWSP_CDP_PORT=9223 cargo tauri dev --features test-harness
+       (or: just dev test, which sets the port for you). Captures render
+       over the WebView2 DevTools protocol, not the native window.
     2. The control server writes its port to %APPDATA%/WoWSP/test-harness-port;
        the driver reads it automatically.
     3. Run:
@@ -41,7 +42,8 @@ THEME_TRANSITION = 1.5
 @pytest.fixture(scope="module")
 def driver():
     """Connect to the running test-harness app. Fails fast if not running."""
-    d = WowspDriver.connect(timeout=60.0)
+    cdp_port = int(os.environ["WOWSP_CDP_PORT"]) if os.environ.get("WOWSP_CDP_PORT") else None
+    d = WowspDriver.connect(timeout=60.0, cdp_port=cdp_port)
     yield d
 
 

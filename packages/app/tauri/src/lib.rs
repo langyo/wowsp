@@ -82,6 +82,12 @@ pub fn run() {
     // webview_args.rs for the 156 frozen-animations incident and the
     // accepted degradations.
     webview_args::apply_webview_args();
+    // Dev-only: the docs screenshot rig drives a headless CDP session instead
+    // of PrintWindow-capturing the native window, so it can pin the viewport
+    // and DPR explicitly and never touch (or be polluted by) the window
+    // surface. `WOWSP_CDP_PORT` opts in; release builds never see this code.
+    #[cfg(feature = "test-harness")]
+    webview_args::enable_cdp_port();
 
     // Elevated hardware-snapshot helper (commands::hardware_info): when the
     // feedback export needs administrator-only rows, the app relaunches
