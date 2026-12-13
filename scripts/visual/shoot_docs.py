@@ -702,6 +702,29 @@ def titlebar_toast_present(path: Path) -> bool:
         return ImageStat.Stat(grey.crop(box)).stddev[0] > max_std
 
 
+# Mean luma that separates the two themes. Measured over the whole gallery:
+# every light frame sits at 196-243 (the palest views) and every dark one at
+# 42-43, so the midpoint is not close to either cluster.
+THEME_LUMA_SPLIT = 120.0
+
+
+def wrong_theme(path: Path, want_dark: bool) -> str | None:
+    """Name the theme mismatch when `path` shows the other colour scheme.
+
+    A `<stem>.dark.webp` holding a light frame is exactly what the theme flip
+    produces when the capture beats the repaint. Verified from the file's own
+    pixels so it needs no cooperation from the page.
+    """
+    from PIL import Image, ImageStat
+
+    with Image.open(path) as im:
+        mean = ImageStat.Stat(im.convert("L")).mean[0]
+    is_dark = mean <= THEME_LUMA_SPLIT
+    if is_dark == want_dark:
+        return None
+    return f"saved the {'light' if want_dark else 'dark'} theme (mean luma {mean:.0f})"
+
+
 def capture_best(d: WowspDriver, name: str, gap: float = 4.0) -> Path:
     """Capture twice and keep the larger PNG.
 
@@ -878,6 +901,22 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             if problem is None and titlebar_toast_present(path):
                 problem = "persistent title bar toast"
                 clear_titlebar_toasts(d, 2.0)
+            if problem is None:
+                # The theme flip is a reload + repaint, and a capture that
+                # beats it saves a LIGHT frame under `<stem>.dark.webp` (the
+                # fr set shipped seven of those). The file's own pixels prove
+                # which theme it shows — measured over the set, light frames
+                # sit near 228 mean luma and dark ones near 43 — so wait for
+                # the flip to land instead of retaking the same wrong frame.
+                problem = wrong_theme(path, bool(theme_suffix))
+                if problem:
+                    sig.wait_for(
+                        d,
+                        "document.documentElement.getAttribute('data-mode') === "
+                        + json.dumps("dark" if theme_suffix else "light"),
+                        timeout=20.0,
+                        label=f"{label} theme applied",
+                    )
         if problem is None:
             break
         print(f"   !! {path.name}: {problem}, re-capturing", flush=True)
