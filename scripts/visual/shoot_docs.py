@@ -424,8 +424,13 @@ class Signals:
         self.port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    def wait_for(self, d: WowspDriver, cond_js: str, timeout: float, label: str) -> bool:
-        """Eval an in-page poller for cond_js; True once it holds."""
+    def wait_for(self, d: WowspDriver, cond_js: str, timeout: float, label: str,
+                 quiet: bool = False) -> bool:
+        """Eval an in-page poller for cond_js; True once it holds.
+
+        `quiet` suppresses the miss messages: some probes (a URL check that is
+        EXPECTED to be false) would otherwise print on every call.
+        """
         with self._cond:
             self._token += 1
             token = self._token
@@ -447,10 +452,11 @@ class Signals:
             while token not in self._hits:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or not self._cond.wait(remaining):
-                    print(f"   ?? {label}: no signal within {timeout:.0f}s (continuing)")
+                    if not quiet:
+                        print(f"   ?? {label}: no signal within {timeout:.0f}s (continuing)")
                     return False
             ok = self._hits[token] == "hit"
-        if not ok:
+        if not ok and not quiet:
             print(f"   ?? {label}: condition not met within {timeout:.0f}s (continuing)")
         return ok
 
@@ -514,7 +520,7 @@ def goto_url(d: WowspDriver, sig: Signals, url: str) -> None:
     """
     already_there = sig.wait_for(
         d, f"(location.pathname + location.search === {json.dumps(url)})",
-        timeout=2.0, label="at target?",
+        timeout=2.0, label="at target?", quiet=True,
     )
     if already_there:
         d.eval(
