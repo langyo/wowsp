@@ -220,6 +220,17 @@ sync-versions:
 upstream-drift *FLAGS='':
     @python scripts/upstream_drift.py {{FLAGS}}
 
+# Pre-release full-CI gate (AGENTS.md §5): a trunk push only runs the
+# sub-minute cache check, so nothing proves the compile/test suites green
+# between releases. Dispatches the whole ci.yml on master, waits for every
+# job to conclude, and prints the commit a release tag may be pushed on.
+#   just release-check                       → gate master (needs gh auth)
+#   just release-check --ref <branch>        → gate another ref
+#   just release-check --run-id <id>         → audit an existing run
+#   just release-check --waive-queued        → accept queue-stuck jobs (§8.2)
+release-check *FLAGS='':
+    @python scripts/release_check.py {{FLAGS}}
+
 check:
     cargo check --workspace
 
