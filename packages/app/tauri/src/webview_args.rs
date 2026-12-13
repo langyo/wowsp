@@ -225,6 +225,48 @@ pub fn apply_webview_args() {
     unsafe { std::env::set_var(WEBVIEW_ARGS_ENV, args.join(" ")) };
 }
 
+/// Dev-only (test-harness builds): append a `--remote-debugging-port` flag so
+/// the docs screenshot rig can drive the webview over CDP.
+///
+/// The rig then captures with `Page.captureScreenshot` after pinning
+/// `Emulation.setDeviceMetricsOverride` — headless in the sense that nothing
+/// touches the native window, the OS cursor, or the composited surface: the
+/// frame comes straight from the renderer at an exact viewport × DPR, so the
+/// gallery is one pixel size on every machine and no window chrome (not even
+/// the invisible resize borders) can leak in.
+///
+/// Opt-in via `WOWSP_CDP_PORT`; the port is honoured only when it parses.
+/// A user-supplied `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` that already does
+/// not carry the flag ends up WITHOUT it (apply_webview_args returned early
+/// before us) — the rig reports the missing endpoint instead of fighting the
+/// override.
+pub fn enable_cdp_port() {
+    let Ok(port) = std::env::var("WOWSP_CDP_PORT") else {
+        return;
+    };
+    if port.parse::<u16>().is_err() {
+        tracing::warn!(port, "test-harness: WOWSP_CDP_PORT is not a port, ignoring");
+        return;
+    }
+    let flag = format!("--remote-debugging-port={port}");
+    let current = std::env::var(WEBVIEW_ARGS_ENV).unwrap_or_default();
+    if current
+        .split_whitespace()
+        .any(|a| a.starts_with("--remote-debugging-port"))
+    {
+        return;
+    }
+    let joined = if current.is_empty() {
+        flag
+    } else {
+        format!("{current} {flag}")
+    };
+    // SAFETY: same single early-startup mutation contract as
+    // apply_webview_args — runs before the Tauri runtime creates any webview.
+    unsafe { std::env::set_var(WEBVIEW_ARGS_ENV, joined) };
+    tracing::info!(port, "test-harness: CDP remote debugging enabled");
+}
+
 /// The WebView2 proxy flag for the current policy: Some("--proxy-server=…")
 /// only in manual mode with a usable URL. System mode needs no mirror (the
 /// webview already follows the OS proxy), and none mode deliberately leaves

@@ -1,14 +1,17 @@
-"""WowspDriver — HTTP client for the WoWSP dev-only test control server.
+"""WowspDriver — drives the WoWSP app from Python through dev-only channels.
 
-Talks to the Rust control server (packages/app/tauri/src/test_harness.rs, gated
-behind the `test-harness` cargo feature) to drive a running Tauri app from a
-Python script. The driver never touches the webview's internals directly; it
-POSTs JS to the control server, which eval()s it in the webview.
+Two transports, both gated behind the `test-harness` cargo feature:
+
+- **Control server** (packages/app/tauri/src/test_harness.rs): HTTP on
+  127.0.0.1, `/eval` runs JS in the webview, `/health` reports readiness.
+- **CDP** (scripts/visual/cdp.py): the WebView2 DevTools socket, used for
+  CAPTURES. `capture()` renders straight from the renderer at a pinned
+  viewport × DPR, so the image never contains window chrome, an OS cursor
+  hover, or a display-dependent scale.
 
 Lifecycle:
-    1. `cargo tauri dev --features test-harness` starts the app + control server.
-    2. The server binds 127.0.0.1:<port> and writes the port to
-       %APPDATA%/WoWSP/test-harness-port.
+    1. `cargo tauri dev --features test-harness` with `WOWSP_CDP_PORT=<port>`.
+    2. The control server writes its port to %APPDATA%/WoWSP/test-harness-port.
     3. Python reads that file, constructs a WowspDriver, calls wait_ready().
     4. The test script calls goto/click/capture in sequence.
 
@@ -17,12 +20,24 @@ This module is test-only infrastructure and is never imported by the app.
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.request
 import urllib.error
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+import cdp  # noqa: E402
+
 DEFAULT_TIMEOUT = 30.0
+
+
+def raw_screenshot_dir() -> Path:
+    """Where raw PNG captures land (%APPDATA%/WoWSP/screenshots)."""
+    import os
+
+    base = os.environ.get("APPDATA") or str(Path.home())
+    return Path(base) / "WoWSP" / "screenshots"
 
 
 def discover_port(timeout: float = DEFAULT_TIMEOUT) -> int:
@@ -52,18 +67,45 @@ def _port_file() -> Path:
 
 
 class WowspDriver:
-    """Drives a running WoWSP app via the dev-only HTTP control server."""
+    """Drives a running WoWSP app via the dev-only control server + CDP."""
 
-    def __init__(self, port: int | None = None, base_url: str | None = None):
+    def __init__(
+        self,
+        port: int | None = None,
+        base_url: str | None = None,
+        cdp_port: int | None = None,
+        viewport_css: tuple[int, int] = (1280, 800),
+        device_scale: float = 2.0,
+    ):
         self.base_url = base_url or f"http://127.0.0.1:{port}"
+        self.cdp_port = cdp_port
+        self.viewport_css = viewport_css
+        self.device_scale = device_scale
+        # Open on the first capture and reused for the whole run (see
+        # cdp.CdpCapture); closed by close().
+        self._cdp: "cdp.CdpCapture | None" = None
 
     @classmethod
-    def connect(cls, timeout: float = DEFAULT_TIMEOUT) -> "WowspDriver":
-        """Discover the port and wait for the server to respond."""
+    def connect(cls, timeout: float = DEFAULT_TIMEOUT,
+                cdp_port: int | None = None) -> "WowspDriver":
+        """Discover the control-server port and wait for it to respond.
+
+        `cdp_port` turns on CDP capture; without it `capture()` reports the
+        missing opt-in instead of guessing.
+        """
         port = discover_port(timeout)
-        driver = cls(port=port)
+        driver = cls(port=port, cdp_port=cdp_port)
         driver.wait_ready(timeout)
+        if cdp_port is not None:
+            # Fail fast with the discovery message rather than on the first
+            # capture, ~30 views later.
+            cdp.discover_page_url(cdp_port, timeout=timeout)
         return driver
+
+    def set_viewport(self, width: int, height: int, device_scale: float) -> None:
+        """Pin the CSS viewport + DPR every later capture renders at."""
+        self.viewport_css = (width, height)
+        self.device_scale = device_scale
 
     # ── low-level HTTP ──────────────────────────────────────────────────
 
@@ -165,37 +207,60 @@ class WowspDriver:
         )
 
     def capture(self, name: str, retries: int = 2) -> Path:
-        """Screenshot the main window, saved as screenshots/<name>.png.
+        """Render the webview to screenshots/<name>.png over CDP.
 
-        Returns the absolute path of the saved PNG. The Rust side sanitises the
-        name (alnum/dash/underscore only) and saves under
-        %APPDATA%/WoWSP/screenshots/.
+        Returns the absolute path of the saved PNG under
+        %APPDATA%/WoWSP/screenshots/. The frame comes from the renderer with
+        the viewport/DPR this driver pinned (`pin_viewport`), so it carries no
+        window chrome and no display-scale dependence — the native window is
+        never read, moved or focused.
 
-        Retries on failure (blank/too-small capture) — PrintWindow occasionally
-        grabs a stale or partial surface if the window is mid-transition
-        (e.g. right after a wallpaper toggle). A retry after a short wait
-        reliably gets the full window.
+        Retries on a degenerate render (a capture taken while the page is
+        still painting a theme flip can come back mostly flat).
         """
-        last_path = None
+        if self.cdp_port is None:
+            raise RuntimeError(
+                "capture needs a CDP port — launch the app with "
+                "WOWSP_CDP_PORT=<port> (test-harness feature)"
+            )
+        out = raw_screenshot_dir() / f"{name}.png"
+        if self._cdp is None:
+            self._cdp = cdp.CdpCapture(
+                self.cdp_port, self.viewport_css[0], self.viewport_css[1],
+                self.device_scale,
+            ).__enter__()
+        last_error: Exception | None = None
         for attempt in range(retries + 1):
-            # A capture right after a reload/theme flip can take a few
-            # seconds (the webview is still repainting); the 10s default
-            # used to time out here.
-            resp = self._post("/capture", {"name": name}, timeout=60.0)
-            if not resp.get("path"):
+            try:
+                self._cdp.capture(out)
+            except Exception as e:  # noqa: BLE001 — retry a transient socket error
+                last_error = e
+                # The session died; a retry reopens it (and re-pins).
+                self.close()
                 if attempt < retries:
                     time.sleep(1.0)
+                    self._cdp = cdp.CdpCapture(
+                        self.cdp_port, self.viewport_css[0], self.viewport_css[1],
+                        self.device_scale,
+                    ).__enter__()
                     continue
-                raise RuntimeError(f"capture '{name}' returned no path: {resp}")
-            last_path = Path(resp["path"])
-            # Detect a degenerate capture (blank/partial surface). PrintWindow
-            # sometimes returns a tiny surface when the window is mid-transition.
-            if last_path.exists() and last_path.stat().st_size > 5000:
-                return last_path
+                raise
+            if out.exists() and out.stat().st_size > 5000:
+                return out
             if attempt < retries:
                 time.sleep(1.0)
                 continue
-        return last_path  # last attempt even if still small (caller can assert)
+        if last_error is not None:
+            raise last_error
+        return out  # last attempt even if still small (caller can assert)
+
+    def close(self) -> None:
+        """Release the CDP session (idempotent)."""
+        if self._cdp is not None:
+            try:
+                self._cdp.__exit__(None, None, None)
+            finally:
+                self._cdp = None
 
     @staticmethod
     def sleep(seconds: float) -> None:

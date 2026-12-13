@@ -49,8 +49,11 @@ _dev-site port='4173':
     @command -v lagrange >/dev/null 2>&1 || cargo install lagrange-library
     lagrange dev --src docs --out dist/site --port {{port}}
 
+# The docs screenshot rig (scripts/visual/shoot_docs.py) captures over the
+# WebView2 DevTools protocol, never the native window: the fixed CDP port is
+# part of the harness contract.
 _dev-test *FLAGS='':
-    cargo tauri dev --features test-harness {{FLAGS}}
+    WOWSP_CDP_PORT=9223 cargo tauri dev --features test-harness {{FLAGS}}
 
 dev target='tauri' *FLAGS='':
     @just _check-resources

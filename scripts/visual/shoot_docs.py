@@ -3,9 +3,21 @@
 Drives the running WoWSP app through the dev-only test control server
 (same transport as test_smoke.py): switches the UI language AND the colour
 mode via localStorage + reload, navigates to each view (sidebar-link clicks
-where possible, history navigation for query URLs), interacts where it
+where possible, history navigation for query URLs), and interacts where it
 helps (opens a replay on the 3D map, URL-jumps a player lookup, selects a
-mod), and captures the native window per (language, theme, view).
+mod). Captures then come from the WebView2 DevTools protocol
+(scripts/visual/cdp.py) — NOT from the native window.
+
+Why renderer-side capture: the gallery must be one pixel size on every
+machine and must show only app content. A native window capture inherits the
+display's DPR, the invisible resize border (which shipped as a 13px black
+band down the left edge of all 128 files), and whatever the OS cursor happens
+to hover. CDP pins the CSS viewport and DPR with
+`Emulation.setDeviceMetricsOverride` and renders with
+`Page.captureScreenshot`, so the PNG is exactly `viewport × DPR` regardless
+of the monitor, carries no window chrome, and cannot contain a hover
+tooltip. Nothing is resized, raised or focused: the app window may stay
+minimized or covered while the rig runs.
 
 Theme matrix: every view is captured twice — **light** (the docs default,
 the plain `<stem>.webp` name the markdown references) and **dark**
@@ -26,23 +38,23 @@ and the replay waits for the parsed 3D stage instead of a blind sleep. A
 view that never fills in still falls back to a plain capture once the
 timeout expires, and the log says so.
 
-The raw PNGs land in %APPDATA%/WoWSP/screenshots/ (the Rust side decides);
-this script then converts them to WebP under docs/<lang>/screenshots/.
+The raw PNGs land in %APPDATA%/WoWSP/screenshots/; this script then converts
+them to WebP under docs/<lang>/screenshots/.
 
 Prerequisites:
-    1. The app must be running with the test harness:
-           cargo tauri dev --features test-harness      # == just dev test
-       The rig resizes the window itself so the client area measures
-       exactly CANONICAL_SIZE device pixels (the whole gallery is one
-       pixel size — see the conversion step below).
+    1. The app must be running with the test harness AND a CDP port:
+           WOWSP_CDP_PORT=9223 cargo tauri dev --features test-harness
+       (PowerShell: $env:WOWSP_CDP_PORT=9223; then the same cargo command.)
     2. A game install with replays + a bound account (the real dev
        appdata) so the views render meaningful data.
-    3. Pillow for the WebP conversion step (scripts/requirements.txt).
+    3. Pillow for the WebP conversion step (scripts/requirements.txt), and
+       the `websockets` package for CDP.
 
 Usage (from the repo root):
     python scripts/visual/shoot_docs.py                     # everything
     python scripts/visual/shoot_docs.py --locales en-US ja-JP
     python scripts/visual/shoot_docs.py --themes light      # light only
+    python scripts/visual/shoot_docs.py --viewport 1440x900 --dpr 2
     python scripts/visual/shoot_docs.py --skip-capture      # convert only
     python scripts/visual/shoot_docs.py --skip-convert      # capture only
 """
@@ -305,89 +317,23 @@ def clean_chrome(d: WowspDriver) -> None:
     )
 
 
-# ── native window helpers ───────────────────────────────────────────────
+# ── headless capture setup ──────────────────────────────────────────────
 
 
-def park_cursor(d: WowspDriver) -> None:
-    """Park the OS cursor at the screen corner and drop keyboard focus.
+def configure_viewport(d: WowspDriver, css: tuple[int, int],
+                       device_scale: float) -> None:
+    """Pin the CSS viewport + DPR every capture renders at.
 
-    The capture window is foreground (the Rust side raises it), so wherever
-    the physical cursor last rested counts as a hover: the 2026-11-24 refresh
-    shipped a 'PR: 1208 (NPC) · Click to copy' tooltip floating over the
-    dashboard hero because the cursor sat on the number. Corner parking plus
-    an activeElement.blur() leaves no hover/focus state for a capture to keep.
+    `Emulation.setDeviceMetricsOverride` is applied over CDP per capture, so
+    the PNG is exactly `css * device_scale` on every machine and needs no
+    native window involvement at all — the app window may stay minimized,
+    another app may cover it, and the physical cursor is irrelevant.
     """
-    import ctypes
-
-    try:
-        if ctypes.windll.user32.SetCursorPos(1, 1) == 0:
-            print("   ?? SetCursorPos failed (cursor not parked)", flush=True)
-    except Exception:  # noqa: BLE001 — parking is best-effort
-        pass
-    d.eval(
-        "(function(){var a=document.activeElement;"
-        "if(a&&typeof a.blur==='function')a.blur();})()"
-    )
-
-
-def ensure_window_client_size(title: str, target: tuple[int, int]) -> None:
-    """Resize the native window so its CLIENT area is exactly `target` device
-    pixels.
-
-    GetClientRect and PrintWindow both speak device pixels for a
-    per-monitor-DPI-aware window, so this works at any display scale; the
-    gallery stays one pixel size regardless of where the rig runs. The
-    invisible frame borders have a constant width, so a client-size delta
-    maps 1:1 onto the window size and the loop converges in 1-2 steps.
-    """
-    import ctypes
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    try:
-        # Rects must arrive as physical pixels even if this process's
-        # manifest says otherwise; must run before any window of ours exists.
-        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    except Exception:  # noqa: BLE001 — already set / older Windows
-        pass
-
-    class RECT(ctypes.Structure):
-        _fields_ = [
-            ("left", wintypes.LONG),
-            ("top", wintypes.LONG),
-            ("right", wintypes.LONG),
-            ("bottom", wintypes.LONG),
-        ]
-
-    hwnd = user32.FindWindowW(None, title)
-    if not hwnd:
-        raise RuntimeError(f'window "{title}" not found — is the app running?')
-    rect = RECT()
-    wrect = RECT()
-    for _ in range(5):
-        if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
-            raise RuntimeError("GetClientRect failed")
-        cw, ch = rect.right - rect.left, rect.bottom - rect.top
-        if (cw, ch) == target:
-            return
-        # SetWindowPos sizes the OUTER window, so the client delta must ride
-        # on the current window size — the invisible frame borders have a
-        # constant width and the delta maps 1:1, converging in 1-2 steps.
-        if not user32.GetWindowRect(hwnd, ctypes.byref(wrect)):
-            raise RuntimeError("GetWindowRect failed")
-        if not user32.SetWindowPos(
-            hwnd,
-            0,
-            0,
-            0,
-            (wrect.right - wrect.left) + target[0] - cw,
-            (wrect.bottom - wrect.top) + target[1] - ch,
-            0x0002 | 0x0004,  # SWP_NOMOVE | SWP_NOZORDER
-        ):
-            raise RuntimeError("SetWindowPos failed")
-        time.sleep(0.3)
-    raise RuntimeError(
-        f"window client area never reached {target[0]}x{target[1]} device px"
+    d.set_viewport(css[0], css[1], device_scale)
+    print(
+        f"== capture viewport {css[0]}x{css[1]} CSS @ DPR {device_scale:g}"
+        f" -> {int(css[0] * device_scale)}x{int(css[1] * device_scale)} px",
+        flush=True,
     )
 
 
@@ -510,9 +456,23 @@ def goto_url(d: WowspDriver, url: str) -> None:
 
     The sidebar links carry no query, so query URLs (e.g.
     /lookup?name=...&realm=...) drive vue-router's history mode directly.
-    The target view must remount to read the query on mount, so callers
-    must ensure the current route differs.
+
+    The target view only re-runs its query when the query KEY changes
+    (LookupView's jumpFromQuery dedupes on name|clan|realm), so re-pushing
+    the same URL while already there is a no-op that leaves the view
+    empty — which cost the 2026-12-13 run its lookup frames. Bounce through
+    "/" first so the view remounts and re-reads the query.
     """
+    d.eval(
+        "(function(){"
+        "if(location.pathname + location.search === "
+        f"{json.dumps(url)}) {{"
+        "window.history.pushState({}, '', '/');"
+        "window.dispatchEvent(new PopStateEvent('popstate'));"
+        "}"
+        "})()"
+    )
+    time.sleep(1.5)
     d.eval(
         f"(function() {{"
         f"window.history.pushState({{}}, '', {json.dumps(url)});"
@@ -632,40 +592,38 @@ def conflict_card_ratio(path: Path) -> float:
     return mask.histogram()[255] / float(total)
 
 
-# A capture must contain the app CHROME, not just a content surface: the
-# Windows capture path sometimes returns a partially composited window (the
-# titlebar and sidebar never drawn), which shipped content-only frames in the
-# 2026-11-24 refresh. Both probe regions carry high-contrast text in every
-# view — the product name in the titlebar and the footer cards' labels — so
-# their luma spread proves the chrome is there (clean frames measure 66-75 /
-# 14-54; the chomeless ones 0-5.5 / 1.2-1.4).
-CHROME_PROBES = (
-    ("titlebar", 0.013, 0.0125, 0.066, 0.034, 30.0),
-    ("sidebar footer", 0.012, 0.774, 0.195, 0.831, 8.0),
-)
-
 # A persistent title-bar toast lives between the product name and the window
-# buttons, where no chrome probe looks: measured over the whole set, this band
-# is flat (<= 24) except where a chip sits, which lifts it to ~49 (a ru-dark pass
-# shipped with 'Сбой внешнего сервиса' in all eight frames). Wide bands are not
-# usable - the live view's tab pill and the ships header legitimately paint the
-# centre of the bar.
+# buttons: measured over the whole set, this band is flat (<= 24) except where
+# a chip sits, which lifts it to ~49 (a ru-dark pass shipped with 'Сбой
+# внешнего сервиса' in all eight frames). Wide bands are not usable - the live
+# view's tab pill and the ships header legitimately paint the centre of the
+# bar. The band is a fraction of the WEBVIEW frame, which is all CDP returns.
 TOAST_BAND = ("title bar toast", 0.74, 0.015, 0.88, 0.030, 34.0)
 
 
-def missing_chrome(path: Path) -> str | None:
-    """Name the chrome region a frame is missing, or None when it is whole."""
-    from PIL import Image, ImageStat
+def edge_band(path: Path, min_cols: int = 4) -> str | None:
+    """Name an unpainted (near-black) band hugging the frame's left edge.
+
+    This is the defect the renderer capture exists to make impossible: the
+    old PrintWindow path painted the full window surface into a client-sized
+    bitmap, leaving a 13px black strip down the left of all 128 captures. A
+    real view never paints a solid near-black column run at x=0 (the sidebar
+    is light in light mode, and even dark mode's rail carries text), so a
+    vertical run of pure-black columns is a capture bug, not UI.
+    """
+    from PIL import Image
 
     with Image.open(path) as im:
         grey = im.convert("L")
         w, h = grey.size
-        for region, left, top, right, bottom, min_std in CHROME_PROBES:
-            box = (int(w * left), int(h * top), int(w * right), int(h * bottom))
-            std = ImageStat.Stat(grey.crop(box)).stddev[0]
-            if std < min_std:
-                return region
-    return None
+        cols = 0
+        for x in range(min(24, w)):
+            black = sum(1 for y in range(0, h, 8) if grey.getpixel((x, y)) < 12)
+            if black >= (h // 8) * 0.99:
+                cols += 1
+            elif cols >= min_cols:
+                break
+        return f"{cols}px black band at x=0" if cols >= min_cols else None
 
 
 def titlebar_toast_present(path: Path) -> bool:
@@ -763,16 +721,18 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     # keep answering cards through the capture window.
     clear_blocking_cards(d, 5.0)
     clear_titlebar_toasts(d, 1.5)
-    # No hover tooltip and no focus ring in the frame (the cursor sits
-    # wherever the last real mouse event left it otherwise).
-    park_cursor(d)
+    # The renderer-side capture never sees the OS cursor, so no hover tooltip
+    # can leak in; dropping webview focus still keeps focus rings out.
+    d.eval(
+        "(function(){var a=document.activeElement;"
+        "if(a&&typeof a.blur==='function')a.blur();})()"
+    )
     time.sleep(0.3)
     raw_name = raw_stem(docs_lang, stem, theme_suffix)
     path = capture_best(d, raw_name)
-    # Self-healing: the conflict scan lands seconds after the reload, and the
-    # Windows capture path can hand back a partially composited window. Both
-    # defects are provable from the frame's own pixels, so shoot again instead of
-    # shipping it.
+    # Self-healing: the conflict scan lands seconds after the reload (the card
+    # is part of the page, not the window surface, so it is provable from the
+    # frame), and any unpainted edge band is a capture bug rather than UI.
     for attempt in range(3):
         if not path.exists():
             break
@@ -783,12 +743,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             )
             clear_blocking_cards(d, 6.0)
         else:
-            region = missing_chrome(path)
-            problem = (
-                f"{region} chrome missing (partial window surface)"
-                if region
-                else None
-            )
+            problem = edge_band(path)
             if problem is None and titlebar_toast_present(path):
                 problem = "persistent title bar toast"
                 clear_titlebar_toasts(d, 2.0)
@@ -805,7 +760,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             if shot.size != EXPECT_SIZE:
                 print(
                     f"   !! {path.name}: {shot.size} != expected {EXPECT_SIZE}"
-                    " (window moved to a different DPI/monitor?)",
+                    " (viewport override not applied?)",
                     flush=True,
                 )
                 MISSED.append(f"{label} size {shot.size}")
@@ -843,28 +798,6 @@ def raw_screenshot_dir() -> Path:
     return Path(base) / "WoWSP" / "screenshots"
 
 
-# The whole gallery is one pixel size (the site lays it out in a fixed aspect
-# ratio). The capture window lands within a few pixels of it depending on the
-# display scale, so a near-miss is normalised here instead of shipping a set
-# where one locale is 2534x1585 and the next 2560x1601.
-CANONICAL_SIZE = (2560, 1600)
-CANONICAL_TOLERANCE = 8
-
-
-def _canonical_size(img, dst):
-    """Snap a near-miss capture onto CANONICAL_SIZE; leave real drift alone."""
-    from PIL import Image as _Image
-
-    w, h = img.size
-    cw, ch = CANONICAL_SIZE
-    if (w, h) == (cw, ch):
-        return img
-    if abs(w - cw) <= CANONICAL_TOLERANCE and abs(h - ch) <= CANONICAL_TOLERANCE:
-        return img.resize(CANONICAL_SIZE, _Image.LANCZOS)
-    print(f"   !! {dst.name}: {img.size} is not near {CANONICAL_SIZE}", file=sys.stderr)
-    return img
-
-
 def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
                 repo_root: Path,
                 views: list[dict] | None = None) -> None:
@@ -885,7 +818,16 @@ def convert_all(locales: dict[str, str], themes: list[tuple[str, str, str]],
                     continue
                 dst = out_dir / webp_name(stem, theme_suffix)
                 with Image.open(src) as img:
-                    img = _canonical_size(img, dst)
+                    # No resizing: the viewport override already made every
+                    # capture exactly `viewport × DPR`. A different size here
+                    # means the override did not apply — say so instead of
+                    # silently shipping a mismatched tile.
+                    if EXPECT_SIZE and img.size != EXPECT_SIZE:
+                        print(
+                            f"   !! {dst.name}: {img.size} != {EXPECT_SIZE}"
+                            " (viewport override not applied?)",
+                            file=sys.stderr,
+                        )
                     img.save(dst, "WEBP", quality=90, method=6)
                     size = img.size
                 total += dst.stat().st_size
@@ -905,15 +847,27 @@ def main() -> int:
     ap.add_argument("--views", nargs="*", default=None,
                     help="subset of view stems to capture (default: all)")  # noqa: OK
     ap.add_argument("--skip-capture", action="store_true", help="only convert")
-    ap.add_argument("--size", default=None,
-                    help="WxH every capture must match (warns on drift)")
+    ap.add_argument("--cdp-port", type=int, default=None,
+                    help="WebView2 DevTools port the app was launched with "
+                         "(WOWSP_CDP_PORT); defaults to $WOWSP_CDP_PORT")
+    ap.add_argument("--viewport", default="1280x800",
+                    help="CSS viewport to render at (default: 1280x800)")
+    ap.add_argument("--dpr", type=float, default=2.0,
+                    help="device-pixel ratio to render at (default: 2.0)")
     ap.add_argument("--skip-convert", action="store_true", help="only capture")
     args = ap.parse_args()
 
-    if args.size:
-        global EXPECT_SIZE
-        w, h = args.size.lower().split("x")
-        EXPECT_SIZE = (int(w), int(h))
+    import os
+
+    cdp_port = args.cdp_port or (
+        int(os.environ["WOWSP_CDP_PORT"]) if os.environ.get("WOWSP_CDP_PORT") else None
+    )
+    vw, vh = (int(n) for n in args.viewport.lower().split("x"))
+    if not args.skip_capture and cdp_port is None:
+        ap.error(
+            "capture needs the CDP port: launch with WOWSP_CDP_PORT=<port> and "
+            "pass --cdp-port (or set WOWSP_CDP_PORT)"
+        )
 
     locales = LOCALES
     if args.locales:
@@ -939,8 +893,10 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parents[2]
 
     if not args.skip_capture:
-        d = WowspDriver.connect(timeout=120.0)
-        ensure_window_client_size("WoWSP", CANONICAL_SIZE)
+        d = WowspDriver.connect(timeout=120.0, cdp_port=cdp_port)
+        configure_viewport(d, (vw, vh), args.dpr)
+        global EXPECT_SIZE
+        EXPECT_SIZE = (int(vw * args.dpr), int(vh * args.dpr))
         capture_all(d, locales, themes, views)
     if not args.skip_convert:
         convert_all(locales, themes, repo_root, views)
