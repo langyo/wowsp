@@ -20,8 +20,10 @@ general interpreter. Built for
 ``scripts/ClientCrewSkills/CrewSkillRecomendationPresets`` (the in-game
 recommended-skill table) and reusable for future static-data recovery.
 
-Provenance: extends ``scripts/pyc_deob/deob_pyc.py`` (BattleResults session)
-with a full-fidelity marshal reader and a bytecode-execution approach.
+Provenance: grew out of the one-off BattleResults deobfuscation session, of
+which only the results (the field dumps this module's callers parse) were
+ever durable — this file is the generalised version, with a full-fidelity
+marshal reader and a bytecode-execution approach.
 """
 from __future__ import annotations
 
