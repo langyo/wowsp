@@ -673,8 +673,18 @@ export default defineComponent({
         /* Scroll region: hikari's HkScrollContainer owns the scrollbar
            (auto-hiding overlay track on the pane's right edge); the board
            scrolls inside its viewport. The absolute full-pane positioning
-           stays on the class — it outranks hikari's relative root rule. */
-        <HkScrollContainer class="holo-map__roster-overlay" aria-hidden="true">
+           stays on the class — it outranks hikari's relative root rule.
+           The root is NOT aria-hidden: the phone close bar inside it is a
+           real, reachable control. Hiding stays scoped to the DISPLAY
+           layers below (the in-battle scoreboard is pointer-transparent
+           chrome, but a labelled close button that screen readers cannot
+           see is a contradiction — 2026-12-13 a11y pass). */
+        <div
+          class="holo-map__roster-dialog"
+          role="dialog"
+          aria-label={i18nT("replay.roster.toggle")}
+        >
+        <HkScrollContainer class="holo-map__roster-overlay">
           <div class="holo-map__roster-inner">
             {/* Phone close bar (sticky at the scroll top): the overlay owns
                 the whole pane, so the opening chip is unreachable beneath
@@ -692,6 +702,7 @@ export default defineComponent({
               </div>
             ) : null}
             <div
+              aria-hidden="true"
               class={[
                 "holo-map__roster-board",
                 // AI columns need room: the modifier stacks the two team
@@ -707,7 +718,7 @@ export default defineComponent({
             {/* AI footer: the E17 honesty disclaimer, the movement-layer
                 legend and the report's samples / loading / no-data line. */}
             {props.aiOn ? (
-              <div class="holo-map__roster-ai-foot">
+              <div class="holo-map__roster-ai-foot" aria-hidden="true">
                 <span class="holo-map__roster-ai-disclaimer hk-selectable">
                   {i18nT("replay.scores.disclaimer")}
                 </span>
@@ -729,6 +740,7 @@ export default defineComponent({
             ) : null}
           </div>
         </HkScrollContainer>
+        </div>
       );
     };
   },

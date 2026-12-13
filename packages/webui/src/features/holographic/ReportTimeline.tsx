@@ -746,9 +746,16 @@ export default defineComponent({
               ) : null}
               {readout.value && !activeMoment.value ? (
                 <div
+                  /* Pointer-tracking readout: it re-renders on every
+                     mousemove, so a polite live region here re-announced
+                     the score dozens of times a second and made the
+                     timeline unusable with a screen reader. The region is
+                     now inert to AT — a visual scrub readout, not an
+                     announcement (the keyframe bubble carries the
+                     accessible summary on demand). */
                   class="srp-tl__readout"
                   style={readoutStyle.value}
-                  role="status"
+                  aria-hidden="true"
                 >
                   <span class="srp-tl__readout-time">
                     {formatClock(readout.value.tSec)}

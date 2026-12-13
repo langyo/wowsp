@@ -1166,6 +1166,14 @@
 }
 
 /* ── Tab roster overlay ─────────────────────────────────────────────── */
+/* The a11y wrapper: the dialog semantics live here while the overlay
+   below keeps owning the pane's absolute placement (a plain
+   non-positioned box, so the overlay's inset:0 still resolves against
+   the map pane). */
+.holo-map__roster-dialog {
+  display: contents;
+}
+
 .holo-map__roster-overlay {
   /* The overlay IS the scroll container (hikari's HkScrollContainer: a
      24-row double table exceeds the map pane's height, so the board
