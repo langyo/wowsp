@@ -266,6 +266,159 @@ describe("owner-driven batch (plugin updates)", () => {
   });
 });
 
+describe("deferred boot passes, fold-out snapshot, and ghost reset", () => {
+  it("never mounts a deferred pass that finishes during verify even past mount grace", async () => {
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+
+    let release!: () => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((resolve) => { release = resolve; }),
+      { quiet: true, deferCard: true },
+    );
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 2_000);
+    await nextTick();
+    expect(card()).toBeNull();
+
+    release();
+    await pass;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await nextTick();
+    expect(card()).toBeNull();
+  });
+
+  it("mounts a deferred pass once a real download tick arrives", async () => {
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+
+    let release!: () => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((resolve) => { release = resolve; }),
+      { quiet: true, deferCard: true },
+    );
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0] as (p: unknown) => void;
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 500);
+    await nextTick();
+    expect(card()).toBeNull();
+
+    handler({
+      id: "res-pack",
+      kind: "res-pack",
+      phase: "download",
+      received: 256,
+      total: 1024,
+      speedBps: 50 * 1024,
+      detail: null,
+      error: null,
+    });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+    expect(card()).not.toBeNull();
+    expect(card()?.textContent).toContain("25%");
+    expect(card()?.textContent).toContain("50 KB/s");
+
+    release();
+    await pass;
+  });
+
+  it("keeps the determinate bar frozen instead of flipping indeterminate during fold-out", async () => {
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+    downloads.begin("res-pack", "download");
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0] as (p: unknown) => void;
+    handler({
+      id: "res-pack",
+      kind: "res-pack",
+      phase: "download",
+      received: 800,
+      total: 1000,
+      speedBps: 1_048_576,
+      detail: null,
+      error: null,
+    });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+
+    // Backend emits a zeroed terminal bus tick right before IPC settles —
+    // neither the live bar nor the frozen fold-out snapshot may flip to indeterminate.
+    handler({
+      id: "res-pack",
+      kind: "res-pack",
+      phase: "done",
+      received: 0,
+      total: 0,
+      speedBps: 0,
+      detail: null,
+      error: null,
+    });
+    await nextTick();
+    downloads.settle("res-pack", null);
+    await nextTick();
+    const fill = card()?.querySelector<HTMLElement>(".toast-card__fill:not(.toast-card__fill--ghost)");
+    expect(fill).not.toBeNull();
+    expect(fill?.classList.contains("toast-card__fill--indeterminate")).toBe(false);
+    expect(fill?.style.width).toBe("80%");
+  });
+
+  it("disables the cancel button while cancelling and hides it during non-abortable apply", async () => {
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+    downloads.begin("res-pack", "download");
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0] as (p: unknown) => void;
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+
+    const cancelBtn = card()?.querySelector<HTMLButtonElement>(".toast-card__actions .toast-card__close");
+    expect(cancelBtn).not.toBeNull();
+    expect(cancelBtn?.disabled).toBe(false);
+
+    cancelBtn?.click();
+    await nextTick();
+    // Stays visible-but-disabled while cancel is flushing (never vanishes without feedback).
+    const cancellingBtn = card()?.querySelector<HTMLButtonElement>(".toast-card__actions .toast-card__close");
+    expect(cancellingBtn).not.toBeNull();
+    expect(cancellingBtn?.disabled).toBe(true);
+
+    // Entering atomic apply hides the cancel action altogether.
+    handler({
+      id: "res-pack",
+      kind: "res-pack",
+      phase: "apply",
+      received: 0,
+      total: 0,
+      speedBps: 0,
+      detail: null,
+      error: null,
+    });
+    await nextTick();
+    expect(card()?.querySelector(".toast-card__actions")).toBeNull();
+  });
+
+  it("resets the ghost bar width to 0% when a new pass starts", async () => {
+    const downloads = useDownloadsStore();
+    mount(DownloadToast);
+    downloads.begin("mod-package");
+    downloads.report("mod-package", { phase: "download", step: "mod-a (1/1)", percent: 90, speedBps: 0 });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+    downloads.report("mod-package", { phase: "download", step: "mod-a (1/1)", percent: 100, speedBps: 0 });
+    await nextTick();
+    downloads.settle("mod-package", null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await nextTick();
+
+    // Second pass starts at 10% — ghost must start at 0%, never leftover 100%.
+    downloads.begin("mod-package");
+    downloads.report("mod-package", { phase: "download", step: "mod-b (1/1)", percent: 10, speedBps: 0 });
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CARD_GRACE_MS + 1);
+    await nextTick();
+    const ghost = card()?.querySelector<HTMLElement>(".toast-card__fill--ghost");
+    expect(ghost?.style.width).toBe("0%");
+  });
+});
+
 describe("idle", () => {
   it("renders nothing while every card context is idle", async () => {
     mount(DownloadToast);

@@ -29,6 +29,7 @@
 import { ref } from "vue";
 
 import { api } from "@/api";
+import { t } from "@/i18n";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useDownloadsStore } from "@/stores/downloads";
 
@@ -75,10 +76,12 @@ export function useModelPackDownload() {
    *  `track` raises a fresh ledger entry per call, so piggy-backing would
    *  fight the first caller's entry; the prompt's button stays disabled
    *  through the shared busy flag instead. */
-  async function download(): Promise<boolean> {
-    if (!capabilities.aiInference || downloads.busyFor("ai-models")) return false;
+  async function download(): Promise<{ ok: boolean; cancelled: boolean }> {
+    if (!capabilities.aiInference || downloads.busyFor("ai-models")) {
+      return { ok: false, cancelled: false };
+    }
     const outcome = await downloads.track("ai-models", () => api.aiPackDownload());
-    return outcome.ok;
+    return { ok: outcome.ok && !outcome.cancelled, cancelled: outcome.cancelled };
   }
 
   return { lastError, canDownload, download };
@@ -99,8 +102,10 @@ export function useModelMissingPrompt() {
     downloading.value = true;
     failed.value = null;
     try {
-      const ok = await pack.download();
-      if (!ok) failed.value = pack.lastError() ?? "download failed";
+      const { ok, cancelled } = await pack.download();
+      if (!ok && !cancelled) {
+        failed.value = pack.lastError() ?? t("settings.downloadFailed");
+      }
       return ok;
     } finally {
       downloading.value = false;

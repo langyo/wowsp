@@ -123,15 +123,19 @@ let downloadProgressWired = false;
 
 function wireDownloadProgressBus(handler: DownloadProgressHandler): () => void {
   downloadProgressHandlers.add(handler);
-  if (!downloadProgressWired) {
+  if (!downloadProgressWired && transport.listen) {
     downloadProgressWired = true;
-    const un = transport.listen?.<DownloadProgress>(
+    const un = transport.listen<DownloadProgress>(
       "wowsp://download-progress",
       (p) => {
         for (const h of downloadProgressHandlers) h(p);
       },
     );
-    if (un instanceof Promise) void un.catch(() => {});
+    if (un instanceof Promise) {
+      void un.catch(() => {
+        downloadProgressWired = false;
+      });
+    }
   }
   return () => {
     downloadProgressHandlers.delete(handler);

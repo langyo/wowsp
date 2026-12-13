@@ -47,12 +47,12 @@
 //! directories and version stamp, restoring them on an I/O failure. A
 //! cancelled or corrupt delta never changes the old pack's bytes.
 //!
-//! `ensure_res_pack` keeps its historical fire-and-forget contract for the
-//! startup / on-demand paths (skip when the hash matches; an installer-
-//! shipped or legacy-stamped pack counts as present), while `res_download`
-//! is the panel's explicit download: streaming through the unified
-//! download hub, progress events on `wowsp://download-progress`
-//! (kind "res-pack") and cancellable.
+//! `ensure_res_pack` handles missing-pack installation for startup / on-demand
+//! paths: when `models/` is already populated on disk it returns the cache root
+//! immediately with zero network I/O (update checks stay in `check_res_update`
+//! and the Settings panel). When the pack is absent, both `ensure_res_pack`
+//! and `res_download` stream progress through the unified download hub on
+//! `wowsp://download-progress` (kind "res-pack") and honor `res_cancel`.
 //!
 //! ## Mobile (Android/iOS app build)
 //!
@@ -141,7 +141,10 @@ const LEGACY_STAMPS: [&str; 2] = [".version", ".version-dogtags"];
 /// Staging roots the installer flow uses under the cache directory.
 const STAGING_DIR: &str = ".res-staging";
 const BACKUP_DIR: &str = ".res-backup";
-const PACK_TMP: &str = ".res-pack.download";
+/// Legacy unversioned full-pack scratch name (still swept on cleanup/upgrade).
+const PACK_TMP_LEGACY: &str = ".res-pack.download";
+const PACK_TMP_PREFIX: &str = ".res-pack-";
+const PACK_TMP_SUFFIX: &str = ".download";
 const DELTA_TMP: &str = ".res-delta.download";
 const DELTA_STAGING_DIR: &str = ".res-delta-staging";
 
@@ -158,6 +161,58 @@ static DOWNLOAD_ACTIVE: Mutex<bool> = Mutex::new(false);
 /// walk runs so a mutating tree can never be hashed into a false "not
 /// intact" verdict (and the walk, in turn, refuses while a pass runs).
 static VERIFY_ACTIVE: Mutex<bool> = Mutex::new(false);
+
+/// RAII drop guard for `DOWNLOAD_ACTIVE` / `VERIFY_ACTIVE` so a panic or
+/// dropped future can never leave a single-flight slot wedged until restart.
+struct ActiveGuard(&'static Mutex<bool>);
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = false;
+        }
+    }
+}
+
+/// Content-scoped part path for a full resource-pack download: ties cross-pass
+/// resume strictly to the target archive's sha256 so an interrupted transfer
+/// from an older pack version can never collide (HTTP 416 / sha mismatch) with
+/// a newer release.
+fn full_pack_part_path(cache: &Path, asset_sha256: &str) -> PathBuf {
+    let prefix: String = asset_sha256
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .take(12)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if prefix.is_empty() {
+        cache.join(PACK_TMP_LEGACY)
+    } else {
+        cache.join(format!("{PACK_TMP_PREFIX}{prefix}{PACK_TMP_SUFFIX}"))
+    }
+}
+
+/// Remove stale full-pack scratch files under `cache` (legacy `.res-pack.download`
+/// and versioned `.res-pack-<sha>.download` files other than `keep`).
+fn sweep_stale_pack_parts(cache: &Path, keep: Option<&Path>) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if keep.is_some_and(|k| k == path) {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_pack_part = name == PACK_TMP_LEGACY
+            || (name.starts_with(PACK_TMP_PREFIX) && name.ends_with(PACK_TMP_SUFFIX));
+        if is_pack_part && path.is_file() {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
 
 /// Marker `ensure_res_pack` answers with on mobile when the APK bundle (not
 /// a downloaded cache pack) is serving — the webui treats it as "nothing to
@@ -637,11 +692,25 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
     total
 }
 
-/// Whether a directory exists and holds at least one entry.
+/// Whether a directory exists and holds at least one non-empty regular file
+/// (matches `resources.rs`'s `dir_size(models) > 0` presence check so an empty
+/// subdirectory never masquerades as a populated resource pack).
 fn dir_populated(path: &Path) -> bool {
-    fs::read_dir(path)
-        .map(|mut entries| entries.next().is_some())
-        .unwrap_or(false)
+    let Ok(entries) = fs::read_dir(path) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_file() && entry.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+            return true;
+        }
+        if file_type.is_dir() && dir_populated(&entry.path()) {
+            return true;
+        }
+    }
+    false
 }
 
 /// A manifest path is safe when it is relative, normalizes inside the pack
@@ -1170,8 +1239,8 @@ fn patched_tree_matches(staging: &Path, expected: &str) -> anyhow::Result<bool> 
 /// swap it in, stamp the version. Caller holds the single-flight guard.
 async fn full_install(manifest: &ResManifest, app: Option<&AppHandle>) -> anyhow::Result<()> {
     let cache = cache_root()?;
-    let tmp = cache.join(PACK_TMP);
-    emit_progress(app, phase::DOWNLOAD, 0, manifest.asset_size, 1, 1, None);
+    let tmp = full_pack_part_path(&cache, &manifest.asset_sha256);
+    sweep_stale_pack_parts(&cache, Some(&tmp));
     let asset_url = release_download_url(RES_ARCHIVE);
     // The full archive is content-addressed (manifest sha256) — the part
     // file is a safe resume base for a retry of the same version.
@@ -1345,9 +1414,18 @@ async fn install_latest(
     force: bool,
 ) -> anyhow::Result<()> {
     let cache = cache_root()?;
-    let manifest = fetch_manifest(clients).await?;
+    emit_progress(app, phase::VERIFY, 0, 0, 1, 1, None);
+    let manifest = tokio::select! {
+        biased;
+        () = download_hub::cancelled_scope(kind::RES_PACK, JOB_ID) => {
+            download_hub::clear_pending(kind::RES_PACK, JOB_ID);
+            return Err(anyhow!("resource pack download cancelled"));
+        },
+        res = fetch_manifest(clients) => res?,
+    };
     let local = effective_local_version(&cache);
-    if !force {
+    let tree_ready = cfg!(mobile) || dir_populated(&cache.join("models"));
+    if !force && tree_ready {
         if let Some(hash) = local.tree_sha256.as_deref() {
             if hash == manifest.tree_sha256 {
                 // Already current — the panel seeds a progress entry before
@@ -1368,7 +1446,15 @@ async fn install_latest(
     // archive, never patching on top of them.
     if !force && prefer_delta && local.tree_sha256.is_some() && dir_populated(&cache.join("models"))
     {
-        match fetch_delta_edges(clients).await {
+        let edges_res = tokio::select! {
+            biased;
+            () = download_hub::cancelled_scope(kind::RES_PACK, JOB_ID) => {
+                download_hub::clear_pending(kind::RES_PACK, JOB_ID);
+                return Err(anyhow!("resource pack download cancelled"));
+            },
+            res = fetch_delta_edges(clients) => res,
+        };
+        match edges_res {
             Ok(edges) => {
                 let chain = delta_chain(
                     &edges,
@@ -1389,25 +1475,32 @@ async fn install_latest(
     full_install(&manifest, app).await
 }
 
-/// Ensure the resource pack is present (startup / on-demand path, no
-/// progress events).
+/// Local-only fast path for `ensure_pack`: returns the cache root immediately
+/// whenever `models/` is already populated, without touching the network.
+#[cfg_attr(mobile, allow(dead_code))]
+fn present_pack_root(cache: &Path) -> Option<String> {
+    dir_populated(&cache.join("models")).then(|| cache.to_string_lossy().to_string())
+}
+
+/// Ensure the resource pack is present (startup / on-demand path).
 ///
 /// Returns the cache root directory (the parent of `models/` /
 /// `dogtags/`) so the frontend can construct paths like
 /// `<root>/models/ships/X.glb`.
 ///
-/// Fast path when the cached hash matches the manifest. Hash-unknown
-/// states (legacy stamps, installer-shipped packs) count as PRESENT but
-/// are never silently re-pulled — the resources panel surfaces them. When no
-/// manifest is reachable, whatever is on disk still serves (offline
-/// machines fall back to the installer-shipped pack).
-async fn ensure_pack() -> anyhow::Result<String> {
+/// Fast path whenever `models/` is already populated on disk: returns
+/// immediately with ZERO network I/O (update checking belongs to
+/// `check_res_update` / the Settings panel, never `ensure_pack`). Only a
+/// genuinely missing pack pulls the archive, streaming progress through the
+/// shared `wowsp://download-progress` bus when `app` is provided.
+async fn ensure_pack(app: Option<&AppHandle>) -> anyhow::Result<String> {
     // Mobile: the APK bundle exists by construction — ensure NEVER pulls a
     // ~1.2 GB archive on first launch. Hand out the serving cache root when
     // a downloaded update is current enough to serve; otherwise answer with
     // the bundled-in-use marker so the webui keeps its same-origin URLs.
     #[cfg(mobile)]
     {
+        let _ = app;
         return match mobile_serving_root()? {
             Some(root) => Ok(root),
             None => Err(anyhow!(MOBILE_BUNDLED_IN_USE)),
@@ -1417,85 +1510,61 @@ async fn ensure_pack() -> anyhow::Result<String> {
     #[cfg(not(mobile))]
     {
         let cache = cache_root()?;
-        let clients = crate::commands::network::HttpPair::build(|b| b)?;
 
-        // Decision phase — NO single-flight slot held. These checks are
-        // pure reads (local stamp + manifest fetch), yet the network leg
-        // (official-digest verification + the mirror ladder) can take tens
-        // of seconds on constrained networks; holding the download slot
-        // through it made a user-initiated `res_download` fail with
-        // "already in flight" while no download was running at all — the
-        // post-app-update boot hits exactly that window (startup ensure
-        // checks while the update toast's 立即更新 fires the panel pass).
-        // A populated pack NEVER installs from here, so it never needs the
-        // slot; only the missing-pack pass below takes it.
-        if dir_populated(&cache.join("models")) {
-            let local = read_local_version(&cache);
-            let up_to_date = fetch_manifest(&clients)
-                .await
-                .ok()
-                .is_some_and(|m| local.tree_sha256.as_deref() == Some(m.tree_sha256.as_str()));
-            // Current, hash-unknown (legacy stamp, installer-shipped) or
-            // stale — keep what is on disk; the panel offers the update.
-            if up_to_date {
-                tracing::info!(?cache, "resource pack up to date");
-            } else {
-                tracing::info!(?cache, "resource pack present — deferring to panel");
-            }
-            return Ok(cache.to_string_lossy().to_string());
+        // A populated pack NEVER installs from here — return immediately
+        // without hitting the network or acquiring the download slot.
+        if let Some(root) = present_pack_root(&cache) {
+            tracing::debug!(
+                ?cache,
+                "resource pack already present — skipping ensure download"
+            );
+            return Ok(root);
         }
+
+        let clients = crate::commands::network::HttpPair::build(|b| b)?;
 
         // Missing pack — the only path that installs. Route through the
         // SAME single-flight guard the panel download uses. While another
-        // download holds the guard, sleep and retry — once ACQUIRED, the
-        // install pass re-resolves everything locally against the freshest
-        // manifest, so a download that finished meanwhile is detected as a
-        // no-op. Patience is bounded (~2 minutes) so a stuck download
-        // falls through to the on-disk fallback below instead of hanging
-        // forever.
+        // download or verify walk holds a slot, sleep and re-check — if the
+        // pack landed meanwhile, return immediately without network work.
         const WAIT_SLOT: Duration = Duration::from_millis(750);
         const WAIT_SLOTS: u32 = 160;
-        let mut held = false;
         let mut waited: u32 = 0;
         let installed = loop {
-            let blocked = {
-                let mut guard = DOWNLOAD_ACTIVE
+            if present_pack_root(&cache).is_some() {
+                break Ok(());
+            }
+            let active_guard = {
+                let mut dl = DOWNLOAD_ACTIVE
                     .lock()
                     .map_err(|_| anyhow!("lock poisoned"))?;
-                if *guard {
-                    true
+                let vf = VERIFY_ACTIVE.lock().map_err(|_| anyhow!("lock poisoned"))?;
+                if *dl || *vf {
+                    None
                 } else {
-                    *guard = true;
-                    held = true;
-                    false
+                    *dl = true;
+                    Some(ActiveGuard(&DOWNLOAD_ACTIVE))
                 }
             };
-            if !blocked {
-                // The pack may have landed while we waited for the guard —
-                // one manifest fetch + local hash compare settles it.
-                let manifest = fetch_manifest(&clients).await.ok();
-                let local = read_local_version(&cache);
-                if let (Some(m), Some(h)) = (&manifest, local.tree_sha256.as_deref()) {
-                    if h == m.tree_sha256 {
-                        tracing::info!(?cache, "resource pack up to date");
-                        break Ok(());
-                    }
-                }
-                // Hash-unknown but populated → keep it, the panel offers the
-                // one-time migration download; only a MISSING pack pulls the
-                // full archive here.
-                if dir_populated(&cache.join("models")) {
-                    tracing::info!(
-                        ?cache,
-                        "resource pack present (hash unknown) — deferring to panel"
-                    );
+            if let Some(_guard) = active_guard {
+                if present_pack_root(&cache).is_some() {
+                    tracing::debug!(?cache, "resource pack landed while waiting for slot");
                     break Ok(());
                 }
-                // Same stale-cancel hygiene as res_download: the
-                // automatic pass must not inherit a cancel aimed at an
-                // earlier, already-finished pass.
-                download_hub::clear_pending(kind::RES_PACK, JOB_ID);
-                break install_latest(None, &clients, false, false).await;
+                if waited == 0 {
+                    // Acquired immediately at entry: drop any stale cancel
+                    // aimed at an earlier, already-finished pass.
+                    download_hub::clear_pending(kind::RES_PACK, JOB_ID);
+                } else if download_hub::is_pending_cancel(kind::RES_PACK, JOB_ID) {
+                    // The user cancelled while we were waiting on the slot.
+                    download_hub::clear_pending(kind::RES_PACK, JOB_ID);
+                    break Err(anyhow!("resource pack download cancelled"));
+                }
+                let res = install_latest(app, &clients, false, false).await;
+                if let Err(e) = &res {
+                    emit_progress(app, phase::ERROR, 0, 0, 0, 0, Some(e.to_string()));
+                }
+                break res;
             }
             waited += 1;
             if waited >= WAIT_SLOTS {
@@ -1504,24 +1573,30 @@ async fn ensure_pack() -> anyhow::Result<String> {
                 ));
             }
             tracing::info!("resource-pack download in flight, waiting");
-            tokio::time::sleep(WAIT_SLOT).await;
-        };
-
-        if held {
-            if let Ok(mut guard) = DOWNLOAD_ACTIVE.lock() {
-                *guard = false;
+            let cancelled_while_waiting = tokio::select! {
+                biased;
+                () = download_hub::cancelled_scope(kind::RES_PACK, JOB_ID) => {
+                    download_hub::clear_pending(kind::RES_PACK, JOB_ID);
+                    true
+                },
+                () = tokio::time::sleep(WAIT_SLOT) => false,
+            };
+            if cancelled_while_waiting {
+                break Err(anyhow!("resource pack download cancelled"));
             }
-        }
+        };
 
         // Offline / failed install: an installer-shipped or legacy pack on
         // disk still serves — otherwise the frontend falls back to the
         // embedded publicDir snapshot.
-        if installed.is_err() && dir_populated(&cache.join("models")) {
-            tracing::warn!(
-                ?cache,
-                "using on-disk resource pack (install failed or offline)"
-            );
-            return Ok(cache.to_string_lossy().to_string());
+        if installed.is_err() {
+            if let Some(root) = present_pack_root(&cache) {
+                tracing::warn!(
+                    ?cache,
+                    "using on-disk resource pack (install failed or offline)"
+                );
+                return Ok(root);
+            }
         }
 
         installed.map(|(): ()| cache.to_string_lossy().to_string())
@@ -1719,7 +1794,7 @@ pub async fn res_verify_integrity() -> CommandResult<ResIntegrity> {
     // Resolved BEFORE the flags move — an early error here must not leak
     // the verify slot (there is no guard drop on the error path).
     let cache = cache_root()?;
-    {
+    let verify_guard = {
         let dl = DOWNLOAD_ACTIVE
             .lock()
             .map_err(|_| anyhow!("lock poisoned"))?;
@@ -1731,13 +1806,11 @@ pub async fn res_verify_integrity() -> CommandResult<ResIntegrity> {
             return Err(anyhow!("an integrity check is already in flight").into());
         }
         *vf = true;
-    }
+        ActiveGuard(&VERIFY_ACTIVE)
+    };
     let report = tokio::task::spawn_blocking(move || {
-        let report = verify_pack_integrity(&cache);
-        if let Ok(mut guard) = VERIFY_ACTIVE.lock() {
-            *guard = false;
-        }
-        report
+        let _guard = verify_guard;
+        verify_pack_integrity(&cache)
     })
     .await
     .map_err(|e| anyhow!("integrity task: {e}"))??;
@@ -1764,7 +1837,7 @@ pub async fn res_download(app: AppHandle, force: Option<bool>) -> CommandResult<
     // Build the clients BEFORE taking the guard — an early error here must
     // not leak the single-flight slot.
     let clients = crate::commands::network::HttpPair::build(|b| b)?;
-    {
+    let _download_guard = {
         let mut guard = DOWNLOAD_ACTIVE
             .lock()
             .map_err(|_| anyhow!("lock poisoned"))?;
@@ -1779,7 +1852,8 @@ pub async fn res_download(app: AppHandle, force: Option<bool>) -> CommandResult<
             return Err(anyhow!("a resource-pack integrity check is in flight").into());
         }
         *guard = true;
-    }
+        ActiveGuard(&DOWNLOAD_ACTIVE)
+    };
     // Drop a stale cancel pressed while no pass was registered (e.g.
     // during the previous pass's apply tail) - THIS attempt is
     // user-initiated and must not inherit it.
@@ -1788,9 +1862,6 @@ pub async fn res_download(app: AppHandle, force: Option<bool>) -> CommandResult<
     let result = install_latest(Some(&app), &clients, !cfg!(mobile), force.unwrap_or(false)).await;
     if let Err(e) = &result {
         emit_progress(Some(&app), phase::ERROR, 0, 0, 0, 0, Some(e.to_string()));
-    }
-    if let Ok(mut guard) = DOWNLOAD_ACTIVE.lock() {
-        *guard = false;
     }
     result.map_err(Into::into)
 }
@@ -1834,12 +1905,13 @@ pub async fn clear_res() -> CommandResult<()> {
                 fs::remove_dir_all(&dir).map_err(|e| anyhow!("remove {name}: {e}"))?;
             }
         }
-        for file in [VERSION_FILE, PACK_TMP, DELTA_TMP] {
+        for file in [VERSION_FILE, DELTA_TMP] {
             let p = cache.join(file);
             if p.is_file() {
                 let _ = fs::remove_file(&p);
             }
         }
+        sweep_stale_pack_parts(&cache, None);
         Ok(())
     })
     .await
@@ -1915,14 +1987,14 @@ pub async fn clear_aux_cache(scope: String) -> CommandResult<()> {
 
 /// The single resource pack (GLB models + dog-tag parts). See module docs.
 #[tauri::command]
-pub async fn ensure_res_pack() -> CommandResult<String> {
-    Ok(ensure_pack().await?)
+pub async fn ensure_res_pack(app: AppHandle) -> CommandResult<String> {
+    Ok(ensure_pack(Some(&app)).await?)
 }
 
 /// Local-only model-pack cache root: the cache dir once the pack is on
-/// disk (`models/` populated), `None` otherwise. Wiring the asset protocol
-/// through this skips the remote manifest check `ensure_res_pack` performs
-/// — a present pack serves models without touching the network.
+/// disk (`models/` populated), `None` otherwise. Never triggers a download
+/// when absent — callers use this to wire an existing pack without entering
+/// the download pipeline.
 ///
 /// Mobile: the same question narrowed to "does the downloaded update
 /// serve?" — a stale (older-than-bundle) or unstamped cache yields `None`
@@ -2571,5 +2643,65 @@ mod tests {
         );
         assert!(res_report_bundled(hash(1), "".into()).is_err());
         assert!(res_report_bundled(hash(1), "   ".into()).is_err());
+    }
+
+    #[test]
+    fn full_pack_part_path_is_versioned_and_sweeps_stale_parts() {
+        let fixture = PackFixture::new();
+        let sha_a = hash(0xaa);
+        let sha_b = hash(0xbb);
+        let part_a = full_pack_part_path(&fixture.0, &sha_a);
+        let part_b = full_pack_part_path(&fixture.0, &sha_b);
+        assert_ne!(part_a, part_b);
+        assert!(
+            part_a
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with(PACK_TMP_PREFIX)
+        );
+
+        let legacy = fixture.0.join(PACK_TMP_LEGACY);
+        let unrelated = fixture.0.join("keep.txt");
+        fs::write(&legacy, b"old").unwrap();
+        fs::write(&part_a, b"prev").unwrap();
+        fs::write(&part_b, b"cur").unwrap();
+        fs::write(&unrelated, b"stay").unwrap();
+
+        sweep_stale_pack_parts(&fixture.0, Some(&part_b));
+        assert!(!legacy.exists(), "legacy unversioned part must be swept");
+        assert!(!part_a.exists(), "older versioned part must be swept");
+        assert!(part_b.exists(), "active target part must stay for resume");
+        assert!(unrelated.exists(), "unrelated files must stay untouched");
+
+        sweep_stale_pack_parts(&fixture.0, None);
+        assert!(!part_b.exists(), "clear sweep drops every part file");
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn present_pack_root_requires_populated_models_dir() {
+        let dir = std::env::temp_dir().join(format!("wowsp-present-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("insights")).unwrap();
+        fs::write(dir.join("insights/map.json"), b"{}").unwrap();
+        assert!(
+            present_pack_root(&dir).is_none(),
+            "insights-only cache must not count as a populated pack"
+        );
+
+        // Empty subdirectory or 0-byte file must NOT count as a populated pack.
+        fs::create_dir_all(dir.join("models/ships")).unwrap();
+        assert!(present_pack_root(&dir).is_none());
+        fs::write(dir.join("models/ships/empty.glb"), b"").unwrap();
+        assert!(present_pack_root(&dir).is_none());
+
+        fs::write(dir.join("models/ships/a.glb"), b"glb").unwrap();
+        assert_eq!(
+            present_pack_root(&dir).as_deref(),
+            Some(dir.to_string_lossy().as_ref())
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -277,8 +277,17 @@ async fn transfer_on(
             Err(_) => false,
         };
         if consumed {
-            cancel.store(true, Ordering::SeqCst);
+            if let Ok(mut map) = cancels().lock() {
+                map.remove(&key);
+            }
+            return Err(anyhow::Error::msg(cancel_msg));
         }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        if let Ok(mut map) = cancels().lock() {
+            map.remove(&key);
+        }
+        return Err(anyhow::Error::msg(cancel_msg));
     }
     if let Some(app) = app.filter(|_| HUB_BUSY.load(Ordering::SeqCst)) {
         // Someone else's download owns the pipe — say so once so the UI
@@ -377,6 +386,27 @@ pub fn clear_pending(kind: &str, id: &str) {
     let scope = format!("{kind}/{id}");
     if let Ok(mut pending) = pending_cancels().lock() {
         pending.remove(&scope);
+    }
+}
+
+/// Whether a cancel request is currently pending for `(kind, id)` before
+/// any transfer job has registered (checked during resolve phases such as
+/// manifest / delta-edge lookups).
+pub fn is_pending_cancel(kind: &str, id: &str) -> bool {
+    let scope = format!("{kind}/{id}");
+    pending_cancels()
+        .lock()
+        .map(|pending| pending.contains(&scope))
+        .unwrap_or(false)
+}
+
+/// Completes as soon as a pending cancel appears for `(kind, id)`. Lets
+/// resolve phases (manifest fetches, delta discovery) abort within
+/// [`CANCEL_TICK`] when the user clicks × instead of stranding the card
+/// until network timeouts expire.
+pub async fn cancelled_scope(kind: &str, id: &str) {
+    while !is_pending_cancel(kind, id) {
+        tokio::time::sleep(CANCEL_TICK).await;
     }
 }
 
@@ -515,21 +545,29 @@ impl SpeedTracker {
         }
     }
 
-    /// Re-seed after the byte counter REGRESSED (a 200-restart or a
-    /// mismatch rollback): the old window's anchor would saturate every
-    /// delta to zero until the counter climbs past it again.
-    fn reset(&mut self) {
-        self.last_bytes = 0;
+    /// Re-seed after a mirror failure, 200-restart, or sha-mismatch rollback.
+    /// Anchoring at `anchor` (the surviving on-disk offset, e.g. `rollback_to`)
+    /// prevents a resumed failover from billing the whole pre-existing prefix
+    /// to the next mirror's first tick.
+    fn reset_to(&mut self, anchor: u64) {
+        self.last_bytes = anchor;
         self.last_tick = Instant::now();
         self.speed = 0.0;
     }
 
-    /// Fold the committed byte count into the EWMA (sampled at most once
-    /// per [`PROGRESS_TICK`]) and return the current estimate.
-    fn sample(&mut self, committed: u64) -> f64 {
+    /// Anchor the sampling window when response headers arrive so slow DNS/TLS
+    /// /header waits are never billed against the first streamed body tick.
+    fn mark_stream_start(&mut self, committed: u64) {
+        self.last_bytes = committed;
+        self.last_tick = Instant::now();
+    }
+
+    /// Fold the committed byte count into the EWMA once at least `min_dt` has
+    /// elapsed since the previous sample, and return the current estimate.
+    fn sample_with_floor(&mut self, committed: u64, min_dt: Duration) -> f64 {
         let now = Instant::now();
         let dt = now.saturating_duration_since(self.last_tick);
-        if dt >= PROGRESS_TICK {
+        if dt >= min_dt {
             let sample = speed_bps(committed.saturating_sub(self.last_bytes), dt);
             self.speed = ewma(self.speed, sample, SPEED_EWMA_ALPHA);
             self.last_bytes = committed;
@@ -538,14 +576,52 @@ impl SpeedTracker {
         self.speed
     }
 
-    /// The current estimate WITHOUT folding a sample: the heartbeat tick
-    /// emits this so the display stays live while stalled, without
-    /// letting zero-delta ticks drag a chunky-but-healthy stream's
-    /// average toward zero (real samples fold only when bytes arrived).
+    /// Fold the committed byte count into the EWMA from a tick-gated caller
+    /// (500 ms cadence). Uses [`SPEED_MIN_WINDOW`] as a noise floor rather than
+    /// a strict `>= PROGRESS_TICK` cliff so minor timer jitter (e.g. 499.9 ms)
+    /// never drops every second speed sample.
+    fn sample(&mut self, committed: u64) -> f64 {
+        self.sample_with_floor(committed, SPEED_MIN_WINDOW)
+    }
+
+    /// The current estimate without folding a new sample (used when headers
+    /// arrive before the first chunk window closes).
     fn current(&self) -> f64 {
         self.speed
     }
+
+    /// Estimate for a heartbeat tick:
+    /// - If bytes arrived since the last sample (slow chunky stream whose
+    ///   chunks arrive slightly slower than [`PROGRESS_TICK`]), fold the
+    ///   real sample so the readout never stays pinned at 0 B/s.
+    /// - If no bytes have arrived for at least [`SPEED_DECAY_AFTER`], fold
+    ///   a zero-delta sample so a genuinely stalled mirror decays toward 0
+    ///   instead of freezing its pre-stall rate until stall failover.
+    /// - Otherwise (one quiet tick on a healthy chunky stream), keep the
+    ///   last estimate steady.
+    fn heartbeat(&mut self, committed: u64, last_byte_at: Instant) -> f64 {
+        if committed > self.last_bytes {
+            return self.sample(committed);
+        }
+        if last_byte_at.elapsed() >= SPEED_DECAY_AFTER {
+            let speed = self.sample(committed);
+            if speed < 1.0 {
+                self.speed = 0.0;
+            }
+        }
+        self.speed
+    }
 }
+
+/// Minimum sampling interval inside tick-gated [`SpeedTracker::sample`] calls
+/// (avoids division-by-tiny-dt spikes on sub-millisecond terminal finishes
+/// while never dropping a 500 ms tick that landed a few microseconds early).
+const SPEED_MIN_WINDOW: Duration = Duration::from_millis(50);
+
+/// Silence window before heartbeat ticks start decaying the displayed speed
+/// toward zero: short pauses on chunky streams hold steady, while genuinely
+/// stalled links decay instead of showing a frozen historical speed.
+const SPEED_DECAY_AFTER: Duration = Duration::from_secs(2);
 
 fn emit(
     app: Option<&AppHandle>,
@@ -610,6 +686,7 @@ async fn run_transfer(
         hash_prefix(&req.part, committed, &mut hasher).await?;
     }
 
+    let raced = req.race_window.is_some() && req.sources.len() > 1;
     let sources = match req.race_window.filter(|_| req.sources.len() > 1) {
         Some(window) => {
             tokio::select! {
@@ -621,100 +698,182 @@ async fn run_transfer(
         None => req.sources.clone(),
     };
 
+    if !raced && !sources.is_empty() {
+        // Transition out of any prior `queued` / `verify` phase as soon as
+        // this job owns the worker (including single-source requests whose
+        // `race_window` was skipped) so slow header waits never appear stuck
+        // waiting on another download.
+        emit(
+            app.as_ref(),
+            &req,
+            phase::RACE,
+            committed,
+            req.total_hint,
+            0.0,
+            None,
+        );
+    }
+
     let mut tracker = SpeedTracker::new_seeded(committed);
     let mut last_err = anyhow!("no mirror attempted");
-    for url in &sources {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(anyhow::Error::msg(req.cancel_msg.clone()));
-        }
-        let attempt_start = committed;
-        let hasher_snapshot = hasher.clone();
-        let mut restarted = false;
-        match attempt(
-            &clients,
-            url,
-            &req,
-            &cancel,
-            app.as_ref(),
-            &mut committed,
-            &mut hasher,
-            &mut tracker,
-            &mut restarted,
-        )
-        .await
-        {
-            Ok(()) => {
-                if let Some(expected) = &req.expected_sha256 {
-                    // Finalize a CLONE: a mismatch is treated as one more
-                    // failed attempt (a stale mirror cache can be outrun
-                    // by the next candidate), so the running hasher must
-                    // survive for the retry.
-                    let got = hex::encode(hasher.clone().finalize());
-                    if !got.eq_ignore_ascii_case(expected) {
-                        last_err = anyhow!(
-                            "sha256 mismatch (got {}, expected {expected}) — likely a truncated or corrupted mirror copy",
-                            &got[..got.len().min(12)]
+    for (idx, url) in sources.iter().enumerate() {
+        let mut retried_clean = false;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(anyhow::Error::msg(req.cancel_msg.clone()));
+            }
+            let attempt_start = committed;
+            let hasher_snapshot = hasher.clone();
+            let mut restarted = false;
+            let mut retry_same_source = false;
+            match attempt(
+                &clients,
+                url,
+                &req,
+                &cancel,
+                app.as_ref(),
+                &mut committed,
+                &mut hasher,
+                &mut tracker,
+                &mut restarted,
+                &mut retry_same_source,
+            )
+            .await
+            {
+                Ok(()) => {
+                    if let Some(expected) = &req.expected_sha256 {
+                        // Finalize a CLONE: a mismatch is treated as one more
+                        // failed attempt (a stale mirror cache can be outrun
+                        // by the next candidate), so the running hasher must
+                        // survive for the retry.
+                        let got = hex::encode(hasher.clone().finalize());
+                        if !got.eq_ignore_ascii_case(expected) {
+                            last_err = anyhow!(
+                                "sha256 mismatch (got {}, expected {expected}) — likely a truncated or corrupted mirror copy",
+                                &got[..got.len().min(12)]
+                            );
+                            // The bytes on disk (resume prefix included) are
+                            // untrustworthy: empty the part before resetting
+                            // the hasher. Ignoring a failed delete (e.g. a
+                            // Windows scanner holding a deny-delete handle)
+                            // would append clean bytes after an unhashed prefix.
+                            truncate_part(&req.part, 0).await?;
+                            committed = 0;
+                            hasher = Sha256::new();
+                            tracker.reset_to(0);
+                            if attempt_start > 0 && !restarted && !retried_clean {
+                                // The mismatch may have come from a stale
+                                // on-disk resume prefix rather than this
+                                // mirror (skip if `restarted` — the mirror
+                                // already ignored Range and served the full
+                                // corrupt body from byte 0) — give this source
+                                // one clean pass from byte 0 before abandoning.
+                                retried_clean = true;
+                                emit(
+                                    app.as_ref(),
+                                    &req,
+                                    phase::RACE,
+                                    0,
+                                    req.total_hint,
+                                    0.0,
+                                    None,
+                                );
+                                continue;
+                            }
+                            if idx + 1 < sources.len() {
+                                emit(
+                                    app.as_ref(),
+                                    &req,
+                                    phase::RACE,
+                                    0,
+                                    req.total_hint,
+                                    0.0,
+                                    None,
+                                );
+                            }
+                            break;
+                        }
+                    }
+                    // Terminal download event: the only moment received may
+                    // equal total — the file is complete and verified.
+                    emit(
+                        app.as_ref(),
+                        &req,
+                        phase::DOWNLOAD,
+                        committed,
+                        committed,
+                        tracker.sample(committed),
+                        None,
+                    );
+                    tracing::info!(id = %req.id, bytes = committed, "download complete");
+                    return Ok(TransferDone {
+                        bytes: committed,
+                        path: req.part.clone(),
+                    });
+                },
+                Err(e) if e.to_string() == req.cancel_msg => {
+                    // A cancelled attempt keeps its bytes — they are the
+                    // resume base of the next try.
+                    return Err(e);
+                },
+                Err(e) => {
+                    // Roll the part back to a consistent pre-attempt state so
+                    // the next mirror appends onto clean bytes. A normal
+                    // failure rewinds to the attempt's start offset (the
+                    // resume base stays valid); an attempt that RESTARTED from
+                    // byte 0 (mirror ignored Range, or an oversized stale part
+                    // drew HTTP 416) already discarded that base — rewinding
+                    // to `attempt_start` would only extend the file with a
+                    // zero-filled hole or preserve the oversized part, so it
+                    // rewinds to 0 with a fresh hasher instead. `committed`
+                    // follows the file in both cases: a later ranged GET must
+                    // never start beyond what is actually on disk.
+                    let rollback_to = if restarted { 0 } else { attempt_start };
+                    truncate_part(&req.part, rollback_to).await?;
+                    hasher = if restarted {
+                        Sha256::new()
+                    } else {
+                        hasher_snapshot
+                    };
+                    committed = rollback_to;
+                    tracker.reset_to(rollback_to);
+                    // The support-log fork: every failed attempt (a stalled
+                    // mirror in particular) leaves one line, so "the update
+                    // sat at 0 KB/s" has an answer in a player's bundle.
+                    tracing::warn!(url = %url, error = %e, "download attempt failed");
+                    last_err = e;
+                    if retry_same_source && attempt_start > 0 && !retried_clean {
+                        // Oversized stale resume base (HTTP 416) was just
+                        // cleared to 0 — retry the same source cleanly once.
+                        retried_clean = true;
+                        emit(
+                            app.as_ref(),
+                            &req,
+                            phase::RACE,
+                            committed,
+                            req.total_hint,
+                            0.0,
+                            None,
                         );
-                        // The bytes on disk (resume prefix included) are
-                        // untrustworthy: empty the part before resetting
-                        // the hasher. Ignoring a failed delete (e.g. a
-                        // Windows scanner holding a deny-delete handle)
-                        // would append clean bytes after an unhashed prefix.
-                        truncate_part(&req.part, 0).await?;
-                        committed = 0;
-                        hasher = Sha256::new();
-                        tracker.reset();
                         continue;
                     }
-                }
-                // Terminal download event: the only moment received may
-                // equal total — the file is complete and verified.
-                emit(
-                    app.as_ref(),
-                    &req,
-                    phase::DOWNLOAD,
-                    committed,
-                    committed,
-                    tracker.sample(committed),
-                    None,
-                );
-                tracing::info!(id = %req.id, bytes = committed, "download complete");
-                return Ok(TransferDone {
-                    bytes: committed,
-                    path: req.part.clone(),
-                });
-            },
-            Err(e) if e.to_string() == req.cancel_msg => {
-                // A cancelled attempt keeps its bytes — they are the
-                // resume base of the next try.
-                return Err(e);
-            },
-            Err(e) => {
-                // Roll the part back to a consistent pre-attempt state so
-                // the next mirror appends onto clean bytes. A normal
-                // failure rewinds to the attempt's start offset (the
-                // resume base stays valid); an attempt that RESTARTED from
-                // byte 0 (mirror ignored Range) already discarded that
-                // base — rewinding to `attempt_start` would only extend
-                // the file with a zero-filled hole, so it rewinds to 0
-                // with a fresh hasher instead. `committed` follows the
-                // file in both cases: a later ranged GET must never start
-                // beyond what is actually on disk.
-                let rollback_to = if restarted { 0 } else { attempt_start };
-                truncate_part(&req.part, rollback_to).await?;
-                hasher = if restarted {
-                    Sha256::new()
-                } else {
-                    hasher_snapshot
-                };
-                committed = rollback_to;
-                tracker.reset();
-                // The support-log fork: every failed attempt (a stalled
-                // mirror in particular) leaves one line, so "the update
-                // sat at 0 KB/s" has an answer in a player's bundle.
-                tracing::warn!(url = %url, error = %e, "download attempt failed");
-                last_err = e;
-            },
+                    if idx + 1 < sources.len() {
+                        // Moving to the next mirror: reset the UI out of the
+                        // failed mirror's pre-rollback progress while waiting
+                        // for the next mirror's headers.
+                        emit(
+                            app.as_ref(),
+                            &req,
+                            phase::RACE,
+                            committed,
+                            req.total_hint,
+                            0.0,
+                            None,
+                        );
+                    }
+                    break;
+                },
+            }
         }
     }
     bail!("download {}: {last_err}", req.id)
@@ -735,6 +894,7 @@ async fn attempt(
     hasher: &mut Sha256,
     tracker: &mut SpeedTracker,
     restarted: &mut bool,
+    retry_same_source: &mut bool,
 ) -> anyhow::Result<()> {
     // The ranged GET is replayable (headers only), so it rides the
     // proxy→direct chain INSIDE the cancellation select — a stalled
@@ -819,6 +979,13 @@ async fn attempt(
         {
             return Ok(());
         }
+        if declared.is_some_and(|t| *committed > t) {
+            // Local part exceeds the remote artifact (e.g. a leftover part
+            // from an older, larger version): force rollback to 0 and allow
+            // one clean retry of this source from byte 0.
+            *restarted = true;
+            *retry_same_source = true;
+        }
         return Err(anyhow!("{url}: HTTP 416 at offset {committed}"));
     } else {
         return Err(anyhow!("{url}: HTTP {status}"));
@@ -846,7 +1013,7 @@ async fn attempt(
         truncate_part(&req.part, 0).await?;
         *committed = 0;
         *hasher = Sha256::new();
-        tracker.reset();
+        tracker.reset_to(0);
         *restarted = true;
     }
 
@@ -857,8 +1024,24 @@ async fn attempt(
         .await
         .map_err(|e| anyhow!("open {}: {e}", req.part.display()))?;
 
+    // Anchor speed sampling at header arrival (never bill header latency to
+    // the first body tick) and announce the streaming phase immediately.
+    tracker.mark_stream_start(*committed);
+    emit(
+        app,
+        req,
+        phase::DOWNLOAD,
+        tick_received(&req.expected_sha256, total, *committed),
+        total.unwrap_or(0),
+        tracker.current(),
+        None,
+    );
+
     let mut last_emit = Instant::now();
+    let mut last_byte_at = Instant::now();
+    let mut next_heartbeat = tokio::time::Instant::now() + PROGRESS_TICK;
     let stall = req.stall_timeout;
+    let mut stall_deadline = stall.map(|bound| tokio::time::Instant::now() + bound);
     loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = file.flush().await;
@@ -871,51 +1054,48 @@ async fn attempt(
                 let _ = file.flush().await;
                 return Err(anyhow::Error::msg(req.cancel_msg.clone()));
             },
-            // Heartbeat: even while no bytes flow, keep the progress
-            // channel ticking so the UI tracks a stalled transfer instead
-            // of freezing on the last chunk it saw. Same cadence and the
-            // same tick clamp as the chunk path below — at most one
-            // event per tick either way. The rate shown is the last
-            // sampled estimate: zero-delta stall ticks must not drag a
-            // chunky stream's EWMA toward zero, and the stall bound below
-            // bounds how long a dead mirror can hold the attempt anyway.
-            () = tokio::time::sleep(PROGRESS_TICK) => {
+            // The stall bound lives outside the loop and only advances when
+            // non-empty bytes arrive: heartbeat ticks must NEVER reset it
+            // (wrapping `response.chunk()` in a per-iteration `timeout` let
+            // the 500 ms heartbeat disarm the 30 s stall bound forever).
+            () = async {
+                match stall_deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let bound = stall.unwrap_or(DEFAULT_STALL_TIMEOUT);
+                let _ = file.flush().await;
+                drop(file);
+                return Err(anyhow!("{url}: mirror stalled — no bytes for {bound:?}"));
+            },
+            chunk = response.chunk() => chunk,
+            // Heartbeat: keep the progress channel ticking even on slow or
+            // silent mirrors. Slow chunky streams that received bytes since
+            // the last sample fold their real rate here; prolonged silence
+            // decays the speed toward zero instead of freezing a stale rate.
+            () = tokio::time::sleep_until(next_heartbeat) => {
+                let speed = tracker.heartbeat(*committed, last_byte_at);
                 last_emit = Instant::now();
+                next_heartbeat = tokio::time::Instant::now() + PROGRESS_TICK;
                 emit(
                     app,
                     req,
                     phase::DOWNLOAD,
                     tick_received(&req.expected_sha256, total, *committed),
                     total.unwrap_or(0),
-                    tracker.current(),
+                    speed,
                     None,
                 );
                 continue;
             },
-            // The stall bound: a mirror that delivers headers but then no
-            // bytes fails its attempt early — the ladder walks on from
-            // the committed offset — instead of pinning the queue until
-            // the whole-request timeout (potentially hours).
-            chunk = async {
-                let wait = response.chunk();
-                match stall {
-                    Some(bound) => match tokio::time::timeout(bound, wait).await {
-                        Ok(chunk) => Ok(chunk),
-                        Err(_) => Err(bound),
-                    },
-                    None => Ok(wait.await),
-                }
-            } => match chunk {
-                Ok(next) => next,
-                Err(bound) => {
-                    let _ = file.flush().await;
-                    drop(file);
-                    return Err(anyhow!("{url}: mirror stalled — no bytes for {bound:?}"));
-                },
-            },
         };
         match next_chunk {
             Ok(Some(chunk)) => {
+                if !chunk.is_empty() {
+                    last_byte_at = Instant::now();
+                    stall_deadline = stall.map(|bound| tokio::time::Instant::now() + bound);
+                }
                 if let Some(max) = req.max_bytes {
                     if *committed + chunk.len() as u64 > max {
                         return Err(anyhow!("{url}: body exceeds the {max}-byte cap"));
@@ -934,14 +1114,16 @@ async fn attempt(
                     return Err(anyhow!("{url}: stream exceeded its declared size"));
                 }
                 if last_emit.elapsed() >= PROGRESS_TICK {
+                    let speed = tracker.sample(*committed);
                     last_emit = Instant::now();
+                    next_heartbeat = tokio::time::Instant::now() + PROGRESS_TICK;
                     emit(
                         app,
                         req,
                         phase::DOWNLOAD,
                         tick_received(&req.expected_sha256, total, *committed),
                         total.unwrap_or(0),
-                        tracker.sample(*committed),
+                        speed,
                         None,
                     );
                 }
@@ -1102,6 +1284,7 @@ async fn hash_prefix(part: &Path, len: u64, hasher: &mut Sha256) -> anyhow::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn test_directory() -> PathBuf {
@@ -1589,6 +1772,366 @@ mod tests {
             "unexpected error: {err}"
         );
         server.abort();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Regression test for the production stall-timeout bug: when
+    /// `stall_timeout > PROGRESS_TICK` (500 ms), heartbeat ticks must NOT
+    /// reset the stall deadline — a mirror silent past `stall_timeout` must
+    /// still fail over instead of pinning the queue until `req.timeout`.
+    #[tokio::test]
+    async fn stalled_mirror_exceeding_heartbeat_tick_still_fails_over() {
+        let dir = test_directory();
+        let part = dir.join("installer.part");
+        const GOOD: &[u8] = b"recovered-after-heartbeat-ticks";
+        let first = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let second = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let first_url = format!("http://{}/slow", first.local_addr().unwrap());
+        let second_url = format!("http://{}/fast", second.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = first.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", GOOD.len()).as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(&GOOD[..4]).await.unwrap();
+            let hold = tokio::spawn(async move {
+                let _ = socket;
+                std::future::pending::<()>().await;
+            });
+
+            let (mut socket, _) = second.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(GOOD).await.unwrap();
+            socket.shutdown().await.unwrap();
+            hold.abort();
+        });
+        let mut req = DownloadRequest::new(
+            "stall-over-heartbeat",
+            wowsp_tauri_shared::download::kind::RES_PACK,
+            vec![first_url, second_url],
+            part.clone(),
+        );
+        // Strictly greater than PROGRESS_TICK (500 ms) so at least one
+        // heartbeat tick fires while the mirror sits silent.
+        req.stall_timeout = Some(Duration::from_millis(850));
+        req.timeout = Some(Duration::from_secs(30));
+        let started = Instant::now();
+        let done = run_transfer(None, req, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(done.bytes, GOOD.len() as u64);
+        assert_eq!(tokio::fs::read(&part).await.unwrap(), GOOD);
+        assert!(
+            started.elapsed() < Duration::from_secs(6),
+            "heartbeat ticks must not disarm stall_timeout, took {:?}",
+            started.elapsed()
+        );
+        server.await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn speed_tracker_heartbeat_samples_slow_stream_and_decays_on_stall() {
+        let mut tracker = SpeedTracker::new_seeded(0);
+        // Backdate last_tick by 600 ms: simulates bytes arriving right after a
+        // previous heartbeat so the chunk path skipped sampling.
+        tracker.last_tick = Instant::now() - Duration::from_millis(600);
+        let rate = tracker.heartbeat(16_384, Instant::now());
+        assert!(
+            rate > 0.0,
+            "slow chunky stream with new bytes must report a non-zero speed, got {rate}"
+        );
+
+        // One quiet tick within SPEED_DECAY_AFTER keeps the rate steady.
+        tracker.last_tick = Instant::now() - Duration::from_millis(600);
+        let held = tracker.heartbeat(16_384, Instant::now());
+        assert_eq!(held, rate);
+
+        // Prolonged silence past SPEED_DECAY_AFTER decays the stale rate down.
+        let stalled_since = Instant::now() - SPEED_DECAY_AFTER - Duration::from_millis(200);
+        tracker.last_tick = Instant::now() - Duration::from_millis(600);
+        let decayed = tracker.heartbeat(16_384, stalled_since);
+        assert!(
+            decayed < rate,
+            "prolonged stall must decay displayed speed ({decayed} should be < {rate})"
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_stale_part_recovers_from_http_416_on_same_source() {
+        let dir = test_directory();
+        let part = dir.join("pack.part");
+        const GOOD: &[u8] = b"fresh-smaller-archive-ok";
+        // Pre-populate a stale part file LARGER than the new archive.
+        tokio::fs::write(&part, vec![b'x'; GOOD.len() + 20])
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}/pack", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            // Attempt 1: ranged GET past EOF draws HTTP 416 with total size.
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req1 = Vec::new();
+            while !req1.ends_with(b"\r\n\r\n") {
+                req1.push(socket.read_u8().await.unwrap());
+            }
+            assert!(
+                req1.to_ascii_lowercase().windows(6).any(|w| w == b"range:"),
+                "first attempt must send Range for the stale part"
+            );
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        GOOD.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.shutdown().await.unwrap();
+
+            // Attempt 2: clean retry from byte 0 without Range header.
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req2 = Vec::new();
+            while !req2.ends_with(b"\r\n\r\n") {
+                req2.push(socket.read_u8().await.unwrap());
+            }
+            assert!(
+                !req2.to_ascii_lowercase().windows(6).any(|w| w == b"range:"),
+                "clean retry after oversized 416 must omit Range"
+            );
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(GOOD).await.unwrap();
+            socket.shutdown().await.unwrap();
+        });
+        let mut req = DownloadRequest::new("416-recover", "res-pack", vec![url], part.clone());
+        req.resume = true;
+        req.expected_sha256 = Some(hex::encode(Sha256::digest(GOOD)));
+        let done = run_transfer(None, req, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(done.bytes, GOOD.len() as u64);
+        assert_eq!(tokio::fs::read(&part).await.unwrap(), GOOD);
+        server.await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn stale_resume_prefix_sha_mismatch_retries_cleanly_on_same_source() {
+        let dir = test_directory();
+        let part = dir.join("pack-sha.part");
+        const GOOD: &[u8] = b"clean-verified-archive-bytes";
+        tokio::fs::write(&part, b"stale").await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}/pack", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            // Attempt 1: serves tail from offset 5 → combined bytes fail sha256.
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            let tail = &GOOD[5..];
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len() - 1,
+                        GOOD.len(),
+                        tail.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(tail).await.unwrap();
+            socket.shutdown().await.unwrap();
+
+            // Attempt 2: clean retry from byte 0 succeeds.
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(GOOD).await.unwrap();
+            socket.shutdown().await.unwrap();
+        });
+        let mut req = DownloadRequest::new("sha-recover", "res-pack", vec![url], part.clone());
+        req.resume = true;
+        req.expected_sha256 = Some(hex::encode(Sha256::digest(GOOD)));
+        let done = run_transfer(None, req, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(done.bytes, GOOD.len() as u64);
+        assert_eq!(tokio::fs::read(&part).await.unwrap(), GOOD);
+        server.await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pending_cancel_short_circuits_transfer_before_enqueue() {
+        let scope = format!(
+            "test-pre-cancel-{}",
+            JOB_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let hub = Hub { tx };
+        cancel(&scope, "job");
+        assert!(is_pending_cancel(&scope, "job"));
+        let req = DownloadRequest::new("job", &scope, Vec::new(), PathBuf::new());
+        let err = transfer_on(&hub, None, req).await.unwrap_err();
+        assert_eq!(err.to_string(), "download cancelled");
+        assert!(!is_pending_cancel(&scope, "job"));
+        assert!(
+            rx.try_recv().is_err(),
+            "an already-cancelled job must never be queued to the worker"
+        );
+    }
+
+    #[test]
+    fn speed_tracker_reset_to_keeps_resume_anchor_and_handles_jittered_ticks() {
+        // H3: resetting after a non-restarted mirror failover must anchor at
+        // the surviving on-disk offset (600 MiB), not 0 — otherwise the first
+        // 16 KiB tick on the next mirror bills 600 MiB to 0.5 s.
+        let anchor = 600 * 1024 * 1024;
+        let mut tracker = SpeedTracker::new_seeded(anchor);
+        tracker.reset_to(anchor);
+        tracker.last_tick = Instant::now() - Duration::from_millis(500);
+        let rate = tracker.sample(anchor + 16_384);
+        assert!(
+            rate < 1_000_000.0,
+            "resumed failover must not bill the 600 MiB prefix as speed, got {rate}"
+        );
+        assert!(rate > 0.0, "new 16 KiB chunk must still produce a rate");
+
+        // H4: a tick arriving at 495 ms (sub-millisecond timer jitter below
+        // PROGRESS_TICK = 500 ms) must still fold its sample instead of being
+        // skipped every other tick.
+        tracker.last_tick = Instant::now() - Duration::from_millis(495);
+        let next = tracker.sample(anchor + 16_384 + 512_000);
+        assert!(
+            next > rate,
+            "495 ms jittered tick must fold new bytes ({next} should be > {rate})"
+        );
+    }
+
+    /// H5: a mirror that ignores Range (HTTP 200 restart) and then stalls must
+    /// fail over directly to Mirror 2 instead of retrying Mirror 1 a second
+    /// time from byte 0.
+    #[tokio::test]
+    async fn mirror_that_ignores_range_and_stalls_moves_directly_to_next_mirror() {
+        let dir = test_directory();
+        let part = dir.join("resume-200-stall.part");
+        const GOOD: &[u8] = b"healthy-mirror-two-payload";
+        tokio::fs::write(&part, b"prefix").await.unwrap();
+
+        let first = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let second = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let first_url = format!("http://{}/m1", first.local_addr().unwrap());
+        let second_url = format!("http://{}/m2", second.local_addr().unwrap());
+        let m1_hits = Arc::new(AtomicUsize::new(0));
+        let m1_hits_server = Arc::clone(&m1_hits);
+
+        let server = tokio::spawn(async move {
+            let m1_task = tokio::spawn(async move {
+                loop {
+                    let Ok((mut socket, _)) = first.accept().await else {
+                        break;
+                    };
+                    m1_hits_server.fetch_add(1, Ordering::SeqCst);
+                    read_request(&mut socket).await;
+                    // Ignores Range: replies 200 OK, sends 4 bytes, then stalls.
+                    let _ = socket
+                        .write_all(
+                            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", GOOD.len())
+                                .as_bytes(),
+                        )
+                        .await;
+                    let _ = socket.write_all(&GOOD[..4]).await;
+                    tokio::spawn(async move {
+                        let _ = socket;
+                        std::future::pending::<()>().await;
+                    });
+                }
+            });
+
+            let (mut socket, _) = second.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(GOOD).await.unwrap();
+            socket.shutdown().await.unwrap();
+            m1_task.abort();
+        });
+
+        let mut req = DownloadRequest::new(
+            "no-double-200",
+            wowsp_tauri_shared::download::kind::RES_PACK,
+            vec![first_url, second_url],
+            part.clone(),
+        );
+        req.resume = true;
+        req.stall_timeout = Some(Duration::from_millis(300));
+        req.timeout = Some(Duration::from_secs(30));
+        let done = run_transfer(None, req, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(done.bytes, GOOD.len() as u64);
+        assert_eq!(tokio::fs::read(&part).await.unwrap(), GOOD);
+        assert_eq!(
+            m1_hits.load(Ordering::SeqCst),
+            1,
+            "a 200-restarted mirror that stalls must be tried only once before moving to mirror 2"
+        );
+        server.await.unwrap();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

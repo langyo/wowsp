@@ -26,7 +26,7 @@ import { applyStageLook, colorForCategory, categoryBase, WEAPON_NAMES, HOLO_BASE
 import { useAppliedDpiScale } from "@/theme/dpiPrefs";
 import ErrorCard from "@/components/base/ErrorCard";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
-import { useCacheStore } from "@/stores/cache";
+import { isResPackCancelledError, useCacheStore } from "@/stores/cache";
 import { useUpdaterStore } from "@/stores/updater";
 import { isMobileApp } from "@/utils/platform";
 import { useRouter } from "vue-router";
@@ -2009,13 +2009,21 @@ export default defineComponent({
           if (modelPackDownloading.value) return;
           modelPackDownloading.value = true;
           try {
-            // The ensure pass runs INSIDE the unified download context: its
-            // progress renders on the shared top-right card (the one surface
-            // every resource pass uses) instead of a bare start toast.
-            await initModelPack(() => cacheStore.ensure());
+            // User explicitly asked for 3D on a missing pack: show progress
+            // card feedback right away (`deferCard: false`), and keep a user
+            // cancel neutral instead of popping a failure toast.
+            const root = await cacheStore.ensure({ deferCard: false });
+            await initModelPack(async () => root);
+            if (!isModelPackReady()) {
+              toast.error(t("ships.model3d.failed"));
+              modelPackDownloading.value = false;
+              return;
+            }
             toast.success(t("ships.model3d.ready"));
-          } catch {
-            toast.error(t("ships.model3d.failed"));
+          } catch (e) {
+            if (!isResPackCancelledError(e)) {
+              toast.error(t("ships.model3d.failed"));
+            }
             modelPackDownloading.value = false;
             return;
           }

@@ -8,9 +8,24 @@
  * pending download, a present-but-unusable one is a real failure that must
  * keep the standard error card.
  */
-import { describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MODEL_MISSING_CODE, isModelPackMissing } from "./modelMissing";
+const mocks = vi.hoisted(() => ({
+  aiPackDownload: vi.fn<() => Promise<null>>(),
+  aiPackCancel: vi.fn<() => Promise<null>>(),
+  listenDownloadProgress: vi.fn((_handler: unknown) => () => undefined),
+  aiInference: true,
+}));
+
+vi.mock("@/api", () => ({ api: mocks }));
+vi.mock("@/stores/capabilities", () => ({
+  useCapabilitiesStore: () => ({ aiInference: mocks.aiInference }),
+}));
+
+import { initLocaleMessages, t } from "@/i18n";
+import { useDownloadsStore } from "@/stores/downloads";
+import { MODEL_MISSING_CODE, isModelPackMissing, useModelMissingPrompt } from "./modelMissing";
 
 describe("isModelPackMissing", () => {
   it("classifies the ladder's absent-pack sentence", () => {
@@ -55,5 +70,40 @@ describe("isModelPackMissing", () => {
     // A prose mention (e.g. a doc string or a nested cause) must not flip
     // the classification — only the emitted code does.
     expect(isModelPackMissing("see ai-models-missing in the log")).toBe(false);
+  });
+});
+
+describe("useModelMissingPrompt.install", () => {
+  beforeAll(async () => {
+    await initLocaleMessages();
+  });
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    mocks.aiInference = true;
+  });
+
+  it("keeps a user cancel neutral without showing a failed message", async () => {
+    let rejectDownload!: (e: Error) => void;
+    mocks.aiPackDownload.mockImplementation(
+      () => new Promise<null>((_resolve, reject) => { rejectDownload = reject; }),
+    );
+    const downloads = useDownloadsStore();
+    const prompt = useModelMissingPrompt();
+
+    const run = prompt.install();
+    await downloads.cancel("ai-models");
+    rejectDownload(new Error("AI model pack download cancelled"));
+
+    expect(await run).toBe(false);
+    expect(prompt.failed.value).toBeNull();
+  });
+
+  it("records a localized fallback when download cannot start", async () => {
+    mocks.aiInference = false;
+    const prompt = useModelMissingPrompt();
+    expect(await prompt.install()).toBe(false);
+    expect(prompt.failed.value).toBe(t("settings.downloadFailed"));
   });
 });

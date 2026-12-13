@@ -348,3 +348,155 @@ describe("clear", () => {
     expect(downloads.passFor("res-pack")).not.toBeNull();
   });
 });
+
+describe("regression guards (startup noise, cancel hygiene, concurrency)", () => {
+  it("starts a pass in verify rather than falsely claiming queued", () => {
+    const downloads = useDownloadsStore();
+    downloads.begin("res-pack");
+    expect(downloads.passFor("res-pack")?.phase).toBe("verify");
+  });
+
+  it("ignores late error ticks after a cancelled pass has settled", async () => {
+    const downloads = useDownloadsStore();
+    downloads.ensureWired();
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0];
+
+    let reject!: (e: Error) => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((_resolve, rej) => { reject = rej; }),
+    );
+    await downloads.cancel("res-pack");
+    reject(new Error("resource pack download cancelled"));
+    const outcome = await pass;
+    expect(outcome.cancelled).toBe(true);
+    expect(downloads.errorFor("res-pack")).toBeNull();
+    // Late async bus error tick arriving right after settle must not poison
+    // the neutrally-cancelled pass or light up a Settings error card.
+    handler(tick("res-pack", "error", { error: "resource pack download cancelled" }));
+    expect(downloads.errorFor("res-pack")).toBeNull();
+    expect(downloads.passFor("res-pack")?.phase).toBe("done");
+  });
+
+  it("never fires the up-to-date toast when cancelled inside the mount grace", async () => {
+    const downloads = useDownloadsStore();
+    let reject!: (e: Error) => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((_resolve, rej) => { reject = rej; }),
+    );
+    await downloads.cancel("res-pack");
+    reject(new Error("resource pack download cancelled"));
+    await pass;
+    expect(toastTexts()).toHaveLength(0);
+  });
+
+  it("keeps a deferred pass off cardPass during verify and reveals it on transfer", async () => {
+    const downloads = useDownloadsStore();
+    downloads.ensureWired();
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0];
+
+    let release!: () => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((resolve) => { release = resolve; }),
+      { quiet: true, deferCard: true },
+    );
+    // Tracked for busy gating, yet invisible on the top-right card while verifying.
+    expect(downloads.busyFor("res-pack")).toBe(true);
+    expect(downloads.running).toBe(false);
+    expect(downloads.cardPass).toBeNull();
+
+    // Still hidden on another verify tick.
+    handler(tick("res-pack", "verify"));
+    expect(downloads.running).toBe(false);
+
+    // Revealed as soon as an actual transfer phase starts.
+    handler(tick("res-pack", "download", { received: 100, total: 1000, speedBps: 5000 }));
+    expect(downloads.running).toBe(true);
+    expect(downloads.cardPass?.kind).toBe("res-pack");
+    expect(passPercent(downloads.cardPass)).toBe(10);
+
+    release();
+    await pass;
+  });
+
+  it("refuses an overlapping track() on the same kind without clobbering the live pass", async () => {
+    const downloads = useDownloadsStore();
+    downloads.ensureWired();
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0];
+
+    let releaseFirst!: () => void;
+    const first = downloads.track(
+      "res-pack",
+      () => new Promise<void>((resolve) => { releaseFirst = resolve; }),
+    );
+    handler(tick("res-pack", "download", { received: 400, total: 1000, speedBps: 1024 }));
+    expect(passPercent(downloads.passFor("res-pack"))).toBe(40);
+
+    // Second overlapping track must reject without resetting phase/percent or
+    // settling the active first pass.
+    const second = await downloads.track("res-pack", async () => undefined);
+    expect(second.ok).toBe(false);
+    expect(downloads.busyFor("res-pack")).toBe(true);
+    expect(passPercent(downloads.passFor("res-pack"))).toBe(40);
+
+    releaseFirst();
+    const firstOutcome = await first;
+    expect(firstOutcome.ok).toBe(true);
+    expect(downloads.busyFor("res-pack")).toBe(false);
+  });
+
+  it("prefers an actively streaming live pass over verifying or queued ones on cardPass", () => {
+    const downloads = useDownloadsStore();
+    downloads.begin("res-pack", "verify");
+    downloads.begin("ai-models", "download", { received: 50, total: 100, speedBps: 1024 });
+    expect(downloads.cardPass?.kind).toBe("ai-models");
+
+    downloads.settle("ai-models", null);
+    downloads.begin("update", "queued");
+    // Resolving (`verify`) still outranks `queued`.
+    expect(downloads.cardPass?.kind).toBe("res-pack");
+  });
+
+  it("ignores terminal bus ticks while a bus pass is still busy (settle owns terminal state)", () => {
+    const downloads = useDownloadsStore();
+    downloads.ensureWired();
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0];
+
+    downloads.begin("res-pack", "download");
+    handler(tick("res-pack", "download", { received: 900, total: 1000, speedBps: 2048 }));
+    expect(passPercent(downloads.passFor("res-pack"))).toBe(90);
+
+    // Backend emits phase: "done" (received=0, total=0) right before returning.
+    handler(tick("res-pack", "done", { received: 0, total: 0, speedBps: 0 }));
+    expect(downloads.passFor("res-pack")?.phase).toBe("download");
+    expect(passPercent(downloads.passFor("res-pack"))).toBe(90);
+  });
+
+  it("refuses cancel during non-abortable apply and never marks a succeeded pass as cancelled", async () => {
+    const downloads = useDownloadsStore();
+    downloads.ensureWired();
+    const handler = mocks.listenDownloadProgress.mock.calls[0][0];
+
+    let resolveJob!: () => void;
+    const pass = downloads.track(
+      "res-pack",
+      () => new Promise<void>((resolve) => { resolveJob = resolve; }),
+    );
+    handler(tick("res-pack", "apply"));
+    await downloads.cancel("res-pack");
+    // Cancel is a no-op during atomic apply.
+    expect(mocks.resCancel).not.toHaveBeenCalled();
+
+    // Even if cancel landed just before apply and the backend still succeeded,
+    // a resolved pass is never reported as cancelled.
+    handler(tick("res-pack", "download", { received: 50, total: 100 }));
+    await downloads.cancel("res-pack");
+    expect(mocks.resCancel).toHaveBeenCalledTimes(1);
+    resolveJob();
+    const outcome = await pass;
+    expect(outcome.ok).toBe(true);
+    expect(outcome.cancelled).toBe(false);
+  });
+});

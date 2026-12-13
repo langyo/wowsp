@@ -83,6 +83,9 @@ export function initDogtagPack(fetchPack: () => Promise<string>): Promise<void> 
     try {
       root = await fetchPack();
     } catch {
+      // Allow a later retry (e.g. after the user downloads the pack from
+      // Settings) instead of permanently stranding dogtags on the fallback.
+      initPromise = null;
       return;
     }
     packRoot.value = root;

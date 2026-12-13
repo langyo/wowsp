@@ -6,6 +6,8 @@ import { Download } from "@lucide/vue";
 import ToastCardBase, { type ToastCardBaseInstance } from "./ToastCardBase";
 import {
   DOWNLOAD_CARD_GRACE_MS,
+  isPassAbortable,
+  passLive,
   passPercent,
   phaseLabel,
   useDownloadsStore,
@@ -71,9 +73,13 @@ export default defineComponent({
      *  pass without a fraction hides it entirely. */
     const ghost = ref(0);
     watch(
-      () => passPercent(downloads.cardPass),
-      (_now, prev) => {
-        if (prev != null) ghost.value = prev;
+      () => [downloads.cardPass?.runId ?? 0, passPercent(downloads.cardPass)] as const,
+      ([runId], [prevRunId, prevPct]) => {
+        if (runId !== prevRunId) {
+          ghost.value = 0;
+        } else if (prevPct != null) {
+          ghost.value = prevPct;
+        }
       },
     );
     const held = ref<HeldPass>({
@@ -84,6 +90,7 @@ export default defineComponent({
       progress: 0,
       cancellable: false,
     });
+    let lastLive: HeldPass | null = null;
     let mountTimer: number | undefined;
 
     /** The card's second line: the owner's step text when it supplied one
@@ -138,24 +145,46 @@ export default defineComponent({
         window.clearTimeout(mountTimer);
         mountTimer = undefined;
       }
-      const pass = downloads.cardPass;
-      if (card.value?.shown && !card.value.leaving && pass) {
-        held.value = {
-          label: pass.label,
-          step: stepText(pass),
-          meta: metaText(pass),
+      if (card.value?.shown && !card.value.leaving) {
+        const pass = downloads.cardPass;
+        // Prefer the pre-settle live snapshot so a determinate bar folds out
+        // cleanly at its finished width instead of flipping back to the
+        // indeterminate slide when settle() switches phase to "done"/"error".
+        held.value = lastLive ?? {
+          label: pass?.label ?? "",
+          step: pass ? stepText(pass) : "",
+          meta: pass ? metaText(pass) : "",
           determinate: passPercent(pass) != null,
           progress: passPercent(pass) ?? 0,
           cancellable: false,
         };
         card.value.dismiss();
       }
+      lastLive = null;
     }
+
+    watch(
+      () => [downloads.running, downloads.cardPass] as const,
+      ([live, pass]) => {
+        if (live && pass && passLive(pass)) {
+          const pct = passPercent(pass);
+          lastLive = {
+            label: pass.label,
+            step: stepText(pass),
+            meta: metaText(pass),
+            determinate: pct != null,
+            progress: pct ?? 0,
+            cancellable: false,
+          };
+        }
+      },
+      { immediate: true, flush: "sync" },
+    );
 
     watch(
       () => downloads.running,
       applyRunning,
-      // Sync so the fold snapshot samples the still-live pass state at the
+      // Sync so the fold snapshot captures the live pass state at the exact
       // running flip (the store settles in the same block).
       { immediate: true, flush: "sync" },
     );
@@ -176,8 +205,8 @@ export default defineComponent({
       const meta = live && pass ? metaText(pass) : held.value.meta;
       const determinate = live && pass ? passPercent(pass) != null : held.value.determinate;
       const progress = live && pass ? (passPercent(pass) ?? 0) : held.value.progress;
-      const cancellable =
-        live && pass ? pass.busy && pass.cancellable && !pass.cancelling : held.value.cancellable;
+      const showCancel = live && pass ? isPassAbortable(pass) : held.value.cancellable;
+      const cancelDisabled = Boolean(live && pass && pass.cancelling);
       return (
         <ToastCardBase
           ref={card}
@@ -193,13 +222,16 @@ export default defineComponent({
           // the card and popped it back, one frame of the shorter card.
           metaBand
           actions={
-            cancellable && pass
+            showCancel && pass
               ? [
                   {
-                    // The × icon action — the quiet pill's label lives on
-                    // as the button's aria-label + tooltip.
+                    // The × icon action — stays visible in a disabled state
+                    // while cancellation is flushing instead of vanishing
+                    // silently, and hides once the pass enters non-abortable
+                    // commit/apply phases.
                     label: t("settings.cacheCancel"),
                     kind: "close",
+                    disabled: cancelDisabled,
                     onClick: () => void downloads.cancel(pass.kind),
                   },
                 ]

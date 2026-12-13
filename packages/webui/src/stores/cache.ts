@@ -37,8 +37,24 @@ import { showBlockingToast, useToast } from "@celestia-island/hikari";
 import { api, type NetworkConfig, type ResStatus, type ResUpdate } from "@/api";
 import { t } from "@/i18n";
 import { useDownloadsStore } from "@/stores/downloads";
+import { initModelPack } from "@/features/holographic/modelLoader";
+import { initDogtagPack } from "@/utils/dogtagAssets";
 import { isMobileApp } from "@/utils/platform";
 import { ipcErrorText } from "@/utils/refusalKey";
+
+/** Distinct rejection raised by `cacheStore.ensure()` when the user cancelled
+ *  the missing-pack download so callers (e.g. ShipStage 3D toggle) keep a user
+ *  cancel neutral instead of popping a failure error toast. */
+export class ResPackCancelledError extends Error {
+  constructor() {
+    super("resource pack download cancelled");
+    this.name = "ResPackCancelledError";
+  }
+}
+
+export function isResPackCancelledError(err: unknown): boolean {
+  return err instanceof ResPackCancelledError;
+}
 
 export const useCacheStore = defineStore("resourceCache", () => {
   const downloads = useDownloadsStore();
@@ -219,40 +235,89 @@ export const useCacheStore = defineStore("resourceCache", () => {
    *  integrity repair passes `force`: a corrupt tree carries a correct
    *  stamp, so the shell's already-current fast path must not swallow
    *  the reinstall. */
+  /** In-flight explicit download pass (from Settings / post-update prompt),
+   *  tracked so an on-demand `ensure()` (e.g. ShipStage 3D toggle) joins it
+   *  cleanly instead of colliding with `downloads.track("res-pack", ...)`. */
+  let downloadPass: Promise<{ ok: boolean; cancelled: boolean }> | null = null;
+
   async function download(force = false) {
-    // An integrity walk owns the tree right now — a pass started under it
-    // would both race the hash and refuse itself backend-side. (The
-    // repair caller releases the flag before handing off, so `force`
-    // never needs to bypass this.)
-    if (integrityChecking.value) return;
-    // An early rejection (busy guard, network-stack failure) never reaches
-    // the install pass, so no progress tick would follow; `track` records
-    // the failure on the pass and raises the error toast itself.
-    await downloads.track("res-pack", () => api.resDownload(force));
-    await refreshStatus();
-    await refreshUpdates();
+    // An integrity walk or another resource-pack pass already owns the tree
+    // — do not start a competing command or clobber the live progress pass.
+    if (integrityChecking.value || downloads.busyFor("res-pack")) return;
+    const run = (async () => {
+      // An early rejection (busy guard, network-stack failure) never reaches
+      // the install pass, so no progress tick would follow; `track` records
+      // the failure on the pass and raises the error toast itself.
+      const outcome = await downloads.track("res-pack", () => api.resDownload(force));
+      if (outcome.ok && !outcome.cancelled) {
+        // Wire loaders if this was the first pack install (e.g. after cancelling
+        // or skipping a missing-pack boot pass).
+        const root = await api.resCacheRoot().catch(() => null);
+        if (root) {
+          void initDogtagPack(async () => root).catch(() => {});
+          void initModelPack(async () => root).catch(() => {});
+        }
+      }
+      await refreshStatus();
+      await refreshUpdates();
+      return { ok: outcome.ok, cancelled: outcome.cancelled };
+    })();
+    downloadPass = run;
+    try {
+      await run;
+    } finally {
+      if (downloadPass === run) downloadPass = null;
+    }
   }
 
   /** In-flight ensure pass — the shell's two loaders (dogtags + models) both
    *  ask for the pack at boot, and the ledger holds ONE pass per kind. Sharing
    *  the promise keeps them on the same pass instead of clobbering it. */
   let ensurePass: Promise<string> | null = null;
+  let ensureDeferCard = true;
 
-  /** Boot-time ensure pass: hand the shared context a pass so the top-right
-   *  card can show it (the shell calls this while wiring the model pack). The
-   *  value (the cache root) is handed back and a rejection rethrown: the
-   *  caller's own fallback chain decides what to do, exactly as before this
-   *  store grew a progress surface — the difference is only that the bytes
-   *  now render on the shared card instead of nowhere. */
-  function ensure(): Promise<string> {
-    if (ensurePass) return ensurePass;
+  /** Missing-pack ensure pass: only runs when the pack is absent on disk.
+   *  Boot callers keep `deferCard: true` so offline or already-present checks
+   *  never flash a phantom download card; explicit user callers (e.g. clicking
+   *  3D in ShipStage) pass `deferCard: false` for immediate progress feedback. */
+  function ensure(options: { deferCard?: boolean } = {}): Promise<string> {
+    if (ensurePass) {
+      if (options.deferCard === false) {
+        ensureDeferCard = false;
+        downloads.revealCard("res-pack");
+      }
+      return ensurePass;
+    }
+    ensureDeferCard = options.deferCard ?? true;
     ensurePass = (async () => {
       try {
+        // Fast local check first: if the pack is already on disk, return the
+        // cache root directly without touching the download ledger at all.
+        const localRoot = await api.resCacheRoot().catch(() => null);
+        if (localRoot) return localRoot;
+        // Join an in-flight explicit Settings download instead of colliding.
+        if (downloadPass) {
+          const joined = await downloadPass;
+          const readyRoot = await api.resCacheRoot().catch(() => null);
+          if (readyRoot) return readyRoot;
+          if (joined.cancelled) throw new ResPackCancelledError();
+          throw new Error("resource pack download failed");
+        }
         const outcome = await downloads.track("res-pack", () => api.ensureResPack(), {
           quiet: true,
+          deferCard: ensureDeferCard,
         });
-        if (!outcome.ok) throw new Error(outcome.error ?? "resource pack ensure failed");
-        return outcome.value as string;
+        if (outcome.cancelled) {
+          throw new ResPackCancelledError();
+        }
+        if (!outcome.ok || !outcome.value) {
+          throw new Error(outcome.error ?? "resource pack ensure failed");
+        }
+        const root = outcome.value;
+        void initDogtagPack(async () => root).catch(() => {});
+        void refreshStatus();
+        void refreshUpdates();
+        return root;
       } finally {
         ensurePass = null;
       }

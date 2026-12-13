@@ -435,11 +435,28 @@ export default defineComponent({
               </div>
               <div class="settings-modal__pack-actions">
                 {downloading ? (
-                  /* The pass is running: the shared card owns the progress
-                     AND the cancel verb, so this pane only says so. */
-                  <HkButton size="sm" loading>
-                    {t("settings.cacheApplying")}
-                  </HkButton>
+                  downloads.passFor("res-pack")?.deferCard ? (
+                    /* A deferred boot ensure is still resolving with its
+                       floating card hidden — give Settings a live cancel path
+                       in the row's single button slot. */
+                    <HkButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={Boolean(downloads.passFor("res-pack")?.cancelling)}
+                      onClick={() => {
+                        downloads.revealCard("res-pack");
+                        void downloads.cancel("res-pack");
+                      }}
+                    >
+                      {t("settings.cacheCancel")}
+                    </HkButton>
+                  ) : (
+                    /* The pass is running: the shared card owns the progress
+                       AND the cancel verb, so this pane only says so. */
+                    <HkButton size="sm" loading>
+                      {t("settings.cacheApplying")}
+                    </HkButton>
+                  )
                 ) : st == null ? null : !st.present && !st.bundled ? (
                   <HkButton
                     variant="primary"

@@ -140,6 +140,7 @@ export function useSettingsResourcesState() {
       aiError.value = true;
       return;
     }
+    if (outcome.cancelled) return;
     aiCheck.value = null;
     await refreshAiStatus();
     await checkAiUpdate();
