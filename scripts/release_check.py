@@ -26,10 +26,13 @@ Usage:
 
 Exit codes:
   0  every job green (or queued-and-waived on record)
-  1  a code-level failure — fix it, never tag around it
+  1  a code-level failure (a check ran and failed, or timed out) — fix it,
+     never tag around it
   2  inconclusive: a job was still queued/running past the budget (rerun, or
      waive the never-started jobs on record with --waive-queued — a job that
-     IS running is never waivable, its verdict simply does not exist yet)
+     IS running is never waivable, its verdict simply does not exist yet), or
+     a job never produced a verdict at all (cancelled / superseded by a newer
+     dispatch / the runner failed to start it) — rerun the gate
 
 All network access goes through the `gh` CLI against api.github.com; this
 script performs no direct HTTP. `just release-check` wraps the same script.
@@ -52,14 +55,15 @@ POLL_SECONDS = 30
 # A job that concluded in one of these never ran its checks; neither is a
 # green light for a release, so they are informational only.
 OK_CONCLUSIONS = {"success", "skipped", "neutral"}
-FAIL_CONCLUSIONS = {
-    "failure",
-    "cancelled",
-    "timed_out",
-    "action_required",
-    "startup_failure",
-    "stale",
-}
+# The job ran its checks and they did not pass. This is the only class that
+# names a code-level failure.
+FAIL_CONCLUSIONS = {"failure", "timed_out"}
+# The job never produced a verdict: a newer run in the same concurrency group
+# superseded it (cancelled / stale), the runner failed to start it, or GitHub
+# parked it. Calling these "code-level failures" (the first version did) sends
+# the maintainer hunting a bug that does not exist; calling them green would
+# be worse. They are INCONCLUSIVE: rerun the gate.
+NO_VERDICT_CONCLUSIONS = {"cancelled", "stale", "startup_failure", "action_required"}
 # A job that never started is the §8.2 environmental class (runner
 # congestion); a job that is running carries no verdict yet and must never be
 # waived -- the release gate waits for it either way.
@@ -94,10 +98,11 @@ def gh(args: list[str]) -> str:
 
 
 def classify(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
-    """Split the run's jobs into failed / running / queued / ok names (pure)."""
+    """Split the run's jobs into failed / running / queued / no-verdict / ok."""
     failed: list[str] = []
     running: list[str] = []
     queued: list[str] = []
+    no_verdict: list[str] = []
     ok: list[str] = []
     for job in jobs:
         name = str(job.get("name") or job.get("display_id") or "?")
@@ -105,6 +110,8 @@ def classify(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
         status = (job.get("status") or "").lower()
         if conclusion in FAIL_CONCLUSIONS:
             failed.append(name)
+        elif conclusion in NO_VERDICT_CONCLUSIONS:
+            no_verdict.append(f"{name} ({conclusion})")
         elif conclusion in OK_CONCLUSIONS:
             ok.append(name)
         elif status in RUNNING_STATUSES:
@@ -114,7 +121,13 @@ def classify(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
         else:
             # An unknown terminal conclusion must not pass silently.
             failed.append(f"{name} ({conclusion or status or 'unknown'})")
-    return {"failed": failed, "running": running, "queued": queued, "ok": ok}
+    return {
+        "failed": failed,
+        "running": running,
+        "queued": queued,
+        "no_verdict": no_verdict,
+        "ok": ok,
+    }
 
 
 def verdict(
@@ -124,12 +137,13 @@ def verdict(
 
     A running job is never waivable: its verdict simply does not exist yet.
     Only a job that never left the queue can be waived as the §8.2
-    environmental class.
+    environmental class. A job with no verdict (cancelled, superseded, never
+    started) is inconclusive the same way and for the same reason.
     """
     parts = classify(jobs)
     if parts["failed"]:
         return 1, parts
-    if parts["running"]:
+    if parts["running"] or parts["no_verdict"]:
         return 2, parts
     if parts["queued"]:
         return (0 if waive_queued else 2), parts
@@ -198,7 +212,8 @@ def snapshot(run_id: str) -> dict[str, Any]:
     parts = classify(run.get("jobs") or [])
     print(
         f"  ... {len(parts['ok'])} ok / {len(parts['failed'])} failed / "
-        f"{len(parts['running'])} running / {len(parts['queued'])} queued",
+        f"{len(parts['running'])} running / {len(parts['queued'])} queued"
+        + (f" / {len(parts['no_verdict'])} no-verdict" if parts["no_verdict"] else ""),
         flush=True,
     )
     return run
@@ -284,6 +299,7 @@ def report(run: dict[str, Any], args: argparse.Namespace) -> int:
                     "failed": parts["failed"],
                     "running": parts["running"],
                     "queued": parts["queued"],
+                    "no_verdict": parts["no_verdict"],
                     "ok": parts["ok"],
                 },
                 indent=2,
@@ -295,6 +311,11 @@ def report(run: dict[str, Any], args: argparse.Namespace) -> int:
         print("FAILED (code-level, never waivable): " + ", ".join(parts["failed"]))
     if parts["running"]:
         print("STILL RUNNING (no verdict yet, never waivable): " + ", ".join(parts["running"]))
+    if parts["no_verdict"]:
+        print(
+            "NO VERDICT (cancelled, superseded by a newer dispatch, or the runner "
+            "never started it -- rerun the gate): " + ", ".join(parts["no_verdict"])
+        )
     if parts["queued"]:
         print(
             "STILL QUEUED (AGENTS.md section 8.2 environmental class): "
@@ -326,7 +347,7 @@ def self_test() -> int:
             ],
             False,
             0,
-            {"failed": [], "running": [], "queued": [], "ok": ["Rust (windows)", "Frontend (ubuntu)", "Type escape hatches"]},
+            {"failed": [], "running": [], "queued": [], "no_verdict": [], "ok": ["Rust (windows)", "Frontend (ubuntu)", "Type escape hatches"]},
         ),
         (
             "code-level failure outranks a queued job",
@@ -336,35 +357,58 @@ def self_test() -> int:
             ],
             False,
             1,
-            {"failed": ["Rust (windows)"], "running": [], "queued": ["Type escape hatches"], "ok": []},
+            {"failed": ["Rust (windows)"], "running": [], "queued": ["Type escape hatches"], "no_verdict": [], "ok": []},
         ),
         (
             "queued job is inconclusive",
             [job("Type escape hatches", "queued", None)],
             False,
             2,
-            {"failed": [], "running": [], "queued": ["Type escape hatches"], "ok": []},
+            {"failed": [], "running": [], "queued": ["Type escape hatches"], "no_verdict": [], "ok": []},
         ),
         (
             "queued job waived on record",
             [job("Type escape hatches", "queued", None)],
             True,
             0,
-            {"failed": [], "running": [], "queued": ["Type escape hatches"], "ok": []},
+            {"failed": [], "running": [], "queued": ["Type escape hatches"], "no_verdict": [], "ok": []},
         ),
         (
             "a running job is never waivable",
             [job("Rust (windows)", "in_progress", None)],
             True,
             2,
-            {"failed": [], "running": ["Rust (windows)"], "queued": [], "ok": []},
+            {"failed": [], "running": ["Rust (windows)"], "queued": [], "no_verdict": [], "ok": []},
+        ),
+        (
+            "a cancelled job is no verdict, not a code failure",
+            [
+                job("Frontend (ubuntu)", "completed", "cancelled"),
+                job("Type escape hatches", "queued", None),
+            ],
+            True,
+            2,
+            {
+                "failed": [],
+                "running": [],
+                "queued": ["Type escape hatches"],
+                "no_verdict": ["Frontend (ubuntu) (cancelled)"],
+                "ok": [],
+            },
+        ),
+        (
+            "a timed-out job is still a code-level failure",
+            [job("Rust (windows)", "completed", "timed_out")],
+            False,
+            1,
+            {"failed": ["Rust (windows)"], "running": [], "queued": [], "no_verdict": [], "ok": []},
         ),
         (
             "unknown terminal conclusion fails closed",
             [job("Mystery", "completed", "weird")],
             False,
             1,
-            {"failed": ["Mystery (weird)"], "running": [], "queued": [], "ok": []},
+            {"failed": ["Mystery (weird)"], "running": [], "queued": [], "no_verdict": [], "ok": []},
         ),
     ]
     failures = 0
