@@ -2,14 +2,38 @@
 #!/usr/bin/env python
 """E27e round 2: full 9-byte notify dump + mode −1 (slow) window durations,
 plus throttle-vs-attack correlation is skipped here (pitch lives on
-updateSquadron). Same framing as boost_probe.py."""
-import struct, zlib, glob, os, statistics
+updateSquadron). Same framing as boost_probe.py.
+
+Usage:
+  python scripts/experiments/boost_probe2.py [--dir REPLAY_DIR]
+
+The folder comes from ``--dir``, then ``WOWSP_REPLAY_DIR`` (environment or the
+git-ignored repo-root ``.env``), then the detected install's ``replays/``.
+"""
+import argparse, struct, sys, zlib, glob, os, statistics
 from collections import Counter, defaultdict
+from pathlib import Path
 from Cryptodome.Cipher import Blowfish
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
+import env_paths  # noqa: E402  (scripts/utils is not a package)
+
 KEY = bytes([0x29,0xB7,0xC9,0x09,0x38,0x3F,0x84,0x88,0xFA,0x98,0xEC,0x4E,0x13,0x19,0x79,0xFB])
-REPLAY_DIR = r"D:\SteamLibrary\steamapps\common\World of Warships\replays\14.5.0.0"
 CV_PAT = ("PJSA","PJSB","PASA")
+
+_ap = argparse.ArgumentParser(description=__doc__)
+_ap.add_argument("--dir", type=Path, help="replay folder (or WOWSP_REPLAY_DIR)")
+_args = _ap.parse_args()
+try:
+    REPLAY_DIR = env_paths.resolve_dir(
+        _args.dir,
+        what="the replays folder",
+        flag="--dir",
+        env_key=env_paths.REPLAY_DIR_ENV,
+        detect=env_paths.replay_dir_detector(),
+    )
+except env_paths.MissingPath as exc:
+    env_paths.die(str(exc))
 
 def decrypt_stream(dirty):
     cipher = Blowfish.new(KEY, Blowfish.MODE_ECB)

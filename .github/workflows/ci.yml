@@ -61,6 +61,12 @@ jobs:
         run: |
           python -m pip install --quiet numpy pytest
           python -m pytest scripts/model_convert/test_bake_model.py -q -p no:cacheprovider
+      - name: Script path-resolution tests
+        # Pins the CLI > env > .env > auto-detect precedence that keeps every
+        # developer script free of machine-specific absolute paths.
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest scripts/test_env_paths.py -q -p no:cacheprovider
 
       - name: Frontend lint
         # Non-mutating (`oxlint .` check mode; the fix mode lives in the
