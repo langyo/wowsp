@@ -151,21 +151,6 @@
     align-items: center;
   }
 
-  &__search {
-    flex: 1;
-    background: rgb(var(--color-bg));
-    border: 1px solid rgb(var(--color-border) / 20%);
-    color: rgb(var(--color-text));
-    padding: 0.5rem 0.75rem;
-    border-radius: var(--radius-sm);
-    font-size: var(--text-sm);
-
-    &:focus {
-      outline: none;
-      border-color: rgb(var(--color-primary) / 50%);
-    }
-  }
-
   &__clear {
     flex-shrink: 0;
     background: transparent;
@@ -234,17 +219,6 @@
     }
 
     /* Tier chips: square-ish, fixed width for a clean 1–10 row. */
-    &--tier {
-      width: 30px;
-      height: 30px;
-      padding: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: var(--radius-sm);
-      font-variant-numeric: tabular-nums;
-      font-weight: 500;
-    }
 
     /* Rarity chips: tinted to match each tier's in-game frame colour when on. */
     &--common.ships-view__chip--on {
