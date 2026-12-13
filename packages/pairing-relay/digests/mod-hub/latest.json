@@ -1,11 +1,11 @@
 {
   "assets": {
-    "mod-index.json": "4d1adf2b7f7efa942f845a40829c28abb5159e9cafb730b418fce18de4cfb150"
+    "mod-index.json": "a67fedd9f142ef63ba9b45004fec493d2179f584b22e10c74fe88878d3459ad2"
   },
   "channel": "mod-hub",
-  "generated_at": "2026-12-10T12:38:08Z",
+  "generated_at": "2026-12-13T17:15:00Z",
   "key_id": "main",
-  "seq": 19,
-  "sig": "tD+7L/liBamVO+bvdrmCUGKwCV0hI5irqSbjjPwpET76S+qcG76deSdkIpXvouQ6t+vSDL5fEyKCyJnKDYy6DQ==",
+  "seq": 20,
+  "sig": "L8rsfyEy4WDekdMKaQ/hfVjZy3q4ah8i1OJn6HDyH7zIsvVzMShhJ1mOMsT9X5rs4zdQDNsbYe10oSVadJmKAQ==",
   "tag": "mod-hub"
 }
