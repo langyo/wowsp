@@ -272,6 +272,17 @@ Before submitting, the relevant subset of `just lint` (or scoped
   seven-place agreement. Never tag a version that skips numbers, and never
   let the tag and the built version string disagree. Per §4, pushing a
   release tag is reserved for the user.
+- **Release gate — full CI green on the release commit (mandatory)**: a
+  trunk push runs only the sub-minute cache check (the 2026-11-06 trigger
+  policy), so `ci.yml`'s compile, workspace-test, frontend, relay and deny
+  gates can go unrun for weeks — the 0.6.13 prep found
+  `cargo test --workspace` red on master since #2185, twelve days after the
+  fixture drifted, with every other gate green. Before pushing a release
+  tag, run `just release-check` (dispatches the full `ci.yml` on master and
+  waits for every job): code-level failures must be fixed, and the tag goes
+  on the exact commit the green run verified, never on a later tip. A job
+  still queued after the wait budget is the §8.2 environmental class and is
+  waived on record with `--waive-queued`.
 - **Completed work lands through the PR workflow autonomously**: once a
   unit of work passed its §3 verification gates, walk §3 to the end — open
   the PR and squash merge under the §5 gates without waiting for a per-PR
