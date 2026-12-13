@@ -26,7 +26,7 @@
 //! - CLIENT ISOLATION: one file per game install
 //!   (`overlay-anchors/<install-key>.toml`), so twin installs (a WG and a
 //!   Lesta client, two Steam libraries) never share coordinates;
-//! - SCREEN SCHEME (schema v2): the monitor-layout fingerprint
+//! - SCREEN SCHEME: the monitor-layout fingerprint
 //!   (`game_window::screen_fingerprint()`) selects a
 //!   [`SchemeCalibration`] record — docking/undocking or a resolution /
 //!   scale change switches schemes instead of wiping the calibration, and
@@ -234,9 +234,10 @@ pub(super) struct AnchorEntry {
     pub origin: (i32, i32),
     pub size: (i32, i32),
     pub style_bits: u64,
-    /// Monitor-layout fingerprint the entry was measured under (schema v1
-    /// only — v2 keys entries by scheme, so this is read for the MIGRATION
-    /// and never written back).
+    /// Monitor-layout fingerprint the entry was measured under. The
+    /// scheme-keyed file shape keys records by scheme and never writes
+    /// this per entry; the field only PARSES the older flat file shape
+    /// ({pvp}/{pve} sections), which folds into schemes on load.
     #[serde(default, skip_serializing)]
     pub screen: String,
     /// The entry's band; top/height always mirror the EFFECTIVE placement
@@ -289,7 +290,7 @@ impl AnchorEntry {
     }
 }
 
-/// One screen scheme's calibration slice (schema v2): the SHARED header
+/// One screen scheme's calibration slice: the SHARED header
 /// band every battle class of this monitor layout anchors to, plus the
 /// per-class horizontal entries. The shared top/height is the unify
 /// contract — PvP and PvE tables sit at the SAME vertical position, so the
@@ -396,40 +397,24 @@ impl SchemeCalibration {
     }
 }
 
-/// One client's calibration file (schema v2): the scheme-keyed map is the
-/// store; the flat `pvp`/`pve` pair is the schema v1 shape, kept ONLY as
-/// the migration input (never serialized — see `normalize`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One client's calibration file: the scheme-keyed map is the store.
+/// The flat `pvp`/`pve` pair (the file shape older builds wrote) is
+/// kept as a PARSE input only — the struct defaults make BOTH shapes
+/// deserialize, `fold_flat_entries` lifts the flat pair into scheme
+/// records on load, and no save ever writes it back.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct ClientCalibration {
-    /// Schema version on disk (2 = scheme-keyed). Defaults to 1 when
-    /// absent so a v1 file reads, migrates and rewrites as v2.
-    #[serde(default = "default_schema")]
-    pub schema: u8,
     /// Per-screen-scheme calibration slices, keyed by the monitor-layout
     /// fingerprint (a BTreeMap so the TOML quoted keys round-trip in a
     /// stable order).
     #[serde(default)]
     pub schemes: BTreeMap<String, SchemeCalibration>,
-    /// Legacy flat entries (schema v1) — migration input only.
+    /// Flat entries beside the scheme map (the older file shape) — parse
+    /// input only, never serialized.
     #[serde(default, skip_serializing)]
     pub pvp: Option<AnchorEntry>,
     #[serde(default, skip_serializing)]
     pub pve: Option<AnchorEntry>,
-}
-
-fn default_schema() -> u8 {
-    1
-}
-
-impl Default for ClientCalibration {
-    fn default() -> Self {
-        ClientCalibration {
-            schema: 2,
-            schemes: BTreeMap::new(),
-            pvp: None,
-            pve: None,
-        }
-    }
 }
 
 impl ClientCalibration {
@@ -443,34 +428,33 @@ impl ClientCalibration {
         self.schemes.entry(fingerprint.to_string()).or_default()
     }
 
-    /// Normalize a parsed file in place: a store already carrying scheme
-    /// records is v2 as-is; a v1 flat pair ({pvp}/{pve}, each entry with a
-    /// `screen` field) migrates into schemes keyed by each entry's stored
-    /// screen — shared top/height taken from whichever entry exists, and
-    /// empty-screen placeholder entries (the settings editor's pre-edit
-    /// creations) land under the scheme key `""`. The next save writes v2.
-    fn normalize(&mut self) {
+    /// Fold a parsed file into the scheme-keyed shape in place. Scheme
+    /// records stand as they are (a flat pair beside them is dropped —
+    /// presence-driven); a flat `{pvp}`/`{pve}` pair (each entry carrying
+    /// a `screen` field) lifts into schemes keyed by that screen — shared
+    /// top/height taken from whichever entry exists, and empty-screen
+    /// placeholder entries (the settings editor's pre-edit creations) land
+    /// under the scheme key `""`.
+    fn fold_flat_entries(&mut self) {
         if !self.schemes.is_empty() {
-            // Presence-driven: scheme records win over any legacy pair.
-            self.schema = 2;
+            // Presence-driven: scheme records win over any flat pair.
             self.pvp = None;
             self.pve = None;
             return;
         }
         if self.pvp.is_some() || self.pve.is_some() {
-            self.schemes = migrate_v1(self.pvp.take(), self.pve.take());
+            self.schemes = fold_entries(self.pvp.take(), self.pve.take());
         }
-        self.schema = 2;
     }
 }
 
-/// Schema v1 → v2 migration: one scheme per distinct stored `screen`
-/// fingerprint; the class entry lands under its own scheme and donates the
-/// shared band placement (whichever entry exists establishes it). Entries
-/// migrate WITHOUT an explicit override (band_top/band_height stay 0): the
-/// v1 per-entry tops become the shared records verbatim, which is exactly
-/// the unify contract's starting state.
-fn migrate_v1(
+/// Fold the flat pair into scheme records: one scheme per distinct stored
+/// `screen` fingerprint; the class entry lands under its own scheme and
+/// donates the shared band placement (whichever entry exists establishes
+/// it). Folded entries carry NO explicit override (band_top/band_height
+/// stay 0): the flat per-entry tops become the shared records verbatim,
+/// which is exactly the unify contract's starting state.
+fn fold_entries(
     pvp: Option<AnchorEntry>,
     pve: Option<AnchorEntry>,
 ) -> BTreeMap<String, SchemeCalibration> {
@@ -526,8 +510,8 @@ pub(super) fn entry_matches_strict(entry: &AnchorEntry, key: &LiveKey) -> bool {
 
 /// Geometry identity WITHOUT the origin: class, client, kind, window size
 /// and style bits — the screen fingerprint is deliberately NOT compared
-/// (schema v2 addresses entries BY scheme; the caller looks the entry up
-/// under the live scheme, which implies the screen). The in-memory
+/// (entries are addressed BY scheme; the caller looks the entry up under
+/// the live scheme, which implies the screen). The in-memory
 /// geometry cache is capture-relative (origin-independent), so a press
 /// that verifies the band after a pure window MOVE still confirms the
 /// geometry — but the streak re-baselines at the new origin (see
@@ -591,14 +575,14 @@ pub(super) fn client_file_path(data_dir: &Path, client_key: &str) -> PathBuf {
 }
 
 /// Load a client's calibration; any missing/corrupt file resolves to an
-/// empty store (the watcher detects fresh and rewrites it). A schema v1
-/// file (flat `{pvp}/{pve}` with per-entry screens) migrates into the
-/// scheme-keyed v2 shape on load — the next save writes v2.
+/// empty store (the watcher detects fresh and rewrites it). A file in the
+/// older flat shape (`{pvp}/{pve}` with per-entry screens) folds into the
+/// scheme-keyed shape on load — the next save writes that shape.
 pub(super) fn load(path: &Path) -> ClientCalibration {
     match std::fs::read_to_string(path) {
         Ok(raw) => match toml::from_str::<ClientCalibration>(&raw) {
             Ok(mut cal) => {
-                cal.normalize();
+                cal.fold_flat_entries();
                 cal
             },
             Err(e) => {
@@ -631,9 +615,9 @@ pub(super) fn save(path: &Path, cal: &ClientCalibration) {
         },
     };
     let content = format!(
-        "# WoWSP anchor calibration (schema 2: per-screen-scheme geometry; each\n\
-         # scheme shares ONE header-band top between the PvP and PvE entries).\n\
-         # Auto-managed — safe to delete, the app re-detects and rewrites it.\n{body}"
+        "# WoWSP anchor calibration (auto-managed; per-screen-scheme geometry —\n\
+         # each scheme shares ONE header-band top between the PvP and PvE entries).\n\
+         # Safe to delete — the app re-detects and rewrites it.\n{body}"
     );
     if let Err(e) = crate::atomic_file::write(path, &content) {
         tracing::warn!(file = %path.display(), error = %e, "anchor calibration write failed");
@@ -1021,7 +1005,7 @@ pub async fn set_calibration_anchor(
         manual: true,
         ..entry
     };
-    // MANUAL WRITE-PROTECTION, v2 form: the hand-drawn entry PINS its own
+    // MANUAL WRITE-PROTECTION: the hand-drawn entry PINS its own
     // band placement (an explicit override — no automatic detection may
     // move it, see the manual guard in `CalibrationCtx::note_geometry`)
     // and the scheme's shared record DEFERS to it: the sibling class's
@@ -1435,9 +1419,9 @@ impl CalibrationCtx {
             origin: key.origin,
             size: key.size,
             style_bits: key.style_bits,
-            // v2 keeps no per-entry screen: the SCHEME addressing carries
-            // the layout identity (the field exists for the v1 migration
-            // read only).
+            // No per-entry screen is stored: the SCHEME addressing
+            // carries the layout identity (the field only parses the
+            // older flat file shape, which folds away on load).
             screen: String::new(),
             band: stored_band,
             roster: roster.into(),
@@ -1875,9 +1859,9 @@ mod tests {
                 "mutation must break the geometry match"
             );
         }
-        // The screen fingerprint is NOT part of the entry match anymore —
-        // schema v2 addresses entries BY scheme, so the caller looks the
-        // entry up under the live scheme and the fingerprint cannot drift.
+        // The screen fingerprint is NOT part of the entry match — entries
+        // are addressed BY scheme, so the caller looks the entry up under
+        // the live scheme and the fingerprint cannot drift.
         let mut other_screen = k.clone();
         other_screen.screen = "1920x1080@0,0".into();
         assert!(entry_matches_geometry(&e, &other_screen));
@@ -2268,17 +2252,18 @@ mod tests {
         let stored = {
             let slot = scheme.entry_mut(BattleClass::Pvp);
             *slot = Some(entry(&k, 2));
-            // v2 keeps NO per-entry screen on disk (the scheme addressing
-            // carries it) — the field is the v1 migration read only.
+            // No per-entry screen is stored on disk (the scheme
+            // addressing carries it) — the field only parses the older
+            // flat file shape.
             slot.as_mut().unwrap().screen = String::new();
             slot.as_ref().unwrap().clone()
         };
         save(&path, &cal);
         assert_eq!(load(&path), cal);
         assert_eq!(stored.screen, "");
-        // A v2 save writes the schema marker and NO legacy flat pair.
+        // A save writes the scheme-keyed shape and NO legacy flat pair.
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("schema = 2"), "v2 schema marker: {raw}");
+        assert!(!raw.contains("schema"), "no version marker: {raw}");
         assert!(!raw.contains("pvp = "), "no legacy flat pair on disk");
         // And the saved file TOML-round-trips the quoted scheme key.
         assert!(
@@ -2366,13 +2351,13 @@ mod tests {
         );
     }
 
-    /// A realistic schema v1 file: PvP measured on one monitor layout,
+    /// A realistic older flat file: PvP measured on one monitor layout,
     /// PvE as an editor-created placeholder (empty screen), different
-    /// band placements per class. Migration keys each entry's OWN stored
-    /// screen, donates the shared band per scheme, and the next save
-    /// writes v2 with no legacy pair left on disk.
+    /// band placements per class. The fold keys each entry's OWN stored
+    /// screen and donates the shared band per scheme; the next save
+    /// writes the scheme-keyed shape with no flat pair left on disk.
     #[test]
-    fn v1_file_migrates_into_scheme_keyed_v2() {
+    fn flat_file_folds_into_scheme_keyed_store() {
         let k = key(BattleClass::Pvp);
         let mut pvp = entry(&k, STABLE_PRESSES_TO_CERTIFY);
         pvp.screen = "p2560x1440@0,0:96;1920x1080@2560,0:144".into();
@@ -2389,27 +2374,25 @@ mod tests {
         };
         pve.origin = (0, 0);
         pve.style_bits = 0;
-        let mut v1 = ClientCalibration {
-            schema: 1,
+        let mut cal = ClientCalibration {
             schemes: BTreeMap::new(),
             pvp: Some(pvp.clone()),
             pve: Some(pve.clone()),
         };
-        v1.normalize();
-        assert_eq!(v1.schema, 2);
-        assert!(v1.pvp.is_none() && v1.pve.is_none());
-        assert_eq!(v1.schemes.len(), 2, "one scheme per distinct screen");
-        // v2 semantics: the migration CONSUMED the per-entry screens — the
-        // scheme keys carry them from here on, so clear the (now unused)
-        // fields before the save/load comparison below.
-        for s in v1.schemes.values_mut() {
+        cal.fold_flat_entries();
+        assert!(cal.pvp.is_none() && cal.pve.is_none());
+        assert_eq!(cal.schemes.len(), 2, "one scheme per distinct screen");
+        // The fold CONSUMED the per-entry screens — the scheme keys carry
+        // them from here on, so clear the (now unused) fields before the
+        // save/load comparison below.
+        for s in cal.schemes.values_mut() {
             for slot in [&mut s.pvp, &mut s.pve] {
                 if let Some(e) = slot {
                     e.screen = String::new();
                 }
             }
         }
-        let docked = v1
+        let docked = cal
             .scheme("p2560x1440@0,0:96;1920x1080@2560,0:144")
             .expect("pvp scheme under its own fingerprint");
         assert_eq!(
@@ -2419,7 +2402,7 @@ mod tests {
         assert_eq!(docked.shared_top, pvp.band.top);
         assert_eq!(docked.shared_height, pvp.band.height);
         assert!(docked.entry(BattleClass::Pve).is_none());
-        let placeholder = v1
+        let placeholder = cal
             .scheme("")
             .expect("empty-screen entry lands under key \"\"");
         let pe = placeholder.entry(BattleClass::Pve).unwrap();
@@ -2428,12 +2411,12 @@ mod tests {
             placeholder.shared_top, 0,
             "placeholder donates its zero band"
         );
-        // Migrated entries carry NO explicit override: the v1 per-entry
+        // Folded entries carry NO explicit override: the flat per-entry
         // tops BECAME the shared records.
         assert!(!docked.entry(BattleClass::Pvp).unwrap().pins_top());
-        // And the migrated store saves + reloads identically (v2 shape).
+        // And the folded store saves + reloads identically.
         let dir = std::env::temp_dir().join(format!(
-            "wowsp-test-calibration-mig-{}",
+            "wowsp-test-calibration-fold-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -2441,11 +2424,11 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = client_file_path(&dir, "d:\\games\\wows");
-        save(&path, &v1);
+        save(&path, &cal);
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("schema = 2"));
-        assert!(!raw.contains("pvp = "), "legacy pair not rewritten");
-        assert_eq!(load(&path), v1, "migration result round-trips");
+        assert!(!raw.contains("schema"), "no version marker: {raw}");
+        assert!(!raw.contains("pvp = "), "flat pair not rewritten");
+        assert_eq!(load(&path), cal, "fold result round-trips");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2545,7 +2528,7 @@ mod tests {
         assert_eq!(pvp.band.top, 40, "sibling keeps its anchor");
     }
 
-    /// Manual write-protection, v2 form: the hand-drawn entry pins its own
+    /// Manual write-protection: the hand-drawn entry pins its own
     /// band placement AND the shared record defers to it — a later sibling
     /// automatic detection (even one measuring elsewhere) may not move the
     /// shared top away from the manual value.
