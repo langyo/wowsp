@@ -1,7 +1,15 @@
 import { computed, defineComponent, ref, watch } from "vue";
 import { X } from "@lucide/vue";
 
-import { HkButton, HkIconButton, HkScrollContainer, HkTag, HkTabs, useToast } from "@celestia-island/hikari";
+import {
+  HkButton,
+  HkEmptyState,
+  HkIconButton,
+  HkScrollContainer,
+  HkTag,
+  HkTabs,
+  useToast,
+} from "@celestia-island/hikari";
 
 import { api } from "@/api";
 import { useConfigStore } from "@/stores/config";
@@ -201,12 +209,22 @@ export default defineComponent({
       return (
         <div class="ship-compare">
           {ships.value.length === 0 ? (
-            <div class="ship-compare__empty">
-              <p>{t("ships.compare.empty")}</p>
-              <HkButton size="sm" onClick={() => (pickerOpen.value = true)}>
-                {t("ships.compare.addShips")}
-              </HkButton>
-            </div>
+            /* The empty state is hikari's HkEmptyState (title/description +
+               the CTA on the component's action slot) — the hand-laid
+               centered column retires. */
+            <HkEmptyState
+              class="ship-compare__empty"
+              title={t("ships.compare.empty")}
+              fit="fill"
+            >
+              {{
+                action: () => (
+                  <HkButton size="sm" onClick={() => (pickerOpen.value = true)}>
+                    {t("ships.compare.addShips")}
+                  </HkButton>
+                ),
+              }}
+            </HkEmptyState>
           ) : (
             <>
               <div class="ship-compare__toolbar">
