@@ -32,8 +32,9 @@ this script then converts them to WebP under docs/<lang>/screenshots/.
 Prerequisites:
     1. The app must be running with the test harness:
            cargo tauri dev --features test-harness      # == just dev test
-       Its window should be the docs size — 1280x820 logical, which the
-       capture reads as a 2560x1640 client-area bitmap at DPR 2.
+       The rig resizes the window itself so the client area measures
+       exactly CANONICAL_SIZE device pixels (the whole gallery is one
+       pixel size — see the conversion step below).
     2. A game install with replays + a bound account (the real dev
        appdata) so the views render meaningful data.
     3. Pillow for the WebP conversion step (scripts/requirements.txt).
@@ -301,6 +302,92 @@ def clean_chrome(d: WowspDriver) -> None:
         "var s=document.createElement('style');s.id=id;"
         f"s.textContent={json.dumps(CLEAN_CHROME_CSS)};"
         "document.head.appendChild(s);})()"
+    )
+
+
+# ── native window helpers ───────────────────────────────────────────────
+
+
+def park_cursor(d: WowspDriver) -> None:
+    """Park the OS cursor at the screen corner and drop keyboard focus.
+
+    The capture window is foreground (the Rust side raises it), so wherever
+    the physical cursor last rested counts as a hover: the 2026-11-24 refresh
+    shipped a 'PR: 1208 (NPC) · Click to copy' tooltip floating over the
+    dashboard hero because the cursor sat on the number. Corner parking plus
+    an activeElement.blur() leaves no hover/focus state for a capture to keep.
+    """
+    import ctypes
+
+    try:
+        if ctypes.windll.user32.SetCursorPos(1, 1) == 0:
+            print("   ?? SetCursorPos failed (cursor not parked)", flush=True)
+    except Exception:  # noqa: BLE001 — parking is best-effort
+        pass
+    d.eval(
+        "(function(){var a=document.activeElement;"
+        "if(a&&typeof a.blur==='function')a.blur();})()"
+    )
+
+
+def ensure_window_client_size(title: str, target: tuple[int, int]) -> None:
+    """Resize the native window so its CLIENT area is exactly `target` device
+    pixels.
+
+    GetClientRect and PrintWindow both speak device pixels for a
+    per-monitor-DPI-aware window, so this works at any display scale; the
+    gallery stays one pixel size regardless of where the rig runs. The
+    invisible frame borders have a constant width, so a client-size delta
+    maps 1:1 onto the window size and the loop converges in 1-2 steps.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    try:
+        # Rects must arrive as physical pixels even if this process's
+        # manifest says otherwise; must run before any window of ours exists.
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:  # noqa: BLE001 — already set / older Windows
+        pass
+
+    class RECT(ctypes.Structure):
+        _fields_ = [
+            ("left", wintypes.LONG),
+            ("top", wintypes.LONG),
+            ("right", wintypes.LONG),
+            ("bottom", wintypes.LONG),
+        ]
+
+    hwnd = user32.FindWindowW(None, title)
+    if not hwnd:
+        raise RuntimeError(f'window "{title}" not found — is the app running?')
+    rect = RECT()
+    wrect = RECT()
+    for _ in range(5):
+        if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            raise RuntimeError("GetClientRect failed")
+        cw, ch = rect.right - rect.left, rect.bottom - rect.top
+        if (cw, ch) == target:
+            return
+        # SetWindowPos sizes the OUTER window, so the client delta must ride
+        # on the current window size — the invisible frame borders have a
+        # constant width and the delta maps 1:1, converging in 1-2 steps.
+        if not user32.GetWindowRect(hwnd, ctypes.byref(wrect)):
+            raise RuntimeError("GetWindowRect failed")
+        if not user32.SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            (wrect.right - wrect.left) + target[0] - cw,
+            (wrect.bottom - wrect.top) + target[1] - ch,
+            0x0002 | 0x0004,  # SWP_NOMOVE | SWP_NOZORDER
+        ):
+            raise RuntimeError("SetWindowPos failed")
+        time.sleep(0.3)
+    raise RuntimeError(
+        f"window client area never reached {target[0]}x{target[1]} device px"
     )
 
 
@@ -676,6 +763,9 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     # keep answering cards through the capture window.
     clear_blocking_cards(d, 5.0)
     clear_titlebar_toasts(d, 1.5)
+    # No hover tooltip and no focus ring in the frame (the cursor sits
+    # wherever the last real mouse event left it otherwise).
+    park_cursor(d)
     time.sleep(0.3)
     raw_name = raw_stem(docs_lang, stem, theme_suffix)
     path = capture_best(d, raw_name)
@@ -850,6 +940,7 @@ def main() -> int:
 
     if not args.skip_capture:
         d = WowspDriver.connect(timeout=120.0)
+        ensure_window_client_size("WoWSP", CANONICAL_SIZE)
         capture_all(d, locales, themes, views)
     if not args.skip_convert:
         convert_all(locales, themes, repo_root, views)
