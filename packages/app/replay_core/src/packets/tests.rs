@@ -2829,7 +2829,8 @@ fn decodes_chat_message_wire_shape() {
     assert!(decode_chat_message(0.0, &overrun).is_none());
 }
 
-/// Wire strings escape past 255 bytes via `0xff, u16 len, dummy byte`.
+/// Wire strings escape past 254 bytes via `0xff` and a 24-bit length; the
+/// third length byte is 0 for every body under 64 KiB.
 #[test]
 fn chat_message_supports_long_escape() {
     let body = vec![b'x'; 300];
@@ -2837,13 +2838,32 @@ fn chat_message_supports_long_escape() {
     args.extend_from_slice(&7i32.to_le_bytes()); // playerId
     args.push(0xff);
     args.extend_from_slice(&(body.len() as u16).to_le_bytes());
-    args.push(0u8); // dummy byte
+    args.push(0u8); // the 24-bit length's zero high byte
     args.extend_from_slice(&body);
     args.push(3u8);
     args.extend_from_slice(b"abc");
     args.push(0u8);
     let msg = decode_chat_message(1.0, &args).expect("must parse");
     assert_eq!(msg.namespace.len(), 300);
+    assert_eq!(msg.message, "abc");
+}
+
+/// A body past 64 KiB carries its length in all three bytes. The wire has
+/// never shown one (the corpus tops out at 27 918 bytes), so this pins the
+/// shared reader end to end rather than an observation.
+#[test]
+fn chat_message_escape_length_spans_24_bits() {
+    let body = vec![b'y'; 0x1_0002];
+    let mut args = Vec::new();
+    args.extend_from_slice(&7i32.to_le_bytes()); // playerId
+    args.push(0xff);
+    args.extend_from_slice(&(body.len() as u32).to_le_bytes()[..3]);
+    args.extend_from_slice(&body);
+    args.push(3u8);
+    args.extend_from_slice(b"abc");
+    args.push(0u8);
+    let msg = decode_chat_message(1.0, &args).expect("must parse");
+    assert_eq!(msg.namespace.len(), 0x1_0002);
     assert_eq!(msg.message, "abc");
 }
 
@@ -3426,8 +3446,8 @@ fn pickle_list(items: &[&[u8]]) -> Vec<u8> {
 }
 
 /// Build an `onArenaStateReceived` args blob: `i64 arenaId, i8
-/// teamBuildTypeId, BLOB×3` (BigWorld wire blobs: u8 length, 0xff-escaped
-/// to u16 + one dummy byte).
+/// teamBuildTypeId, BLOB×3` (BigWorld wire blobs: u8 length, 0xff-escaped to
+/// a 24-bit length whose high byte is 0 below 64 KiB).
 fn arena_args(players_pickle: &[u8], bots_pickle: &[u8]) -> Vec<u8> {
     fn push_blob(out: &mut Vec<u8>, data: &[u8]) {
         if data.len() < 0xff {
@@ -3435,7 +3455,7 @@ fn arena_args(players_pickle: &[u8], bots_pickle: &[u8]) -> Vec<u8> {
         } else {
             out.push(0xff);
             out.extend_from_slice(&(data.len() as u16).to_le_bytes());
-            out.push(0); // dummy byte that follows the escaped length
+            out.push(0); // the 24-bit length's zero high byte
         }
         out.extend_from_slice(data);
     }
