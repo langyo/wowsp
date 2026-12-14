@@ -733,6 +733,16 @@
     "visValue": "évolue avec la météo",
     "notApplicable": "Non applicable à ce navire"
   },
+  "tasks": {
+    "title": "Missions",
+    "primary": "Missions principales",
+    "secondary": "Missions secondaires",
+    "completed": "Terminée",
+    "failed": "Échouée",
+    "collapse": "Réduire la liste des missions",
+    "expand": "Développer la liste des missions",
+    "untitled": "Mission sans nom"
+  },
   "moveAdvice": {
     "toggle": "Conseils de déplacement IA",
     "portableUnavailable": "L'inférence IA n'est pas disponible dans cette version. Installez la version complète pour utiliser les conseils de déplacement.",

@@ -29,6 +29,7 @@ import { isNative } from "@/transport";
 import type {
   AchievementEvent,
   ArenaPlayer,
+  BattleTaskEvent,
   CameraSample,
   ChatEvent,
   ConsumableUseEvent,
@@ -60,6 +61,7 @@ import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { isMobileApp } from "@/utils/platform";
 import { parsePostBattle, type PostBattleRibbon } from "@/features/replay/postBattle";
+import { battleTasksFromResults } from "@/features/holographic/battleTasks";
 import { applyDarkDeathInference, replayHpFallbacks, resolveMaxHp } from "@/features/holographic/shipHp";
 import PostBattlePanel from "@/features/replay/PostBattlePanel";
 import {
@@ -2461,6 +2463,8 @@ export default defineComponent({
     /** Global-weather timeline (cyclone) — badge + minimap darkening. */
     const weatherTransitions = ref<WeatherTransition[]>([]);
     const weatherNotifications = ref<WeatherNotification[]>([]);
+    /** Operation/scenario battle-task snapshots (BattleLogic state.tasks). */
+    const battleTasks = ref<BattleTaskEvent[]>([]);
     /** Vehicle consumable activations (onConsumableUsed, E11) — the Repair
      *  Party id-8 windows behind the HP bars' grey recoverable segment.
      *  Empty on replays whose exposed method id is not pinned. */
@@ -2901,6 +2905,7 @@ export default defineComponent({
         arenaPlayers.value = [];
         weatherTransitions.value = [];
         weatherNotifications.value = [];
+        battleTasks.value = [];
         consumableUses.value = [];
         allyBuilds.value = [];
         // A new replay reuses BigWorld entity ids and player names — the
@@ -2982,6 +2987,13 @@ export default defineComponent({
         arenaPlayers.value = stream.arenaPlayers ?? [];
         weatherTransitions.value = stream.weatherTransitions ?? [];
         weatherNotifications.value = stream.weatherNotifications ?? [];
+        // The nested BattleLogic task decoder is pinned per client version;
+        // older operations fall back to the settled BattleResults task list
+        // (approximate timeline, see battleTasksFromResults).
+        battleTasks.value =
+          stream.battleTasks && stream.battleTasks.length > 0
+            ? stream.battleTasks
+            : battleTasksFromResults(stream.battleResults ?? null);
         consumableUses.value = stream.consumableUses ?? [];
         allyBuilds.value = stream.allyBuilds ?? [];
         // Per-player hull variants (event ships, entityShipVariant.ts):
@@ -3665,6 +3677,8 @@ export default defineComponent({
                   inferredDeaths={inferredDeaths.value}
                   weatherTransitions={weatherTransitions.value}
                   weatherNotifications={weatherNotifications.value}
+                  battleTasks={battleTasks.value}
+                  scenario={parser.current.value.scenario ?? ""}
                   consumableUses={consumableUses.value}
                   vehicles={parser.current.value.vehicles}
                   operation={isOperation.value}

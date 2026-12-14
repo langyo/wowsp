@@ -733,6 +733,16 @@
     "visValue": "天候に追随して変動",
     "notApplicable": "この艦船には該当しません"
   },
+  "tasks": {
+    "title": "任務",
+    "primary": "主要任務",
+    "secondary": "次要任務",
+    "completed": "達成",
+    "failed": "未達成",
+    "collapse": "任務リストを折りたたむ",
+    "expand": "任務リストを展開",
+    "untitled": "名前のない任務"
+  },
   "moveAdvice": {
     "toggle": "AI 移動提案",
     "portableUnavailable": "このビルドには AI 推論が含まれていません。完全版をインストールすると移動提案を利用できます。",

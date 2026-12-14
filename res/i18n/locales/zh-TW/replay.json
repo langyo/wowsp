@@ -733,6 +733,16 @@
     "visValue": "隨天氣即時變化",
     "notApplicable": "不適用於該艦船"
   },
+  "tasks": {
+    "title": "任務",
+    "primary": "主要任務",
+    "secondary": "次要任務",
+    "completed": "已完成",
+    "failed": "未完成",
+    "collapse": "收起任務清單",
+    "expand": "展開任務清單",
+    "untitled": "未命名任務"
+  },
   "moveAdvice": {
     "toggle": "AI 走位建議",
     "portableUnavailable": "此版本不包含 AI 推理。安裝完整版後即可使用走位建議。",

@@ -199,6 +199,7 @@ import HoloSquadronPanel, { type HoloSquadronPanelState } from "./HoloSquadronPa
 import HoloShipStatus from "./HoloShipStatus";
 import HoloWeatherBadge from "./HoloWeatherBadge";
 import HoloRangeMenu from "./HoloRangeMenu";
+import HoloTaskList from "./HoloTaskList";
 import { syncMoveAdvisories } from "./moveAdvisories";
 import { weatherStateAt, type WeatherView } from "./weather";
 import {
@@ -217,6 +218,7 @@ import { runtimeShipEpoch } from "@/features/replay/runtimeShipIdentity";
 import type {
   AchievementEvent,
   ArenaPlayer,
+  BattleTaskEvent,
   CameraSample,
   ChatEvent,
   ConsumableUseEvent,
@@ -692,6 +694,11 @@ export default defineComponent({
     weatherTransitions: { type: Array as () => WeatherTransition[], default: () => [] },
     /** Announced upcoming weather changes (the in-game warning banners). */
     weatherNotifications: { type: Array as () => WeatherNotification[], default: () => [] },
+    /** Operation/scenario battle-task timeline (BattleLogic state.tasks) — the
+     *  mission board overlay; empty outside PvE scenarios. */
+    battleTasks: { type: Array as () => BattleTaskEvent[], default: () => [] },
+    /** Scenario id from the replay descriptor (mission-board subtitle lookup). */
+    scenario: { type: String, default: "" },
     /** The arena's initial player state (onArenaStateReceived) — the
      *  authoritative ship-entity → team/player join for markers, minimap
      *  and the scorebar. */
@@ -5441,6 +5448,16 @@ const RECORDED_DOLLY_MIN = -40;
             open={rangeMenuOpen.value}
             rings={selfRingsView.value}
             onToggle={() => { rangeMenuOpen.value = !rangeMenuOpen.value; }}
+          />
+        ) : null}
+        {/* Operation/scenario mission board — primary/secondary task list with
+            live progress at the playhead (renders nothing without tasks). */}
+        {props.replayPath ? (
+          <HoloTaskList
+            events={props.battleTasks}
+            time={hudCurrent.value}
+            scenario={props.scenario}
+            mapName={props.mapName}
           />
         ) : null}
         {/* Bottom-left event feed — sink notifications + player chat +

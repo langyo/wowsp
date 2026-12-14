@@ -213,6 +213,7 @@ export type {
   WardRemoveEvent,
   WeatherNotification,
   WeatherTransition,
+  BattleTaskEvent,
   ShotKillEvent,
   DamageStatSample,
   ChatEvent,
