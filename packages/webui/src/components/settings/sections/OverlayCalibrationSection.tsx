@@ -40,7 +40,6 @@ import {
   useToast,
   PAGE_POLL_INTERVAL_MS,
   useAutoRefresh,
-  useStatusMessage,
 } from "@celestia-island/hikari";
 
 import {
@@ -51,7 +50,7 @@ import {
   type GameInstallKind,
   type ScreenSchemeInfo,
 } from "@/api";
-import { currentLocale, t } from "@/i18n";
+import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useConfigStore } from "@/stores/config";
 import { useManualLocateStore } from "@/stores/manualLocate";
@@ -458,16 +457,6 @@ export default defineComponent({
      *  list?), and un-gating it because another read failed would put the
      *  blank-but-editable cards back. */
     const loadError = ref<string | null>(null);
-    /** Whether the LAST fetch failed — the faithful "last read" signal the
-     *  status row speaks from. It is a different question from `loadError`
-     *  above: that one says "this pane has never shown a list", this one
-     *  says "the numbers on screen are the previous read's". A read that
-     *  fails AFTER a good one must set this (the sentinel does not move),
-     *  because the pane keeps showing the old list — telling the operator
-     *  those numbers are current would be exactly the lie the row exists to
-     *  avoid. */
-    const lastReadFailed = ref(false);
-    const lastReadError = ref<string | null>(null);
 
     async function refresh() {
       loading.value = true;
@@ -475,17 +464,14 @@ export default defineComponent({
         clients.value = await api.fetchOverlayCalibrationList();
         loaded.value = true;
         loadError.value = null;
-        lastReadFailed.value = false;
-        lastReadError.value = null;
       } catch (err) {
         const msg = (err as Error).message || String(err);
         if (!loaded.value) loadError.value = msg;
-        lastReadFailed.value = true;
-        lastReadError.value = msg;
+        // A failed re-read keeps the previous list on screen and says so
+        // through the toast.
         toast.error(`${t("settings.overlayCalibration")}: ${msg}`);
       } finally {
         loading.value = false;
-        postCalibrationStatus();
       }
     }
     onMounted(() => {
@@ -519,48 +505,6 @@ export default defineComponent({
       loading,
       label: () => t("settings.overlayCalibration"),
     });
-
-    /** …and what the lane last saw, in words, in the bottom-left light's
-     *  popover (hikari's status-message channel, 0.55.539).
-     *
-     *  The light's yellow dot already tracks this lane through hikari's
-     *  freshness store — nothing here restates a verdict. What the dot
-     *  cannot say is whether the count on screen came from the last read or
-     *  from the one before a failure, which is what `lastReadFailed` (above)
-     *  records: a failed re-read leaves the previous list in place, so the
-     *  row names the count AND says the read that should have replaced it
-     *  did not land.
-     *
-     *  The text is composed when it is POSTED and never after: the channel
-     *  renders what it was handed, so a row left standing across a locale
-     *  switch would keep speaking the old language — hence the re-post on
-     *  every read and on every locale change.
-     *
-     *  A message never paints the light (hikari's own rule: a failed read
-     *  is not a broken link), and nothing here touches `loading` /
-     *  `loadError`. */
-    const calibrationStatus = useStatusMessage("settings.overlay-calibration");
-    function postCalibrationStatus(): void {
-      const n = clients.value.length;
-      calibrationStatus.set(
-        lastReadFailed.value
-          ? {
-              state: "error",
-              text: t("settings.overlayCalibrationStatusStale", {
-                n,
-                error: lastReadError.value ?? "",
-              }),
-            }
-          : { state: "info", text: t("settings.overlayCalibrationStatus", { n }) },
-      );
-    }
-    postCalibrationStatus();
-    // `currentLocale` is a plain function, not a ref: re-post through it so
-    // the row speaks the current language after a switch.
-    watch(currentLocale, postCalibrationStatus);
-    // The read's verdict drives the row (a failed re-read leaves the count
-    // unchanged, so a count-keyed watcher would never see it).
-    watch([lastReadFailed, lastReadError], postCalibrationStatus);
 
     /** Registered installs first (the game-path list's own order), then
      *  calibration files whose install is gone (backend's newest-first

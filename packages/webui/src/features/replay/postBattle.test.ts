@@ -11,7 +11,13 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { findNpcVictimRow, parsePostBattle, type PostBattlePlayer } from "./postBattle";
+import {
+  findNpcVictimRow,
+  findPlayerByAccount,
+  parsePostBattle,
+  sameAccountId,
+  type PostBattlePlayer,
+} from "./postBattle";
 
 /** Build a zeroed CLIENT_PUBLIC_RESULTS array with sparse overrides. */
 function arr(overrides: Record<number, unknown>, len = 538): unknown[] {
@@ -284,6 +290,72 @@ describe("parsePostBattle field mapping", () => {
     expect(data!.players[0].killerId).toBeNull();
   });
 
+  it("maps the 13.x layout (468 entries) onto killer 382 / exp 378", () => {
+    // Ground truth from the two restored 13.x captures
+    // (20240203_000551_... 13.0.1 and 20240505_212201_... 13.3.0): the
+    // killer account id sits at 382 (exp 378) — reading the 14.x slot 393
+    // landed on XP-like numbers (27800 etc.) and broke kill attribution.
+    // The 13.x damage slot is NOT shifted here (unverified), so 411 stays.
+    const data = parsePostBattle(
+      payload(
+        arr(
+          {
+            1: "Legacy130",
+            21: false,
+            32: 1,
+            378: 777, // exp — 13.x slot
+            382: 2042792162, // killer_db_id — 13.x slot
+            389: 9999, // 14.x exp slot: must not be read
+            393: 27800, // 14.x killer slot: must not be read
+            411: 12345, // damage — legacy read kept untouched
+          },
+          468,
+        ),
+      ),
+    );
+    const p = data!.players[0];
+    expect(p.killerId).toBe(2042792162);
+    expect(p.exp).toBe(777);
+    expect(p.damage).toBe(12345);
+  });
+
+  it("keeps a negative signed killer id and resolves it to the negative-keyed AI row", () => {
+    // Real 15.11 WW2_OPERATION_1 shape: the victim's killer field is the AI
+    // wave's negative signed account id, and playersPublicInfo is keyed by
+    // that same negative string. `rawKiller > 0` used to drop it to null.
+    const raw = JSON.stringify({
+      accountDBID: 3020905244,
+      playersPublicInfo: {
+        "3020905244": arr(
+          { 1: "MuMu123_1", 6: 0, 7: 4180621264, 15: 45000, 20: 0, 21: false, 420: -3801112546, 438: 50000 },
+          550,
+        ),
+        "-3801112546": arr(
+          { 1: "IDS_OP_12_ENEMY_WAVE_ADD_5", 6: 1, 7: 3751687984, 15: 18000, 20: 0, 21: false, 420: 0, 438: 1000 },
+          550,
+        ),
+      },
+    });
+    const data = parsePostBattle(raw)!;
+    const victim = data.players.find((p) => p.name === "MuMu123_1")!;
+    expect(victim.killerId).toBe(-3801112546);
+    const killer = findPlayerByAccount(data.players, victim.killerId)!;
+    expect(killer.name).toBe("IDS_OP_12_ENEMY_WAVE_ADD_5");
+    expect(killer.shipId).toBe(3751687984);
+  });
+
+  it("matches signed and two's-complement unsigned account id spellings", () => {
+    expect(sameAccountId(123, 123)).toBe(true);
+    // -740765829 is the signed spelling of 3554201467 (two's complement).
+    expect(sameAccountId(-740765829, 3554201467)).toBe(true);
+    expect(sameAccountId(3554201467, -740765829)).toBe(true);
+    expect(sameAccountId(123, 124)).toBe(false);
+    expect(sameAccountId(null, 0)).toBe(false);
+    expect(sameAccountId(undefined, undefined)).toBe(false);
+    const players = [{ accountId: 3554201467 }];
+    expect(findPlayerByAccount(players, -740765829)).toBe(players[0]);
+  });
+
   it("parses mode, self id and the recorder's private settlement", () => {
     const data = parsePostBattle(payload(arr({ 1: "Self" })));
     expect(data!.mode).toBe("pvp_domination");
@@ -376,5 +448,32 @@ describe("findNpcVictimRow", () => {
 
   it("returns undefined when nothing matches the ship id", () => {
     expect(findNpcVictimRow([row({})], 999, true, null)).toBeUndefined();
+  });
+
+  it("prefers a SUNK row over a survivor of the same hull", () => {
+    // Real WW2-op shape: several waves share one hull and the first row in
+    // damage order can be a survivor — joining it lost the killer (`?`).
+    const players = [
+      row({ accountId: 21, name: ":Wright:", shipId: SHIP, team: 2, alive: true, killerId: null }),
+      row({ accountId: 22, name: "IDS_OP_12_ENEMY_WAVE_ADD_5", shipId: SHIP, team: 2, alive: false, killerId: -3801112546 }),
+    ];
+    const victim = findNpcVictimRow(players, SHIP, true, 1);
+    expect(victim?.accountId).toBe(22);
+    expect(victim?.killerId).toBe(-3801112546);
+  });
+
+  it("consumes distinct sunk rows across repeated sinks of one hull", () => {
+    const players = [
+      row({ accountId: 22, name: "IDS_OP_WAVE_01", shipId: SHIP, team: 2, alive: false, killerId: 1 }),
+      row({ accountId: 23, name: "IDS_OP_WAVE_02", shipId: SHIP, team: 2, alive: false, killerId: 2 }),
+      row({ accountId: 24, name: "IDS_OP_WAVE_03", shipId: SHIP, team: 2, alive: false, killerId: null }),
+    ];
+    const used = new Set<number>([22]);
+    expect(findNpcVictimRow(players, SHIP, true, 1, used)?.accountId).toBe(23);
+    used.add(23);
+    expect(findNpcVictimRow(players, SHIP, true, 1, used)?.accountId).toBe(24);
+    // Already-consumed hull-mates fall back to the pool instead of undefined.
+    used.add(24);
+    expect(findNpcVictimRow(players, SHIP, true, 1, used)?.accountId).toBe(22);
   });
 });

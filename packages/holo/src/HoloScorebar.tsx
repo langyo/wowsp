@@ -251,7 +251,12 @@ export default defineComponent({
             </span>
           ) : null}
           {s.ships.length ? (
-            <span class="holo-scorebar__ships">
+            /* The hairline + top padding under the main row only exist
+               while there IS a main row above: PvE operations (no score,
+               no caps before the first point spawns) render the icon strip
+               as the whole pill, and an unconditional border-top left a
+               stray divider across the pill top with nothing to divide. */
+            <span class={["holo-scorebar__ships", showMain ? "is-divided" : ""].join(" ")}>
               {allies.map((sh, i) => (
                 <ShipIcon key={sh.key ?? `a${i}`} ship={sh} onEnter={enter} onLeave={leave} />
               ))}

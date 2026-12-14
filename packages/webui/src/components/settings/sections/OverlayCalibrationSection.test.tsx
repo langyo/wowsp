@@ -2,22 +2,18 @@
  * The overlay-calibration section's read-failure signal, shared-top brace
  * display, and the screen-scheme picker.
  *
- * Read failures — the section has TWO different "it did not work" facts and
- * they are not interchangeable:
+ * Read failures — the section has TWO different "it did not work" facts:
  *
  *  - `loadError` — this pane has never shown a list at all; it gates the card
  *    RENDER (install-only cards would read as "not calibrated" and their
  *    edit buttons could create entries over state the section never showed);
- *  - `lastReadFailed` — the LAST read failed while a list is on screen. The
- *    card keeps the previous list (that is the right behaviour for the card),
- *    so without this flag the status row would present stale numbers as
- *    current.
+ *  - a failed re-read after a good one — the card keeps the previous list
+ *    (that is the right behaviour for the card), and the failure is announced
+ *    through the toast rather than blanking the cards on screen.
  *
- * A review round caught the row being driven off `loadError`, whose
- * `loaded ? null : msg` sentinel deliberately does NOT move after the first
- * success — and a comment claiming it kept "the last list". Both are pinned
- * here: a failure AFTER a good read must be visible in the row (`state:
- * "error"`), and the render gate must stay where it was.
+ * The render gate's `loaded ? null : msg` sentinel deliberately does NOT move
+ * after the first success. A failure AFTER a good read is pinned to raise the
+ * toast while the old list stays on screen.
  *
  * Brace display — the backend stores ONE shared header-band top per screen
  * scheme; both battle classes anchor on it and keep only their own LEFT
@@ -31,7 +27,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { useStatusMessages, useToast } from "@celestia-island/hikari";
+import { useToast } from "@celestia-island/hikari";
 import { createPinia, setActivePinia } from "pinia";
 
 import { api } from "@/api";
@@ -169,15 +165,12 @@ describe("OverlayCalibrationSection read failures", () => {
     listRead.mockResolvedValueOnce([]);
 
     const wrapper = await mountSection();
-    const row = () =>
-      useStatusMessages().messages.value.find((m) => m.source === "settings.overlay-calibration");
+    const toastTexts = () => useToast().toasts.flatMap((s) => s.messages.map((m) => m.text));
+    // A clean first read raises no toast.
+    expect(toastTexts().some((x) => x.includes("backend refused"))).toBe(false);
 
-    // A clean first read: the row counts.
-    expect(row(), "the section posted a row").toBeTruthy();
-    expect(row()!.state).toBe("info");
-
-    // A later read fails while the (empty) list stays on screen: the row
-    // must switch to its failure wording — the count is the PREVIOUS read's.
+    // A later read fails while the list stays on screen: the failure is said
+    // out loud through the toast.
     listRead.mockRejectedValueOnce(new Error("backend refused"));
     // Trigger a re-read through the section's own path: a successful
     // calibration submit bumps `manualLocate.calibrationVersion`, and the
@@ -188,8 +181,10 @@ describe("OverlayCalibrationSection read failures", () => {
     await flushPromises();
     await nextTick();
 
-    expect(row()!.state, "the stale read is said out loud").toBe("error");
-    expect(row()!.text).toContain("backend refused");
+    expect(
+      toastTexts().some((x) => x.includes("backend refused")),
+      "the stale read is said out loud",
+    ).toBe(true);
     wrapper.unmount();
   });
 });

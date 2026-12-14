@@ -1718,8 +1718,14 @@ export function drawPlaybackHeader(
   drawCorner(data.outcomeLines, "right", rightMax);
   // ── Ship-icon strip row (the scorebar’s __ships) ───────────────
   const stripTop = pillY + pillH + 24;
-  g.fillStyle = rgba(palette.text, 0.12);
-  g.fillRect(0, stripTop, w, 1);
+  // The rule under the pill exists only when the pill actually carries a
+  // main row (scores or caps) — mirrored from the DOM scorebar's
+  // is-divided gate so an operation frame with neither never exports a
+  // stray divider across the empty band.
+  if (pill.showScores || chips.length > 0) {
+    g.fillStyle = rgba(palette.text, 0.12);
+    g.fillRect(0, stripTop, w, 1);
+  }
   const stripCy = (stripTop + h) / 2;
   const iconSize = 15;
   const iconGap = 2;

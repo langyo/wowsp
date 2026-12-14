@@ -1857,6 +1857,15 @@
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--holo-hud-dim);
+
+  /* "Not applicable to this ship": prose, not a reading, so it drops the
+     mono face and reads in the dim gray of a caption instead of a dash
+     the eye parses as a missing value. */
+  &.is-not-applicable {
+    font-family: inherit;
+    color: var(--holo-hud-dim);
+    opacity: 0.85;
+  }
 }
 
 /* ── Phone HUD layout (≤767px) ─────────────────────────────────────

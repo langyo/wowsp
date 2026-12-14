@@ -730,7 +730,8 @@
       "detect": "Concealment",
       "vis": "Weather visibility"
     },
-    "visValue": "live, follows the weather"
+    "visValue": "live, follows the weather",
+    "notApplicable": "لا ينطبق على هذه السفينة"
   },
   "moveAdvice": {
     "toggle": "AI movement advice",

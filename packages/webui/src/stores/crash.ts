@@ -53,9 +53,9 @@ export const useCrashStore = defineStore("crash", () => {
    * Whether the LAST history read failed. `refreshHistory` deliberately
    * keeps the previous list on a failure ("the card simply stays down"),
    * which is right for the card but leaves the caller unable to tell a
-   * fresh read from a failed one — the crash section's status message says
-   * "N records, last read failed" instead of silently presenting the old
-   * list as current. Cleared by the next successful read.
+   * fresh read from a failed one — the crash section's polling lane reads
+   * this flag as its error hook, so a failed read settles the lane stale
+   * instead of fresh. Cleared by the next successful read.
    */
   const lastReadFailed = ref(false);
   /** The quarantine manifest of the install last loaded (on demand). */

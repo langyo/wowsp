@@ -26,16 +26,13 @@
  *     lane now reads a failure (`crash`, `sharing-status`), FALSE as recorded
  *     RESTRAINT — with its reason on the row — where the store's error has no
  *     surface yet (`playtime`, `resources`, `overlayCalibration`,
- *     `sharing-results`). The four retrained lanes' visible symptom until
- *     then is the corner's own message row, not a yellow dot.
+ *     `sharing-results`).
  *
  * WHAT THIS TABLE IS NOT. It does not claim these lanes are equivalent to the
  * local stand-in some earlier plans assumed: there is no `useVisiblePolling`
  * in this tree (it was deleted in #2162 round 2 — `git log --all` finds no
  * file of that name), and every lane below is already hikari's own
- * `useAutoRefresh`. What is added beside the table is the OTHER half of the
- * 2026-12-03 ruling: the status light's real probe and the status-message
- * channel the pages post into.
+ * `useAutoRefresh`.
  *
  * MAINTAINED BY HAND, checked by `pollingMigration.contract.test.ts`:
  *   MUT:lane-row-lost      — a lane without a row (or a row without a lane)
@@ -58,7 +55,7 @@ export type LaneVisibility =
 export interface PollingLaneRow {
   /** Path relative to `packages/webui/src`. */
   file: string;
-  /** The lane's `label` source (what the status popover names it by). */
+  /** The lane's `label` source (its name in hikari's freshness store). */
   label: string;
   /** The family period, or `"none"` — no `intervalMs` means no poll at all,
    *  and the contract fails every such lane here (a settings lane is gated,
@@ -126,13 +123,9 @@ export const POLLING_LANES: readonly PollingLaneRow[] = [
     visible: "settings:overlayCalibration",
     operationGate: false,
     loading: true,
-    // RESTRAINT: the callback never rejects (it toasts and keeps the failure
-    // in `lastReadFailed` for its status row, which names the count on
-    // screen as the PREVIOUS read's), so the lane still settles `fresh`
-    // after a failed read. Do NOT "fix" this by wiring that flag as an error
-    // reader: it would paint the LIGHT stale for a pane whose row already
-    // says why, and the light's rule is that amber means the link. Sharing
-    // an error reader is a separate decision, not a consistency sweep.
+    // RESTRAINT: the callback never rejects (it toasts and keeps the
+    // previous list on screen), so the lane still settles `fresh` after a
+    // failed read. The pane's own toast already says the read failed.
     error: false,
   },
   {
@@ -184,8 +177,8 @@ export const POLLING_CALLBACKS: Readonly<Record<string, string>> = {
  * and deliberately stay off `useAutoRefresh`: neither owns a transparent
  * full-page list (`TitlebarUpstreamFault` polls one badge's health;
  * the stale-bins store polls one prompt's identity). Registering them as
- * lanes would colour a list's status light for a background probe the
- * operator never opened — so they are named here, with the reason, instead
+ * lanes would report a background probe the operator never opened through a
+ * page's freshness lane — so they are named here, with the reason, instead
  * of being folded in. Anything else that hand-rolls a `setInterval` poll goes
  * red in the contract test.
  */

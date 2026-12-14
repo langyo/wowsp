@@ -171,9 +171,15 @@ export default defineComponent({
                 {m.hpRatio != null ? `${Math.round(m.hpRatio)}%` : "—"}
               </span>
             </div>
-            {m.final?.killerName ? (
+            {m.final && (m.final.killerIsBot || m.final.killerName) ? (
               <span class="live-self__card-killer">
-                {t("replay.live.selfKiller", { name: maskOf(m.final.killerName) })}
+                {t("replay.live.selfKiller", {
+                  // AI killers render the unified bot label unmasked; human
+                  // nicknames keep the host's masking behaviour.
+                  name: m.final.killerIsBot
+                    ? t("replay.bot")
+                    : maskOf(m.final.killerName ?? ""),
+                })}
               </span>
             ) : null}
           </div>

@@ -7,7 +7,7 @@
  * recorder aim line and the chat/achievement event feed advance.
  */
 import * as THREE from "three";
-import { findNpcVictimRow, parsePostBattle } from "@/features/replay/postBattle";
+import { parsePostBattle } from "@/features/replay/postBattle";
 import { useEncyclopediaStore } from "@/stores/encyclopedia";
 import { useLanguage } from "@/i18n/useLanguage";
 import { t as i18nT } from "@/i18n";
@@ -27,7 +27,8 @@ import {
   squadronFlyingAt,
 } from "./planeFollow";
 import { shipOfflineEntry, shipNameFromOfflineDb, shipNameFromModelDb } from "./modelLoader";
-import { isAiName, isAiSinkVictim, isScriptedUnitName } from "@/utils/aiNames";
+import { isScriptedUnitName } from "@/utils/aiNames";
+import { attributeKillFeedSink, shouldEmitKillFeed } from "./killFeedAttribution";
 import { computeFullMapBounds, sceneMapRect } from "./mapInternals";
 import { updateCapsAndScore } from "./capSimulator";
 import {
@@ -186,6 +187,29 @@ function senderNameOf(ctx: MapInternals, roster: VehicleEntry | undefined, pid: 
     shipNameFromModelDb(roster.shipId) ??
     `#${pid}`
   );
+}
+/** Resolve a killer ship id to display name + type through the same chain as
+ *  the map labels: encyclopedia (display name incl. event suffix) → offline
+ *  name DB (incl. runtime GameParams registrations) → model DB. Empty name /
+ *  null type when nothing knows the id (the feed then falls back to the bot
+ *  label or the human nickname and never prints `?`). */
+function resolveKillShip(
+  ctx: MapInternals,
+  shipId: number | null | undefined,
+): { name: string; type: string | null } {
+  if (shipId == null) return { name: "", type: null };
+  const encStore = useEncyclopediaStore();
+  const dataLang = useLanguage().dataLanguage.value;
+  const info = ctx.props.encyclopedia.get(shipId) as ShipInfo | undefined;
+  const off = shipOfflineEntry(shipId);
+  return {
+    name:
+      (info ? encStore.shipDisplayName(info) : null) ??
+      shipNameFromOfflineDb(shipId, dataLang) ??
+      shipNameFromModelDb(shipId) ??
+      "",
+    type: info?.type ?? off?.type ?? null,
+  };
 }
 /** Push one ctx.feed entry (newest first) and schedule its expiry. */
 function pushFeed(ctx: MapInternals, entry: FeedEntry) {
@@ -379,140 +403,49 @@ export function updateMarkersAt(ctx: MapInternals, t: number) {
       }
       if (!marker.userData._countedDead) {
         marker.userData._countedDead = true;
-        const role = marker.userData.role as TeamRole;
         // Kill ctx.feed + score tick. The killer's identity lives in the
         // post-battle payload (killerId — parsePostBattle resolves the client
         // layout) — resolve it to a nickname, ship name and ship type at sink
-        // time.
+        // time. The pure join/tie-break/bot-label decisions live in
+        // killFeedAttribution.ts.
         if (!ctx.reportedSinks.has(entityId)) {
           ctx.reportedSinks.add(entityId);
-          const who = label?.name ?? `#${entityId}`;
-          // Killer resolution: the killer's account id lives in the
-          // post-battle payload (parsePostBattle; 408 on the 15.2–15.9
-          // layout, 420 on 15.10+); map it back to a nickname via the same
-          // playersPublicInfo table.
-          let killerName: string | null = null;
-          let killerShipId: number | null = null;
-          let killerShipName = "";
-          let killerShipType: string | null = null;
-          // The card paints each side with its OWN team color (the icons,
-          // not just the tint bar): the killer is the opposite side of the
-          // victim, except a self-kill (beached, detonation — the row names
-          // itself) below.
-          let killerRole: TeamRole = role === "enemy" ? "ally" : "enemy";
           if (ctx.props.battleResults) {
             ctx.pbCache ??= parsePostBattle(ctx.props.battleResults);
           }
-          if (ctx.pbCache?.players && who) {
-            const vn = who.trim().toLowerCase();
-            // A scripted NPC victim sails under its SHIP name on the map
-            // (its roster nickname is the raw `IDS_*` text key), so the
-            // display-name match could grab a HUMAN who happens to share
-            // the ship's name — scripted victims join through their roster
-            // entry's RAW nickname instead, with the shipId only as the
-            // last resort (escort waves share a shipId, so that join is
-            // ambiguous whenever two of them sank). An UNLISTED operation
-            // wave (行动) has neither scripted flag nor roster row — the op
-            // roster covers the player team only — and its label reads the
-            // ship name too, so there the plain-name lookup is gated to
-            // real nicknames (never the ship-name fallback); PvP keeps the
-            // old lookup even for the freak nickname-equals-ship-name case.
-            const veh = ctx.rosterAssignments.get(entityId);
-            const shipNameFallback =
-              !!ctx.props.operation &&
-              !!label?.shipName &&
-              who === label.shipName;
-            let victim =
-              label?.scripted || shipNameFallback
-                ? undefined
-                : ctx.pbCache.players.find(
-                    (p) => (p.name ?? "").trim().toLowerCase() === vn,
-                  );
-            if (!victim && veh && isScriptedUnitName(veh.name)) {
-              const rn = veh.name.trim().toLowerCase();
-              victim = ctx.pbCache.players.find(
-                (p) => (p.name ?? "").trim().toLowerCase() === rn,
-              );
-            }
-            if (!victim && label?.scripted && label.shipId != null) {
-              victim = ctx.pbCache.players.find(
-                (p) => p.shipId === label.shipId && isScriptedUnitName(p.name ?? ""),
-              );
-            }
-            if (!victim && !label?.scripted && label?.shipId != null) {
-              // Unlisted operation wave: join the post-battle AI row by
-              // ship id on the victim's own side (findNpcVictimRow), so the
-              // killer's nickname/ship resolve instead of reading "?".
-              const pb = ctx.pbCache;
-              const selfTeam =
-                pb.selfId != null
-                  ? pb.players.find((p) => p.accountId === pb.selfId)?.team ??
-                    null
-                  : null;
-              victim = findNpcVictimRow(
-                pb.players,
-                label.shipId,
-                role === "enemy",
-                selfTeam,
-              );
-            }
-            if (victim?.killerId != null) {
-              const killer = ctx.pbCache.players.find(
-                (p) => p.accountId === victim.killerId,
-              );
-              killerShipId = killer?.shipId ?? null;
-              // An AI killer (`:bot:` fill / raw `IDS_*` key) has no
-              // readable nickname — the card's ship slot carries it.
-              killerName =
-                killer && !isAiName(killer.name ?? "") ? killer.name : null;
-              // Self-kill: killer and victim share the row (and the side).
-              if (killer && victim.team != null && killer.team === victim.team) {
-                killerRole = role;
-              }
-            }
-          }
-          if (killerShipId != null) {
-            const encStore = useEncyclopediaStore();
-            const dataLang = useLanguage().dataLanguage.value;
-            const kinfo = ctx.props.encyclopedia.get(killerShipId) as ShipInfo | undefined;
-            const koff = shipOfflineEntry(killerShipId);
-            killerShipName =
-              (kinfo ? encStore.shipDisplayName(kinfo) : null) ??
-              shipNameFromOfflineDb(killerShipId, dataLang) ??
-              shipNameFromModelDb(killerShipId) ??
-              "";
-            killerShipType = kinfo?.type ?? koff?.type ?? null;
-          }
-          // PvE operations flood the feed with NPC deaths — the ledger
-          // lists only HUMAN sink records there (see isAiSinkVictim). The
-          // kill bookkeeping above and the score ticks are untouched —
-          // this gate is feed-only.
           const victimEntry = ctx.rosterAssignments.get(entityId);
+          const tutorialPve = !!ctx.props.tutorialPve;
+          // PvE operations/tutorials flood the feed with NPC deaths — the
+          // ledger lists only HUMAN sink records there (see isAiSinkVictim),
+          // and a victim whose label carries no real identity (unknown
+          // tutorial entity → `?` / `#entityId`) is never emitted. The kill
+          // bookkeeping above and the score ticks are untouched — these gates
+          // are feed-only.
           if (
-            !isAiSinkVictim(
-              ctx.props.operation,
-              label?.scripted,
-              victimEntry?.name ?? null,
-            )
+            label &&
+            shouldEmitKillFeed(label, victimEntry, {
+              operation: !!ctx.props.operation,
+              tutorialPve,
+            })
           ) {
+            const attribution = attributeKillFeedSink(
+              label,
+              victimEntry,
+              ctx.pbCache,
+              {
+                operation: !!ctx.props.operation,
+                tutorialPve,
+                botLabel: i18nT("replay.bot"),
+                resolveShip: (shipId) => resolveKillShip(ctx, shipId),
+                roster: ctx.props.vehicles,
+                consumedVictimRows: ctx.consumedVictimRows,
+              },
+            );
             const feedId = ++ctx.feedSeq;
             ctx.feed.value.unshift({
               kind: "kill",
               id: feedId,
-              // The enemy/AI side carries no nickname row — the ship name
-              // already says it (an op wave's label IS the ship name, a bot
-              // fill reads ":Name:"); only human victims get one.
-              text:
-                who && !isAiName(who) && who !== (label?.shipName ?? "")
-                  ? who
-                  : "",
-              shipName: label?.shipName ?? "",
-              shipType: label?.type ?? null,
-              role,
-              killerRole,
-              killerShipName,
-              killerShipType,
-              killerName,
+              ...attribution,
             });
             if (ctx.feed.value.length > FEED_CAP) ctx.feed.value.pop();
             window.setTimeout(() => {

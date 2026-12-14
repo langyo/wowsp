@@ -20,7 +20,7 @@ import type {
   ShipInfo,
   VehicleEntry,
 } from "@/api";
-import type { PostBattleData } from "@/features/replay/postBattle";
+import { sameAccountId, type PostBattleData, type PostBattlePlayer } from "@/features/replay/postBattle";
 import type { ShipDataBranch } from "@/utils/realms";
 
 /** Peak of the entity's HP packet stream. A LOWER BOUND of the true total:
@@ -115,7 +115,14 @@ export function resolveMaxHp(
  *  stream, so the ship's last observed moment stands in: it is the earliest
  *  instant the sink could have happened, and from there on the ship
  *  correctly renders sunk instead of sailing at full HP. Returns entityId →
- *  inferred death time. */
+ *  inferred death time.
+ *
+ *  Duplicate nicknames (two `:Cradock:` bots on opposite sides/hulls, bot
+ *  waves sharing a name) must each resolve to their OWN vehicle row: join
+ *  the vehicle by name + hull + side first, then the arena playerId bridge
+ *  (or arena name), and only fall back to a unique-shipId join. The old
+ *  name→row map kept one arbitrary row and the name-only vehicle lookup
+ *  could infer a death for a living ally. */
 export function inferDarkDeaths(
   trajectories: EntityTrajectory[],
   pb: PostBattleData | null,
@@ -124,17 +131,17 @@ export function inferDarkDeaths(
 ): Map<number, number> {
   const out = new Map<number, number>();
   if (!pb?.players) return out;
-  // Post-battle players carry WG account ids — the roster join bridges by
-  // name first (the same bridge the kill feed uses), account id second.
-  const pbByName = new Map<string, (typeof pb.players)[number]>();
-  for (const p of pb.players) {
-    const n = (p.name ?? "").trim().toLowerCase();
-    if (n) pbByName.set(n, p);
+  // The arena's self entry names the recorder's team slot, so a name match
+  // can be filtered by side (ally/self vs enemy).
+  const selfTeam = arenaPlayers?.find((p) => p.isSelf)?.teamId ?? null;
+  const arenaEntityByName = new Map<string, number[]>();
+  for (const a of arenaPlayers ?? []) {
+    const n = (a.name ?? "").trim().toLowerCase();
+    if (n) arenaEntityByName.set(n, [...(arenaEntityByName.get(n) ?? []), a.entityId]);
   }
-  const vehicleByAccount = new Map<number, VehicleEntry>();
-  for (const v of vehicles) if (v.id) vehicleByAccount.set(v.id, v);
   // Vehicle → trajectory: the arena join (roster player id → entity id,
-  // authoritative for mirror picks), else a unique EntityCreate shipId join.
+  // authoritative for mirror picks), then an arena-name + hull/side bridge,
+  // else a unique EntityCreate shipId join.
   const entityIdByPlayerId = new Map<number, number>();
   for (const p of arenaPlayers ?? []) {
     if (p.playerId) entityIdByPlayerId.set(p.playerId, p.entityId);
@@ -148,14 +155,28 @@ export function inferDarkDeaths(
     arr.push(tr);
     byShipId.set(sid, arr);
   }
-  const trajOfVehicle = (v: VehicleEntry): EntityTrajectory | undefined => {
+  const trajOfVehicle = (v: VehicleEntry, p: PostBattlePlayer): EntityTrajectory | undefined => {
     const eid = entityIdByPlayerId.get(v.id);
     const byArena = eid != null ? trajByEntityId.get(eid) : undefined;
     if (byArena) return byArena;
+    const byArenaName = (arenaEntityByName.get((p.name ?? "").trim().toLowerCase()) ?? [])
+      .map((id) => trajByEntityId.get(id))
+      .find(
+        (t) =>
+          t &&
+          (p.shipId == null || t.kind?.shipId === p.shipId) &&
+          (selfTeam == null ||
+            p.team == null ||
+            (t.kind?.teamId === selfTeam) === (p.team === selfTeam)),
+      );
+    if (byArenaName) return byArenaName;
     const sameShip = v.shipId != null ? byShipId.get(v.shipId) : undefined;
     return sameShip && sameShip.length === 1 ? sameShip[0] : undefined;
   };
-  for (const [name, p] of pbByName) {
+  // Iterate ROWS, not a name→row map: duplicate nicknames must resolve
+  // independently (the map kept only one, so a sunk team-1 `:Cradock:` row
+  // mapped onto the living team-0 `:Cradock:` entity and killed it).
+  for (const p of pb.players) {
     // killerId != null ⟹ definitely sank; ships with no killer attribution
     // are treated as survivors (a missing field must never mark the living
     // dead). The 0 "no killer" sentinel parsePostBattle normalizes away, so
@@ -165,11 +186,26 @@ export function inferDarkDeaths(
     // stamping a death at its last observed moment (the replay's final
     // frame for survivors — the whole-roster-sunk bug).
     if (p.alive || p.killerId == null) continue;
+    const name = (p.name ?? "").trim().toLowerCase();
+    const nameMatches = vehicles.filter(
+      (x) => (x.name ?? "").trim().toLowerCase() === name,
+    );
+    const sideOk = (v: VehicleEntry): boolean =>
+      selfTeam == null ||
+      p.team == null ||
+      (v.relation < 2) === (p.team === selfTeam);
+    // Hull + side disambiguates duplicate nicknames; a single name match
+    // keeps the historical bridge even when the row's shipId is absent.
     const v =
-      vehicles.find((x) => (x.name ?? "").trim().toLowerCase() === name) ??
-      (p.accountId ? vehicleByAccount.get(p.accountId) : undefined);
+      nameMatches.find(
+        (x) => (p.shipId == null || x.shipId === p.shipId) && sideOk(x),
+      ) ??
+      (nameMatches.length === 1 ? nameMatches[0] : undefined) ??
+      (p.accountId
+        ? vehicles.find((x) => sameAccountId(x.id, p.accountId))
+        : undefined);
     if (!v) continue;
-    const traj = trajOfVehicle(v);
+    const traj = trajOfVehicle(v, p);
     // Only observed ships (a last-known moment exists) without a decoded
     // death need the inference; entityType 2 keeps planes/zones out.
     if (

@@ -150,7 +150,6 @@ import { formatEta } from "@/utils/format";
 import type { ShipDataBranch } from "@/utils/realms";
 import { aggregateTeamStats } from "@/utils/teamAggregate";
 import { shipTierOf } from "@/utils/shipClass";
-import { isScriptedUnitName } from "@/utils/aiNames";
 import { isListedPlayer } from "@/utils/rosterSides";
 import { hasSingleTeamRoster, modeColorOfKey } from "@/utils/modeColors";
 import { divisionLetters } from "@/utils/divisions";
@@ -163,7 +162,12 @@ import {
   type RosterStat,
 } from "@/composables/useRosterStats";
 import { postBattleModeKey } from "./postBattleMode";
-import { parsePostBattle, type PostBattleRibbon } from "./postBattle";
+import {
+  findPlayerByAccount,
+  parsePostBattle,
+  sameAccountId,
+  type PostBattleRibbon,
+} from "./postBattle";
 import { buildSelfStats, type SelfStatsModel, type SelfStatsStream } from "./liveSelfStats";
 import type { SelfShotModel } from "./liveSelfShot";
 import { selfShotBannerOf } from "./selfReportView";
@@ -340,36 +344,30 @@ export default defineComponent({
       const pb = parsed.value;
       if (!pb) return [];
       // Killer attribution reads the FULL player map (the scripted NPCs sit
-      // out the rows, but they still sink ships): a scripted killer shows
-      // its ship name — the raw `IDS_*` text key is not a readable name.
+      // out the rows, but they still sink ships). AI-controlled killers —
+      // scripted NPCs and `:Name:` bot fills alike — show the unified
+      // `replay.bot` label; their raw `IDS_*` / `:Name:` keys must never be
+      // the display name. Human names stay unchanged.
+      const botLabel = t("replay.bot");
       const names = new Map(
-        pb.players.map((p) => [
-          p.accountId,
-          isScriptedUnitName(p.name)
-            ? (p.shipId != null
-                ? shipNameFromOfflineDb(p.shipId, dataLanguage.value)
-                : null) ?? p.name
-            : p.name,
-        ]),
-      );
-      const shipIds = new Map(
-        pb.players
-          .filter((p) => p.shipId != null)
-          .map((p) => [p.accountId, p.shipId as number]),
+        pb.players.map((p) => [p.accountId, isAiName(p.name) ? botLabel : p.name]),
       );
       // The results packet carries the story/operation scripted NPCs as
       // team members — they are not players and get no matrix row.
-      return pb.players.filter(isListedPlayer).map((p) => ({
-        ...p,
-        shipName:
-          (p.shipId != null ? shipNameFromOfflineDb(p.shipId, dataLanguage.value) : null) ??
-          "",
-        killerName: p.killerId != null ? names.get(p.killerId) ?? null : null,
-        killerShipId: p.killerId != null ? shipIds.get(p.killerId) ?? null : null,
-        // Settlement XP: the real base exp streamed per player (bots carry
-        // 0); falls back to a rough estimate for legacy short arrays only.
-        xp: p.exp ?? Math.round(p.damage * 0.1 + p.frags * 250 + (p.alive ? 100 : 0)),
-      }));
+      return pb.players.filter(isListedPlayer).map((p) => {
+        const killer = findPlayerByAccount(pb.players, p.killerId);
+        return {
+          ...p,
+          shipName:
+            (p.shipId != null ? shipNameFromOfflineDb(p.shipId, dataLanguage.value) : null) ??
+            "",
+          killerName: killer ? names.get(killer.accountId) ?? null : null,
+          killerShipId: killer?.shipId ?? null,
+          // Settlement XP: the real base exp streamed per player (bots carry
+          // 0); falls back to a rough estimate for legacy short arrays only.
+          xp: p.exp ?? Math.round(p.damage * 0.1 + p.frags * 250 + (p.alive ? 100 : 0)),
+        };
+      });
     });
     /** The recorder's own team. `playersPublicInfo[6]` is a 0/1 TEAM number
      *  (12 vs 12), NOT a 0=self/1=ally/2=enemy relation — the recorder's
@@ -378,7 +376,7 @@ export default defineComponent({
     const selfTeam = computed(() => {
       const pb = parsed.value;
       if (!pb) return null;
-      return pb.players.find((p) => p.accountId === pb.selfId)?.team ?? null;
+      return findPlayerByAccount(pb.players, pb.selfId)?.team ?? null;
     });
 
     // ── AI confidence scores (the rightmost column + the weighted sort) ──
@@ -880,6 +878,7 @@ export default defineComponent({
         stream: { ...props.stream, battleResults: props.raw },
         roster: props.roster,
         dataLang: dataLanguage.value,
+        botLabel: t("replay.bot"),
       });
     });
     /** The roster's single-team shape (listed players, NO enemy-side entry)
@@ -1069,7 +1068,7 @@ export default defineComponent({
                   : "sunk"
                 : enemy
                   ? "enemy"
-                  : p.accountId === pb?.selfId
+                  : sameAccountId(p.accountId, pb?.selfId)
                     ? "white"
                     : "ally",
               sealTags: seal ? [seal] : [],
@@ -1457,7 +1456,7 @@ export default defineComponent({
             class={[
               "replay-view__postbattle-cell",
               p.alive ? "" : "replay-view__postbattle-cell--dead",
-              p.accountId === pb.selfId ? "replay-view__postbattle-cell--self" : "",
+              sameAccountId(p.accountId, pb.selfId) ? "replay-view__postbattle-cell--self" : "",
             ]}
             key={p.accountId}
           >
@@ -1490,7 +1489,7 @@ export default defineComponent({
                       p.alive
                         ? enemy
                           ? "enemy"
-                          : p.accountId === pb.selfId
+                          : sameAccountId(p.accountId, pb.selfId)
                             ? "white"
                             : "ally"
                         : enemy
@@ -1589,7 +1588,7 @@ export default defineComponent({
             class={[
               "replay-view__postbattle-fcell",
               p.alive ? "" : "replay-view__postbattle-fcell--dead",
-              p.accountId === pb.selfId ? "replay-view__postbattle-fcell--self" : "",
+              sameAccountId(p.accountId, pb.selfId) ? "replay-view__postbattle-fcell--self" : "",
             ]}
             key={p.accountId}
           >
@@ -1705,8 +1704,8 @@ export default defineComponent({
         // this modal already IS that player's stats window, so the chip
         // stays plain text instead of a re-opening button.
         const killerRow =
-          sel.killerId != null && sel.killerId !== sel.accountId
-            ? rows.value.find((r) => r.accountId === sel.killerId) ?? null
+          sel.killerId != null && !sameAccountId(sel.killerId, sel.accountId)
+            ? rows.value.find((r) => sameAccountId(r.accountId, sel.killerId)) ?? null
             : null;
         const ship =
           sel.killerShipId != null
@@ -1722,7 +1721,7 @@ export default defineComponent({
                 size={16}
               />
             ) : null}
-            {killerRow && ship ? (
+            {ship ? (
               <em class="replay-view__postbattle-killed-ship">{ship}</em>
             ) : null}
           </>
@@ -1944,7 +1943,7 @@ export default defineComponent({
                     </div>
                     {/* Own full settlement data — the replay only streams the
                         recorder's private results. */}
-                    {sel.accountId === pb.selfId && (pb.selfExp != null || pb.selfCredits != null) ? (
+                    {sameAccountId(sel.accountId, pb.selfId) && (pb.selfExp != null || pb.selfCredits != null) ? (
                       <div class="replay-view__postbattle-settlement">
                         <span>{t("replay.postbattle.xp")} <b>{pb.selfExp?.toLocaleString() ?? "—"}</b></span>
                         <span>{t("replay.postbattle.credits")} <b>{pb.selfCredits?.toLocaleString() ?? "—"}</b></span>

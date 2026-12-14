@@ -730,7 +730,8 @@
       "detect": "隠蔽圏",
       "vis": "天候による視界"
     },
-    "visValue": "天候に追随して変動"
+    "visValue": "天候に追随して変動",
+    "notApplicable": "この艦船には該当しません"
   },
   "moveAdvice": {
     "toggle": "AI 移動提案",
