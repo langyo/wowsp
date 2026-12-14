@@ -98,7 +98,11 @@
    popup's own background. */
 .global-tooltip--card {
   max-width: 300px;
-  padding: 10px 12px;
+  /* One uniform inset on all four sides — the 10px/12px split left the
+     card's last row closer to the bottom edge than to either side,
+     matching the ship hover cards' even-inset treatment. The horizontal
+     rhythm is unchanged (12px was already the side value). */
+  padding: 12px;
 }
 
 /* Prose cards (a card carrying a `body` briefing — the water-table ship-class
