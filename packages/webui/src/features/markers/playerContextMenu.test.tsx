@@ -26,12 +26,13 @@ function point(target: EventTarget | null, opts: { defaultPrevented?: boolean } 
 }
 
 /** A fake player row (the delegation contract's carrier). */
-function makeRow(nickname: string, account?: string, realm?: string): HTMLElement {
+function makeRow(nickname: string, account?: string, realm?: string, self?: boolean): HTMLElement {
   const host = document.createElement("div");
   host.innerHTML =
     `<span class="nick" data-player-name="${nickname}"` +
     (account ? ` data-player-account="${account}"` : "") +
     (realm ? ` data-player-realm="${realm}"` : "") +
+    (self ? ` data-player-self=""` : "") +
     ">x</span>";
   document.body.appendChild(host);
   return host.firstElementChild as HTMLElement;
@@ -57,6 +58,7 @@ describe("playerFromPoint", () => {
       nickname: "langyo",
       accountId: 2035526744,
       realm: "eu",
+      isSelf: false,
     });
     // A descendant resolves through closest() — right-clicks land on the
     // masked display spans inside the row, not the attr carrier itself.
@@ -80,6 +82,17 @@ describe("playerFromPoint", () => {
   it("tolerates a malformed account attr", () => {
     const nick = makeRow("langyo", "not-a-number");
     expect(playerFromPoint(point(nick))?.accountId).toBeNull();
+  });
+
+  it("flags the local player's own row (data-player-self, a presence attr)", () => {
+    const self = makeRow("langyo", "1", "eu", true);
+    expect(playerFromPoint(point(self))?.isSelf).toBe(true);
+    // The attr is a presence flag; a click landing INSIDE the row still
+    // resolves it through closest(), like the name itself.
+    const inner = document.createElement("em");
+    self.appendChild(inner);
+    expect(playerFromPoint(point(inner))?.isSelf).toBe(true);
+    expect(playerFromPoint(point(makeRow("langyo", "1", "eu")))?.isSelf).toBe(false);
   });
 });
 
@@ -149,6 +162,19 @@ describe("buildPlayerContextMenuRequest", () => {
     req.onSelect?.("copy", req.items[1]);
     expect(deps.copyName).toHaveBeenCalledWith("langyo");
     host.remove();
+  });
+
+  it("offers NO marker strip on the local player's own row", () => {
+    const deps = makeDeps();
+    const self = buildPlayerContextMenuRequest(point(makeRow("langyo", "1", "eu", true)), deps)!;
+    // No header region at all — an absent key mounts no wrapper — while
+    // the lookup / copy actions stay.
+    expect(self.header).toBeUndefined();
+    expect(self.title).toBe("langyo");
+    expect(self.items.map((i) => i.key)).toEqual(["lookup", "copy"]);
+    // Any other row keeps the strip.
+    const other = buildPlayerContextMenuRequest(point(makeRow("langyo", "1", "eu")), deps)!;
+    expect(typeof other.header).toBe("function");
   });
 
   it("unmarks when the ACTIVE color's dot is toggled", async () => {
@@ -307,6 +333,60 @@ describe("PlayerContextMenuHost — mounted through a real provider", () => {
       (r) => r.textContent,
     );
     expect(labels).toHaveLength(2);
+    app.unmount();
+    host.remove();
+    row.remove();
+  });
+
+  it("opens the player's OWN row without the marker strip", async () => {
+    mocks.invoke.mockImplementation((cmd: string) =>
+      cmd === RPC.markers_list ? Promise.resolve([]) : Promise.resolve([]),
+    );
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    // The live roster's own row: data-player-name + data-player-self.
+    const row = document.createElement("div");
+    row.setAttribute("data-player-name", "langyo");
+    row.setAttribute("data-player-account", "42");
+    row.setAttribute("data-player-self", "");
+    row.innerHTML = '<span class="nick">masked</span>';
+    document.body.appendChild(row);
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/", component: { render: () => null } }],
+    });
+    const Root = defineComponent({
+      name: "ProviderRoot",
+      setup() {
+        return () => (
+          <HkContextMenuProvider>
+            <PlayerContextMenuHost />
+          </HkContextMenuProvider>
+        );
+      },
+    });
+    const app = createApp(Root);
+    app.use(router);
+    app.mount(host);
+
+    row
+      .querySelector(".nick")!
+      .dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+      );
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+
+    // The menu still opens for the player themselves — titled, with the
+    // two standard rows — but carries no marker dots: nobody marks
+    // themselves (2026-12-14 user report).
+    const popout = document.querySelector(".hk-select-popout");
+    expect(popout).toBeTruthy();
+    expect(popout!.getAttribute("aria-label")).toBe("langyo");
+    expect(popout!.querySelectorAll(".hk-tag-dot")).toHaveLength(0);
+    expect(popout!.querySelectorAll(".hk-menu-row")).toHaveLength(2);
     app.unmount();
     host.remove();
     row.remove();

@@ -1517,7 +1517,15 @@ export default defineComponent({
        *  rows dim, and the PR-tier wash rides the same custom properties.
        *  Both rosters read the configured columns in the same order (the
        *  enemy side no longer mirrors — user feedback); operations render the
-       *  allies column only (left side). */
+       *  allies column only (left side).
+       *
+       *  The row is a player surface for the app-global right-click menu
+       *  (data-player-name / -account / -realm — the delegation contract
+       *  in features/markers/playerContextMenu). The local player's OWN
+       *  entry (the arena's relation 0; 1 = ally / division, 2+ = enemy)
+       *  also carries `data-player-self`, so that menu opens WITHOUT the
+       *  marker tag strip: nobody marks themselves for the black list
+       *  (2026-12-14 user report). */
       const rosterRow = (entry: TabOrderedVehicle, full: boolean) => {
         const v = entry.vehicle;
         const ai = isAiName(v.name);
@@ -1727,6 +1735,7 @@ export default defineComponent({
             data-player-name={v.name}
             data-player-account={st?.accountId != null ? String(st.accountId) : undefined}
             data-player-realm={st?.realm ?? undefined}
+            data-player-self={v.relation === 0 ? "" : undefined}
             onClick={() => openLookup(v.name, st?.realm)}
           >
             {content}
