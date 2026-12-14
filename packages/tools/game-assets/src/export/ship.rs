@@ -287,7 +287,11 @@ impl ShipAssets {
     /// List hull upgrades for a ship.
     pub fn list_hull_upgrades(&self, name: &str) -> Result<Vec<HullUpgradeInfo>, Report> {
         let info = self.find_ship(name)?;
-        let vehicle = self.find_vehicle(&info.model_dir)?;
+        let param = self.metadata.game_param_by_index(&info.param_index);
+        let vehicle = match param.as_ref().and_then(|p| p.vehicle()) {
+            Some(v) => v,
+            None => self.find_vehicle(&info.model_dir)?,
+        };
 
         let Some(upgrades) = vehicle.hull_upgrades() else {
             return Ok(Vec::new());
@@ -321,7 +325,8 @@ impl ShipAssets {
         let sub_models = self.load_sub_models(&db, &self_id_index, &visual_paths)?;
 
         // Also load turret models to include their stems.
-        let vehicle = self.find_vehicle(&info.model_dir).ok();
+        let param = self.metadata.game_param_by_index(&info.param_index);
+        let vehicle = param.as_ref().and_then(|p| p.vehicle()).or_else(|| self.find_vehicle(&info.model_dir).ok());
         let mount_points = vehicle
             .and_then(|v| self.select_hull_mount_points(v, None, &std::collections::HashMap::new()))
             .unwrap_or_default();
@@ -342,9 +347,10 @@ impl ShipAssets {
         let mut schemes = texture::discover_texture_schemes(&self.vfs, &all_stems, &HashSet::new());
 
         // Also include material-based camo scheme display names.
-        let ship_index = self.find_ship_index(&info.model_dir);
+        let ship_index =
+            param.as_ref().map(|p| p.name().to_string()).or_else(|| self.find_ship_index(&info.model_dir));
         let ship_idx = ship_index.as_deref();
-        let mut mat_camos = self.discover_mat_camo_schemes(&info.model_dir, ship_idx);
+        let mut mat_camos = self.discover_mat_camo_schemes(vehicle, &info.model_dir, ship_idx);
         mat_camos.extend(self.discover_universal_camo_schemes(ship_idx));
         mat_camos.extend(self.discover_expendable_camo_schemes(ship_idx));
         {
@@ -362,8 +368,39 @@ impl ShipAssets {
     /// Load a complete ship model, ready for export.
     pub fn load_ship(&self, name: &str, options: &ShipExportOptions) -> Result<ShipModelContext, Report> {
         let info = self.find_ship(name)?;
-        let vehicle = self.find_vehicle(&info.model_dir).ok();
-        self.load_ship_inner(info, vehicle, options)
+        let param = self.metadata.game_param_by_index(&info.param_index);
+        let vehicle = param.as_ref().and_then(|p| p.vehicle()).or_else(|| self.find_vehicle(&info.model_dir).ok());
+        let ship_param_name = param.as_ref().map(|p| p.name().to_string());
+        self.load_ship_inner(info, vehicle, ship_param_name, options)
+    }
+
+    /// Load a complete ship model using its GameParams index (e.g. "PJSB018").
+    ///
+    /// Resolves the exact param and vehicle directly without heuristic
+    /// reverse-lookup by model path, so sister or clone ships sharing a model
+    /// directory keep their own permoflages and ship-group entries.
+    pub fn load_ship_by_param_index(
+        &self,
+        param_index: &str,
+        options: &ShipExportOptions,
+    ) -> Result<ShipModelContext, Report> {
+        let param = self
+            .metadata
+            .game_param_by_index(param_index)
+            .ok_or_else(|| rootcause::report!("Ship param '{param_index}' not found in GameParams"))?;
+        let vehicle =
+            param.vehicle().ok_or_else(|| rootcause::report!("GameParam '{param_index}' is not a Vehicle"))?;
+        let model_path = vehicle.model_path().ok_or_else(|| rootcause::report!("Vehicle has no model_path"))?;
+        let dir = model_path.rsplit_once('/').map(|(d, _)| d).unwrap_or(model_path);
+        let model_dir = dir.rsplit('/').next().unwrap_or(dir);
+        let info = ShipInfo {
+            model_dir: model_dir.to_string(),
+            display_name: self.metadata.localized_name_from_param(&param),
+            param_index: param.index().to_string(),
+        };
+        let ship_param_name = Some(param.name().to_string());
+
+        self.load_ship_inner(info, Some(vehicle), ship_param_name, options)
     }
 
     /// Load a ship using a [`Vehicle`] reference instead of a name lookup.
@@ -380,25 +417,23 @@ impl ShipAssets {
         let dir = model_path.rsplit_once('/').map(|(d, _)| d).unwrap_or(model_path);
         let model_dir = dir.rsplit('/').next().unwrap_or(dir);
 
-        let param = self
-            .metadata
-            .params()
-            .iter()
-            .find(|p| p.vehicle().and_then(|v| v.model_path()).map(|mp| mp.contains(model_dir)).unwrap_or(false));
+        let param = resolve_param_for_vehicle(self.metadata.params(), vehicle, model_path, model_dir);
 
         let info = ShipInfo {
             model_dir: model_dir.to_string(),
             display_name: param.and_then(|p| self.metadata.localized_name_from_param(p)),
             param_index: param.map(|p| p.index().to_string()).unwrap_or_default(),
         };
+        let ship_param_name = param.map(|p| p.name().to_string());
 
-        self.load_ship_inner(info, Some(vehicle), options)
+        self.load_ship_inner(info, Some(vehicle), ship_param_name, options)
     }
 
     fn load_ship_inner(
         &self,
         info: ShipInfo,
         vehicle: Option<&Vehicle>,
+        ship_param_name: Option<String>,
         options: &ShipExportOptions,
     ) -> Result<ShipModelContext, Report> {
         let db = self.db()?;
@@ -430,9 +465,9 @@ impl ShipAssets {
             self.collect_miscs(&db, &self_id_index, &hull_skel_exts, &hull_parts, &mounts, &turret_models);
 
         // Resolve material-based camouflage schemes (ship-specific + universal + expendable).
-        let ship_index = self.find_ship_index(&info.model_dir);
+        let ship_index = ship_param_name.or_else(|| self.find_ship_index(&info.model_dir));
         let ship_idx = ship_index.as_deref();
-        let mut mat_camo_schemes = self.discover_mat_camo_schemes(&info.model_dir, ship_idx);
+        let mut mat_camo_schemes = self.discover_mat_camo_schemes(vehicle, &info.model_dir, ship_idx);
         mat_camo_schemes.extend(self.discover_universal_camo_schemes(ship_idx));
         mat_camo_schemes.extend(self.discover_expendable_camo_schemes(ship_idx));
         {
@@ -466,14 +501,22 @@ impl ShipAssets {
     ///
     /// Follows: Vehicle.permoflages → Exterior.camouflage → camouflages.xml entry.
     /// Returns owned `MatCamoScheme` data (no lifetimes).
-    fn discover_mat_camo_schemes(&self, model_dir: &str, ship_index: Option<&str>) -> Vec<MatCamoScheme> {
+    fn discover_mat_camo_schemes(
+        &self,
+        vehicle: Option<&Vehicle>,
+        model_dir: &str,
+        ship_index: Option<&str>,
+    ) -> Vec<MatCamoScheme> {
         let camo_db = match &self.camo_db {
             Some(db) => db,
             None => return Vec::new(),
         };
-        let vehicle = match self.find_vehicle(model_dir) {
-            Ok(v) => v,
-            Err(_) => return Vec::new(),
+        let vehicle = match vehicle {
+            Some(v) => v,
+            None => match self.find_vehicle(model_dir) {
+                Ok(v) => v,
+                Err(_) => return Vec::new(),
+            },
         };
 
         let mut result = Vec::new();
@@ -1546,23 +1589,9 @@ impl ShipModelContext {
         let db = assets_bin::parse_assets_bin(&self.assets_bin_bytes).context("Failed to re-parse assets.bin")?;
 
         // Parse geometries (scoped borrows — no self-referential issue).
-        let hull_geoms: Vec<geometry::MergedGeometry<'_>> = self
-            .hull_parts
-            .iter()
-            .map(|d| geometry::parse_geometry(&d.geom_bytes).expect("Failed to parse geometry"))
-            .collect();
-
-        let turret_geoms: Vec<geometry::MergedGeometry<'_>> = self
-            .turret_models
-            .iter()
-            .map(|d| geometry::parse_geometry(&d.geom_bytes).expect("Failed to parse turret geometry"))
-            .collect();
-
-        let misc_geoms: Vec<geometry::MergedGeometry<'_>> = self
-            .misc_models
-            .iter()
-            .map(|d| geometry::parse_geometry(&d.geom_bytes).expect("Failed to parse misc geometry"))
-            .collect();
+        let hull_geoms = parse_sub_model_geometries(&self.hull_parts, "hull")?;
+        let turret_geoms = parse_sub_model_geometries(&self.turret_models, "turret")?;
+        let misc_geoms = parse_sub_model_geometries(&self.misc_models, "misc")?;
 
         // Build SubModel list.
         let mut sub_models: Vec<SubModel<'_>> = Vec::new();
@@ -2206,6 +2235,48 @@ fn mat4_rotation_inverse(m: &[f32; 16]) -> [f32; 16] {
     ]
 }
 
+/// Parse the raw `.geometry` bytes of every sub-model in `parts`, propagating
+/// parse failures instead of panicking on empty or malformed payloads.
+fn parse_sub_model_geometries<'a>(
+    parts: &'a [OwnedSubModel],
+    kind: &str,
+) -> Result<Vec<geometry::MergedGeometry<'a>>, Report> {
+    let mut geoms = Vec::with_capacity(parts.len());
+    for part in parts {
+        geoms.push(
+            geometry::parse_geometry(&part.geom_bytes)
+                .context_with(|| format!("Failed to parse {kind} geometry '{}'", part.name))?,
+        );
+    }
+    Ok(geoms)
+}
+
+/// Resolve the GameParam matching `vehicle`, preferring exact identity over
+/// model-path heuristics so sister or clone ships sharing a model directory
+/// keep their own param metadata and permoflages.
+fn resolve_param_for_vehicle<'a>(
+    params: &'a [crate::Rc<crate::game_params::types::Param>],
+    vehicle: &Vehicle,
+    model_path: &str,
+    model_dir: &str,
+) -> Option<&'a crate::Rc<crate::game_params::types::Param>> {
+    params
+        .iter()
+        .find(|p| p.vehicle().is_some_and(|v| std::ptr::eq(v, vehicle)))
+        .or_else(|| {
+            params.iter().find(|p| {
+                p.vehicle()
+                    .is_some_and(|v| v.model_path() == Some(model_path) && v.permoflages() == vehicle.permoflages())
+            })
+        })
+        .or_else(|| params.iter().find(|p| p.vehicle().and_then(|v| v.model_path()) == Some(model_path)))
+        .or_else(|| {
+            params
+                .iter()
+                .find(|p| p.vehicle().and_then(|v| v.model_path()).map(|mp| mp.contains(model_dir)).unwrap_or(false))
+        })
+}
+
 /// Map a mount's species to a display group name.
 fn mount_group(species: Option<crate::game_params::types::MountSpecies>) -> &'static str {
     match species {
@@ -2269,5 +2340,112 @@ mod tests {
         assert!(contains_dot_three_digits("Foo.0012")); // >=3 digits after the dot
         assert!(!contains_dot_three_digits("Foo.01"));
         assert!(!contains_dot_three_digits("Foo_1"));
+    }
+
+    #[test]
+    fn resolve_param_for_vehicle_distinguishes_sister_clones() {
+        use crate::game_params::ttx::components::ShipTtxComponents;
+        use crate::game_params::types::Param;
+        use crate::game_params::types::ParamData;
+        use crate::game_types::GameParamId;
+
+        let make_ship = |id: u32, index: &str, name: &str, model_path: &str, permoflages: Vec<&str>| {
+            let vehicle = Vehicle::builder()
+                .level(10)
+                .group("default".to_string())
+                .maybe_abilities(None)
+                .upgrades(Vec::new())
+                .maybe_config_data(None)
+                .maybe_model_path(Some(model_path.to_string()))
+                .maybe_armor(None)
+                .maybe_hit_locations(None)
+                .permoflages(permoflages.into_iter().map(str::to_string).collect())
+                .camera_trajectories(Vec::new())
+                .ttx_components(ShipTtxComponents::default())
+                .innate_skills(Vec::new())
+                .build();
+            crate::Rc::new(
+                Param::builder()
+                    .id(GameParamId::from(id))
+                    .index(index.to_string())
+                    .name(name.to_string())
+                    .nation("Japan".to_string())
+                    .species(Recognized::Known(Species::Battleship))
+                    .data(ParamData::Vehicle(vehicle))
+                    .build(),
+            )
+        };
+
+        let shared_path = "content/gameplay/japan/ship/battleship/JSB039_Yamato_1945/JSB039_Yamato_1945.model";
+        let alt_path = "content/gameplay/japan/ship/battleship/JSB039_Yamato_1945/JSB039_Yamato_1945_B.model";
+        let shared_dir = "JSB039_Yamato_1945";
+        let base = make_ship(1, "PJSB018", "PJSB018_Yamato_1944", shared_path, vec!["PCEM001_Base"]);
+        let clone = make_ship(2, "PJSB718", "PJSB718_Yamato_ARP", shared_path, vec!["PCEM718_ARP"]);
+        let alt = make_ship(3, "PJSB818", "PJSB818_Yamato_B", alt_path, vec!["PCEM818_B"]);
+        let params = vec![base, clone, alt];
+
+        // Tier 1: exact reference hits pointer identity.
+        let clone_ref = params[1].vehicle().unwrap();
+        let resolved_ref = resolve_param_for_vehicle(&params, clone_ref, shared_path, shared_dir).unwrap();
+        assert_eq!(resolved_ref.index(), "PJSB718");
+
+        // Tier 2: cloned Vehicle (as model-exporter passes) hits model_path + permoflages.
+        let clone_copy = clone_ref.clone();
+        let resolved_copy = resolve_param_for_vehicle(&params, &clone_copy, shared_path, shared_dir).unwrap();
+        assert_eq!(resolved_copy.index(), "PJSB718");
+
+        // Tier 3: exact model_path match beats substring model_dir fallback.
+        let alt_unlisted_permo = make_ship(4, "TMP", "TMP", alt_path, vec!["OTHER"]);
+        let resolved_exact_path =
+            resolve_param_for_vehicle(&params, alt_unlisted_permo.vehicle().unwrap(), alt_path, shared_dir).unwrap();
+        assert_eq!(resolved_exact_path.index(), "PJSB818");
+
+        // Tier 4: falls back to model_dir substring when no exact path matches.
+        let unknown_path = "content/gameplay/japan/ship/battleship/JSB039_Yamato_1945/other.model";
+        let fallback_ship = make_ship(5, "TMP2", "TMP2", unknown_path, vec![]);
+        let resolved_fallback =
+            resolve_param_for_vehicle(&params, fallback_ship.vehicle().unwrap(), unknown_path, shared_dir).unwrap();
+        assert_eq!(resolved_fallback.index(), "PJSB018");
+    }
+
+    #[test]
+    fn parse_sub_model_geometries_returns_err_on_empty_or_malformed_bytes() {
+        let empty_visual = || VisualPrototype {
+            nodes: visual::VisualNodes {
+                name_map_name_ids: Vec::new(),
+                name_map_node_ids: Vec::new(),
+                name_ids: Vec::new(),
+                matrices: Vec::new(),
+                parent_ids: Vec::new(),
+            },
+            merged_geometry_path_id: 0,
+            underwater_model: false,
+            abovewater_model: true,
+            bounding_box: visual::BoundingBox { min: [0.0; 3], max: [0.0; 3] },
+            render_sets: Vec::new(),
+            lods: Vec::new(),
+        };
+
+        let empty_part = OwnedSubModel {
+            name: "BrokenTurret".to_string(),
+            visual: empty_visual(),
+            geom_bytes: Vec::new(),
+            splash_bytes: None,
+        };
+        let err = parse_sub_model_geometries(&[empty_part], "turret")
+            .expect_err("empty geometry payload must return Err instead of panicking");
+        let msg = format!("{err:?}");
+        assert!(msg.contains("Failed to parse turret geometry 'BrokenTurret'"), "unexpected error: {msg}");
+
+        let truncated_part = OwnedSubModel {
+            name: "CorruptHull".to_string(),
+            visual: empty_visual(),
+            geom_bytes: vec![0xDE, 0xAD, 0xBE, 0xEF],
+            splash_bytes: None,
+        };
+        let err = parse_sub_model_geometries(&[truncated_part], "hull")
+            .expect_err("truncated geometry payload must return Err instead of panicking");
+        let msg = format!("{err:?}");
+        assert!(msg.contains("Failed to parse hull geometry 'CorruptHull'"), "unexpected error: {msg}");
     }
 }
