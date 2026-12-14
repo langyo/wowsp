@@ -204,4 +204,3 @@ describe("BattleResults task fallback", () => {
     expect(battleTaskValueText(25.5)).toBe("25.5");
   });
 });
-

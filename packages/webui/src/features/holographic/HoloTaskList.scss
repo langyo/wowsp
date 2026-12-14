@@ -69,7 +69,11 @@
   flex-direction: column;
   gap: 0.3rem;
   max-height: min(42vh, 15rem);
+  /* Native scroller with the sanctioned suppression pair (no platform bar —
+     the overlay's glass card must not grow a chunky scrollbar). */
   overflow-y: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
 }
 
 .holo-map__tasks-section {

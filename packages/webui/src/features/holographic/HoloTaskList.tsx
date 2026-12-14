@@ -102,9 +102,7 @@ export default defineComponent({
           <span class="holo-map__task-ico">
             <StatusIcon size={12} />
           </span>
-          <span class="holo-map__task-text" title={text}>
-            {text}
-          </span>
+          <span class="holo-map__task-text">{text}</span>
           {meta ? <span class="holo-map__task-meta">{meta}</span> : null}
         </div>
       );
