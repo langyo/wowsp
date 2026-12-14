@@ -115,8 +115,11 @@
 use super::property_tables::vehicle_property_table_for_version;
 
 /// The client version eras whose Vehicle property map + shipConfig binary
-/// layout are pinned (see the module docs); other versions skip.
-pub(crate) const BUILD_SUPPORTED_ERAS: [(u32, u32); 2] = [(15, 9), (15, 10)];
+/// layout are pinned (see the module docs); other versions skip. 15.11 carries
+/// 15.10's property map -- derived from build 13699633 and identical entry for
+/// entry -- and its `shipConfig` grammar rides the `>= 15.10` gates, so 882 real
+/// 15.11.0 builds decode cleanly on it.
+pub(crate) const BUILD_SUPPORTED_ERAS: [(u32, u32); 3] = [(15, 9), (15, 10), (15, 11)];
 
 /// Whether the build decoder should run for this parsed client version.
 pub(crate) fn builds_supported(version: Option<(u32, u32, u32)>) -> bool {
