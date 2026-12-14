@@ -1127,8 +1127,21 @@ impl HullUpgradeConfig {
     }
 
     /// Iterate over all mount points across all component types (default selection).
+    /// Every mount point, in a STABLE order.
+    ///
+    /// `mounts_by_type` is a HashMap, so iterating its values publishes a
+    /// per-process-random order (the std hash seed changes on every run).
+    /// Everything downstream that walks mounts -- the GLB exporter's mesh
+    /// order first of all -- inherited that: exporting the same ship twice
+    /// produced different files (measured 2026-12-14: PJSC008 at lod 2 came
+    /// out as 4 595 996 / 4 596 068 / 4 596 100 bytes across three runs, with
+    /// identical mesh counts and names but a reordered list). Sorting by the
+    /// component key makes the walk reproducible, so a rebaked model pack
+    /// only changes where the models changed.
     pub fn all_mount_points(&self) -> impl Iterator<Item = &MountPoint> {
-        self.mounts_by_type.values().flat_map(|cm| cm.mounts.iter())
+        let mut keys: Vec<_> = self.mounts_by_type.keys().collect();
+        keys.sort_by_key(|key| key.key());
+        keys.into_iter().flat_map(|key| self.mounts_by_type[key].mounts.iter())
     }
 
     /// Get component alternatives for a given type key (empty if only one option).
@@ -1142,16 +1155,25 @@ impl HullUpgradeConfig {
         &'a self,
         overrides: &'a HashMap<super::keys::ComponentType, String>,
     ) -> impl Iterator<Item = &'a MountPoint> {
-        self.mounts_by_type.iter().flat_map(move |(ct_key, default_cm)| {
-            if let Some(override_name) = overrides.get(ct_key) {
-                // Use alternative mounts if the override differs from default
-                if override_name != &default_cm.component_name
-                    && let Some(alt_cm) = self.alternative_mounts.get(override_name)
-                {
-                    return alt_cm.mounts.iter();
-                }
+        // Stable component-key order, for the same reason as
+        // `all_mount_points`: a HashMap walk would leak the per-process hash
+        // seed into the exported mesh order.
+        let mut keys: Vec<_> = self.mounts_by_type.keys().copied().collect();
+        keys.sort_by_key(|key| key.key());
+        keys.into_iter().flat_map(move |ct_key| {
+            // A missing key cannot happen (the keys came from the map), but
+            // an empty slice keeps the iterator total instead of panicking.
+            let Some(default_cm) = self.mounts_by_type.get(&ct_key) else {
+                return &[][..];
+            };
+            // Use alternative mounts if the override differs from default.
+            if let Some(override_name) = overrides.get(&ct_key)
+                && override_name != &default_cm.component_name
+                && let Some(alt_cm) = self.alternative_mounts.get(override_name)
+            {
+                return alt_cm.mounts.as_slice();
             }
-            default_cm.mounts.iter()
+            default_cm.mounts.as_slice()
         })
     }
 }
