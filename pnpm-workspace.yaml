@@ -138,7 +138,22 @@ minimumReleaseAgeExclude:
   # 6750, OIDC Core §3.1.2.6, and the family's fifteen hand-off reasons).
   # The console's /erp sign-in failure reads a provider's RFC code through
   # it instead of echoing the raw string (see packages/console's authCopy).
-  - '@celestia-island/hikari@0.40.18 || 0.55.34 || 0.55.36 || 0.55.53 || 0.55.74 || 0.55.75 || 0.55.128 || 0.55.131 || 0.55.133 || 0.55.176 || 0.55.177 || 0.55.182 || 0.55.191 || 0.55.193 || 0.55.202 || 0.55.214 || 0.55.215 || 0.55.224 || 0.55.225 || 0.55.230 || 0.55.234 || 0.55.238 || 0.55.239 || 0.55.241 || 0.55.243 || 0.55.244 || 0.55.246 || 0.55.249 || 0.55.250 || 0.55.253 || 0.55.254 || 0.55.259 || 0.55.261 || 0.55.269 || 0.55.270 || 0.55.271 || 0.55.272 || 0.55.273 || 0.55.275 || 0.55.276 || 0.55.282 || 0.55.302 || 0.55.311 || 0.55.327 || 0.55.369 || 0.55.373 || 0.55.393 || 0.55.431 || 0.55.432 || 0.55.445 || 0.55.446 || 0.55.464 || 0.55.485 || 0.55.536 || 0.55.539 || 0.55.543'
+  # hikari 0.55.564 pickup (hikari #1932 + release #1940): the app-global
+  # context menu keeps its rows, title and custom regions painted through
+  # its leave transition. The provider dropped its request in the close's
+  # own flush while HkMenu lingers the panel for the pop-out, so every
+  # closing menu emptied first and the content-sized popout collapsed to
+  # an empty box mid-fade (the player menu's marker strip blinking out;
+  # 2026-12-14 user report). Leaving menu levels are `inert` for the same
+  # window. The releases since 0.55.543 ride along with no host edit
+  # (typecheck, the webui/console/website builds and the webui and
+  # console suites are green against the release tree); kirino 0.13.0
+  # joins the lockfile as hikari's new runtime dependency and is
+  # age-mature, so it needs no entry here. (0.55.563 was skipped in the
+  # published lane: its tag raced the release PR's merge and the
+  # master-ancestry guard refused it, so 564 is the first version that
+  # carries the fix.)
+  - '@celestia-island/hikari@0.40.18 || 0.55.34 || 0.55.36 || 0.55.53 || 0.55.74 || 0.55.75 || 0.55.128 || 0.55.131 || 0.55.133 || 0.55.176 || 0.55.177 || 0.55.182 || 0.55.191 || 0.55.193 || 0.55.202 || 0.55.214 || 0.55.215 || 0.55.224 || 0.55.225 || 0.55.230 || 0.55.234 || 0.55.238 || 0.55.239 || 0.55.241 || 0.55.243 || 0.55.244 || 0.55.246 || 0.55.249 || 0.55.250 || 0.55.253 || 0.55.254 || 0.55.259 || 0.55.261 || 0.55.269 || 0.55.270 || 0.55.271 || 0.55.272 || 0.55.273 || 0.55.275 || 0.55.276 || 0.55.282 || 0.55.302 || 0.55.311 || 0.55.327 || 0.55.369 || 0.55.373 || 0.55.393 || 0.55.431 || 0.55.432 || 0.55.445 || 0.55.446 || 0.55.464 || 0.55.485 || 0.55.536 || 0.55.539 || 0.55.543 || 0.55.564'
   - '@celestia-island/tairitsu-transport@0.1.0'
   # Patched versions of the 2026-10 dev-toolchain advisories (undici/sharp/
   # brace-expansion) are younger than the minimum-release-age window.
