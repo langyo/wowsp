@@ -110,17 +110,21 @@ pub(super) fn parse_cruise_state(
 
 /// Parse a NestedPropertyUpdate (0x23) payload: `i32 entity_id, u8 is_slice,
 /// u32 payload_size, payload`. The payload blob (BigWorld nested property
-/// encoding) is kept raw; capture progress is read from its tail.
+/// encoding) is kept raw; capture progress is read from its tail. `is_slice`
+/// (1 = SetRange array slice update, 0 = SetKey/SetElement) distinguishes
+/// array-append task updates from field updates in the BattleLogic task walk.
 pub(super) fn parse_nested_property(payload: &[u8], time: f32) -> Option<RawNestedProperty> {
     if payload.len() < 9 {
         return None;
     }
     let entity_id = i32::from_le_bytes(payload[0..4].try_into().ok()?);
+    let is_slice = payload[4] != 0;
     let size = u32::from_le_bytes(payload[5..9].try_into().ok()?) as usize;
     let data = payload.get(9..9 + size.min(payload.len() - 9))?.to_vec();
     Some(RawNestedProperty {
         time,
         entity_id,
+        is_slice,
         payload: data,
     })
 }
