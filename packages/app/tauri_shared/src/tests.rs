@@ -622,12 +622,67 @@ fn replay_stream_omits_empty_sections() {
         shield_state_events: Vec::new(),
         shield_markers: Vec::new(),
         gun_overheats: Vec::new(),
+        battle_tasks: Vec::new(),
     };
     let v = round_trips(minimal);
     let obj = v.as_object().unwrap();
     assert_eq!(obj.len(), 1, "only trajectories survives: {v}");
     assert!(obj.contains_key("trajectories"));
     assert_eq!(obj["trajectories"][0]["samples"][0]["entityId"], 7);
+
+    // Operation battle tasks: one full snapshot per event, camelCase keys;
+    // the empty list is omitted from the minimal stream above, a populated
+    // list rides `battleTasks` with the raw TaskType / value fields.
+    let task = BattleTaskEvent {
+        time: 36.244,
+        index: 1,
+        category: 2,
+        id: "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME".into(),
+        name: "SECONDARY_TASK_1_ESCORT_IN_TIME".into(),
+        icon: "icon_task_move_to".into(),
+        status: 3,
+        task_type: 3,
+        start_time: 6,
+        current_value: 620,
+        target_value: 0,
+        target_value_achieved: 3,
+        close_time: 0,
+    };
+    let v = round_trips(task.clone());
+    assert_exact_keys(
+        &v,
+        &[
+            "time",
+            "index",
+            "category",
+            "id",
+            "name",
+            "icon",
+            "status",
+            "taskType",
+            "startTime",
+            "currentValue",
+            "targetValue",
+            "targetValueAchieved",
+            "closeTime",
+        ],
+    );
+    assert_eq!(v["taskType"], 3);
+    assert_eq!(v["currentValue"], 620);
+    assert_eq!(v["name"], "SECONDARY_TASK_1_ESCORT_IN_TIME");
+    let with_tasks = ReplayStream {
+        battle_tasks: vec![task],
+        ..serde_json::from_value::<ReplayStream>(serde_json::json!({
+            "trajectories": []
+        }))
+        .unwrap()
+    };
+    let v = round_trips(with_tasks);
+    assert_eq!(
+        v["battleTasks"][0]["id"],
+        "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME"
+    );
+    assert_eq!(v["battleTasks"][0]["currentValue"], 620);
 
     // The arena join serializes with camelCase keys and hides its own
     // empty optionals (playerId 0 / no avatar / not-self stay absent).

@@ -330,6 +330,67 @@ pub(crate) fn vehicle_gun_state_for(v: Option<Era>) -> Option<VehicleGunStateRow
         .map(|(_, row)| *row)
 }
 
+/// Operation/scenario battle-task layout on the BattleLogic entity
+/// (entity type 11): the BigWorld nested-property bit walk for
+/// `state.tasks` (`NestedPropertyUpdate` 0x23).
+///
+/// Derived from build 13699633 (client 15.11.0) entity defs, the same
+/// generation source as `property_tables.rs`:
+/// - `BattleLogic.def` + `entities/alias.xml`: 12 replicated properties,
+///   stably sorted by wire size →
+///   `battleStage`(1), `battleGroup`(1), `battleType`(2), `duration`(2),
+///   `timeLeft`(2), `battleResult`(2), `playerShipFoamEmission`(12),
+///   `state`(var), `teams`(var), `debugText`(var), `prerequisiteData`(var),
+///   `mapBorder`(var); `state` is exposed index 7.
+/// - `BATTLE_LOGIC_STATE` (`alias.xml`): 19 keys in declaration order;
+///   `tasks` is key 10 (after `attentionMarkers`, `clientAnimations`,
+///   `controlPoints`, `entityStates`, `expectedActions`, `weather`,
+///   `keyObjects`, `missions`, `resources`, `successStoryProgress`).
+/// - `TASKS_STATE`: 15 fields in declaration order (`category`..`messageData`).
+///
+/// The bit path (`1` descend entity property list, `bits(12)` exposed index,
+/// `1` descend `state`, `bits(19)` dict key, then array/element navigation)
+/// is decoded by `packets::tasks`. The row is pinned to the exact minor:
+/// 15.11.x carries it; unknown/older/Lesta clients resolve `None` and the
+/// task stream stays empty rather than mis-parsing a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BattleLogicStateRow {
+    /// Number of replicated properties on BattleLogic (drives the exposed
+    /// property index width `bits_required(12) = 4`).
+    pub entity_property_count: usize,
+    /// Exposed index of the BattleLogic `state` property (7 on 15.11.0).
+    pub state_property_index: u8,
+    /// Number of keys in `BATTLE_LOGIC_STATE` (drives `bits_required(19) = 5`).
+    pub state_key_count: usize,
+    /// `tasks` key index inside `BATTLE_LOGIC_STATE` (10).
+    pub tasks_key: usize,
+    /// Number of fields in `TASKS_STATE` (drives `bits_required(15) = 4`).
+    pub task_field_count: usize,
+}
+
+pub(crate) const BATTLE_LOGIC_STATE_LAYOUT: [(Era, BattleLogicStateRow); 1] = [(
+    (15, 11, 0),
+    BattleLogicStateRow {
+        entity_property_count: 12,
+        state_property_index: 7,
+        state_key_count: 19,
+        tasks_key: 10,
+        task_field_count: 15,
+    },
+)];
+
+/// Exact-minor lookup, same rule as [`vehicle_gun_state_for`]: the exposed
+/// property indices and dict key orders re-shuffle every minor, so a version
+/// resolves iff a row shares its (major, minor) and the row's patch floor is
+/// <= the version's patch. Unknown versions resolve `None` (tasks stay empty).
+pub(crate) fn battle_logic_state_for(v: Option<Era>) -> Option<BattleLogicStateRow> {
+    let (ma, mi, pa) = v?;
+    BATTLE_LOGIC_STATE_LAYOUT
+        .iter()
+        .find(|((ra, ri, rp), _)| *ra == ma && *ri == mi && *rp <= pa)
+        .map(|(_, row)| *row)
+}
+
 // ── Lookups ─────────────────────────────────────────────────────────────────
 
 /// First row whose `since` <= `v` (rows newest-first). `None` version →
@@ -501,5 +562,26 @@ mod tests {
         assert_eq!(vehicle_gun_state_for(Some((15, 9, 0))), None);
         assert_eq!(vehicle_gun_state_for(Some((15, 11, 0))), None);
         assert_eq!(vehicle_gun_state_for(None), None);
+    }
+
+    /// The 15.11 BattleLogic task layout rides its exact pinned minor:
+    /// same-minor patches resolve the row, older minors / unknown versions
+    /// resolve `None` (task decode degrades to an empty list).
+    #[test]
+    fn battle_logic_state_is_minor_exact() {
+        let row = battle_logic_state_for(Some((15, 11, 0))).expect("15.11 row pinned");
+        assert_eq!(row.entity_property_count, 12);
+        assert_eq!(row.state_property_index, 7);
+        assert_eq!(row.state_key_count, 19);
+        assert_eq!(row.tasks_key, 10);
+        assert_eq!(row.task_field_count, 15);
+        assert_eq!(
+            battle_logic_state_for(Some((15, 11, 9))).map(|r| r.state_property_index),
+            Some(7),
+            "same-minor patches ride the row"
+        );
+        assert_eq!(battle_logic_state_for(Some((15, 10, 9))), None);
+        assert_eq!(battle_logic_state_for(Some((15, 12, 0))), None);
+        assert_eq!(battle_logic_state_for(None), None);
     }
 }
