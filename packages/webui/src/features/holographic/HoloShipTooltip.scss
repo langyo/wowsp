@@ -68,9 +68,10 @@
   }
 
   /* Former card padding, moved inside the viewport so it scrolls with
-     the content. */
+     the content. One uniform inset on all four sides, matching the
+     live roster's ship card (LiveShipMeta.scss). */
   &__inner {
-    padding: 0.65rem 0.8rem 0.5rem;
+    padding: 0.8rem;
   }
 
   /* Left rail picks the side tint so the card reads ally/enemy at a glance. */
