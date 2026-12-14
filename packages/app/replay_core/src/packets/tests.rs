@@ -5647,14 +5647,54 @@ fn builds_are_counted_as_skipped_on_older_client_versions() {
 }
 
 #[test]
-fn build_decode_is_pinned_to_the_15_9_and_15_10_eras() {
+fn build_decode_is_pinned_to_the_15_9_to_15_11_eras() {
     assert!(super::build::builds_supported(Some((15, 9, 0))));
     assert!(super::build::builds_supported(Some((15, 9, 7))));
     assert!(super::build::builds_supported(Some((15, 10, 0))));
     assert!(super::build::builds_supported(Some((15, 10, 12))));
+    assert!(super::build::builds_supported(Some((15, 11, 0))));
+    assert!(super::build::builds_supported(Some((15, 11, 7))));
     assert!(!super::build::builds_supported(Some((15, 8, 1))));
-    assert!(!super::build::builds_supported(Some((15, 11, 0))));
+    // The NEXT era stays off until its own row is derived and verified --
+    // never guessed from the previous one.
+    assert!(!super::build::builds_supported(Some((15, 12, 0))));
+    assert!(!super::build::builds_supported(Some((16, 0, 0))));
     assert!(!super::build::builds_supported(None));
+}
+
+/// 15.11 resolves to a property map identical to 15.10's, every patch inside
+/// the era inherits it, and the era after it has no map at all.
+#[test]
+fn vehicle_property_tables_cover_15_11_with_the_15_10_map() {
+    use crate::packets::property_tables::{
+        VehiclePropertyTable, vehicle_property_table_for_version,
+    };
+    let ten = vehicle_property_table_for_version((15, 10, 0)).expect("15.10 map");
+    let entries = |table: &VehiclePropertyTable| {
+        table
+            .properties
+            .iter()
+            .map(|entry| (entry.name, entry.fixed_width))
+            .collect::<Vec<_>>()
+    };
+    for version in [(15, 11, 0), (15, 11, 7), (15, 11, 23)] {
+        let map = vehicle_property_table_for_version(version).expect("15.11 map");
+        assert_eq!(map.count, ten.count, "{version:?} property count");
+        assert_eq!(
+            map.ship_config, ten.ship_config,
+            "{version:?} shipConfig index"
+        );
+        assert_eq!(
+            map.crew_modifiers_compact_params, ten.crew_modifiers_compact_params,
+            "{version:?} crew index"
+        );
+        assert_eq!(
+            entries(map),
+            entries(ten),
+            "{version:?} exposed-property list"
+        );
+    }
+    assert!(vehicle_property_table_for_version((15, 12, 0)).is_none());
 }
 
 /// The 15.10 modernization section is a per-slot GROUP list (selected id +
