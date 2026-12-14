@@ -58,10 +58,7 @@ pub fn live_self_stream_from_settled(path: &Path, bytes: &[u8]) -> anyhow::Resul
     let mut client_version: Option<String> = None;
     if let Some(json) = meta::extract_descriptor_json(bytes) {
         if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&json) {
-            client_version = raw
-                .get("clientVersionFromExe")
-                .and_then(|x| x.as_str())
-                .map(str::to_string);
+            client_version = meta::client_version_for_decode(raw.get("clientVersionFromExe"));
             roster = meta::roster_from_raw(path, &raw);
             for v in &roster {
                 if v.ship_id > 0 {

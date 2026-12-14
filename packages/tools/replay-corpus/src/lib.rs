@@ -31,7 +31,7 @@ use wowsp_replay_core::DecodedReplay;
 use wowsp_replay_core::caps::{CapPointObs, cap_points_of};
 use wowsp_replay_core::live_self_stream_from_settled;
 use wowsp_replay_core::meta::{
-    client_version_from_raw, extract_descriptor_json, lite_from_raw, packet_stream_after_blocks,
+    client_version_for_decode, extract_descriptor_json, lite_from_raw, packet_stream_after_blocks,
     parse_datetime_from_filename, roster_from_raw,
 };
 use wowsp_replay_core::{decode_replay, is_lesta_replay_extension};
@@ -323,7 +323,10 @@ fn decode_battle(file: &ArchiveFile) -> anyhow::Result<BattleInsight> {
         .match_group
         .clone()
         .context("descriptor carries no matchGroup")?;
-    let client_version = client_version_from_raw(raw.get("clientVersionFromExe"));
+    // The RAW comma form: the decoder's version tables cannot parse the
+    // dot-numeric share-contract projection (client_version_from_raw), and a
+    // dot form silently switched off every version-gated decode here.
+    let client_version = client_version_for_decode(raw.get("clientVersionFromExe"));
     let stream = packet_stream_after_blocks(&bytes).context("locating the packet stream")?;
     // Roster shipIds join EntityCreate states to players; the candidate set
     // only sharpens the entity table, so a roster-less header is fine.
