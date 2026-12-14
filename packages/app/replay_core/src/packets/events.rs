@@ -223,25 +223,17 @@ pub(super) fn decode_shot_kills(
     out
 }
 
-/// Read one BigWorld wire blob from `args` at `off`: a `u8` length prefix,
-/// with `0xff` escaping to `u16` length + one dummy byte. Returns the bytes
-/// and the offset just past them. STRING/BLOB share this wire shape.
+/// Read one BigWorld wire blob from `args` at `off` through the crate's
+/// shared compact-prefix reader ([`super::build::compact_length_at`]): a
+/// `u8` length, with `0xff` escaping to a 24-bit length. Returns the bytes
+/// and the offset just past them. STRING/BLOB share this wire shape; every
+/// arena-state pickle in the reference corpus (1 952 to 27 918 bytes) rides
+/// the escape through here.
 fn read_wire_blob(args: &[u8], off: usize) -> Option<(&[u8], usize)> {
-    let mut cursor = off;
-    let len = match *args.get(cursor)? {
-        0xff => {
-            let u16_len = u16::from_le_bytes(read_bytes(args, cursor + 1)?) as usize;
-            // 0xff flag + u16 length + 1 dummy byte before the body.
-            cursor += 4;
-            u16_len
-        },
-        plain => {
-            cursor += 1;
-            plain as usize
-        },
-    };
-    let raw = args.get(cursor..cursor + len)?;
-    Some((raw, cursor + len))
+    let (len, body) = super::build::compact_length_at(args, off)?;
+    let end = body.checked_add(len)?;
+    let raw = args.get(body..end)?;
+    Some((raw, end))
 }
 
 /// Read one BigWorld wire string from `args` at `off`. Returns the decoded

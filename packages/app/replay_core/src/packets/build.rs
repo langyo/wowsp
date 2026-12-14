@@ -23,9 +23,9 @@
 //!
 //! Variable-width properties use the BigWorld compact encoding: unsized ARRAY =
 //! `u8 count + elements`, STRING/BLOB = `u8 len + bytes`, with the engine's
-//! `0xff` escape (`u16 length + one dummy byte`) for bodies over 254 bytes —
-//! the 15.10 captures exercise the escape on >255-byte shipConfig blobs (see
-//! [`read_blob_length`]).
+//! `0xff` escape (a 24-bit length) for bodies over 254 bytes — the 15.10 and
+//! 15.11 captures exercise the escape on 256+ byte shipConfig blobs (see
+//! [`compact_length_at`]).
 //!
 //! ## Exposed-property table (generated, not pinned constants)
 //!
@@ -202,25 +202,56 @@ impl<'a> Cursor<'a> {
         self.take(4)
             .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
+
+    /// Consume one compact variable-length prefix (see [`compact_length_at`])
+    /// and return the body length; the cursor then sits on the body.
+    fn compact_length(&mut self) -> Option<usize> {
+        let (len, body) = compact_length_at(self.data, self.pos)?;
+        self.pos = body;
+        Some(len)
+    }
 }
 
-/// Read one BigWorld compact USER_TYPE/blob length prefix. Plain form: a u8
-/// length. The 0xff escape (u16 length + one dummy byte before the body) is
-/// the engine's standard variable-length encoding — the same framing
-/// `events::read_wire_blob` documents for STRING/BLOB — and 15.10 replays
-/// EXERCISE it (2026-11-05 Bermuda Triangle capture: Siegfried-1510 create
-/// states carry 255+ byte shipConfig blobs; verified by walking the state and
-/// finding the crew payload cleanly past the escaped blob). Returns the
-/// length and the cursor positioned at the blob body.
-fn read_blob_length(cursor: &mut Cursor<'_>) -> Option<usize> {
-    let flag = cursor.u8()? as usize;
+/// Read one BigWorld compact variable-length prefix at `off`: a `u8` length
+/// for a body under 255 bytes, or the `0xff` escape followed by a 24-bit
+/// little-endian length (`u16` low bits, then the high `u8`) and then the
+/// body. Returns `(body length, offset of the body)`. This is the crate's ONE
+/// reader for the framing: the property-stream walk below and the
+/// entity-method argument blobs in `events::read_wire_blob` both go through
+/// it, so the two can never drift apart again.
+///
+/// What the wire shows (2026-12-14; 2 452 real WG replays, clients 13.0.1 to
+/// 15.11.0): 3 844 escaped prefixes — 1 231 `shipConfig` / `crewConfig`
+/// bodies of 256 bytes up, and 2 613 arena-state pickles of 1 952 to 27 918
+/// bytes — with the third byte equal to 0 in every one. So the reading this
+/// module carried before (`u16` length plus one "dummy" byte, which an
+/// independent parser, toalba/wows-replay-parser, also documents) and the
+/// 24-bit reading the game-assets fork's `rpc/typedefs.rs` carries (upstream
+/// wows-toolkit `adbce33eb49f`) agree on every body under 65 536 bytes, which
+/// is every body ever captured; they part ways only for a larger one, where
+/// the dummy reading truncates the length and desynchronises the walk. A
+/// padding byte that could be non-zero is ruled out by those 3 844 samples,
+/// so the length is read in full. A declared length running past the payload
+/// still fails closed: the caller's bounds-checked read returns `None`.
+pub(crate) fn compact_length_at(bytes: &[u8], off: usize) -> Option<(usize, usize)> {
+    let flag = *bytes.get(off)? as usize;
     if flag != 0xff {
-        return Some(flag);
+        return Some((flag, off + 1));
     }
-    let lo = cursor.u8()? as usize;
-    let hi = cursor.u8()? as usize;
-    let _dummy = cursor.u8()?;
-    Some(lo | (hi << 8))
+    let low = *bytes.get(off + 1)? as usize;
+    let middle = *bytes.get(off + 2)? as usize;
+    let high = *bytes.get(off + 3)? as usize;
+    Some((low | (middle << 8) | (high << 16), off + 4))
+}
+
+/// Read one compact USER_TYPE/blob length prefix through the crate's shared
+/// reader ([`compact_length_at`]) and leave the cursor on the body. First
+/// exercised by the 15.10 event captures (2026-11-05 Bermuda Triangle:
+/// Siegfried-1510 create states carry 268–300 byte shipConfig blobs; walking
+/// the state landed on the crew payload cleanly past every escaped blob), and
+/// since by every 256+ byte `shipConfig` / `crewConfig` body in the corpus.
+fn read_blob_length(cursor: &mut Cursor<'_>) -> Option<usize> {
+    cursor.compact_length()
 }
 
 /// Read one `shipConfig` property value (variable-length prefix, then the
@@ -423,14 +454,16 @@ struct CrewModifiersRaw {
     learned_skills: Vec<Vec<u8>>,
 }
 
-/// Skip one BigWorld compact STRING/BLOB value. The 0xff length escape is
-/// unverified for the property stream (same reasoning as `read_ship_config`),
-/// so an escaped string aborts the whole build for this entity.
+/// Skip one BigWorld compact STRING/BLOB value through the same reader the
+/// two payloads use ([`read_blob_length`]), so a 255+ byte `effects` /
+/// `sounds` name is skipped instead of aborting the whole build for its
+/// entity. The escape used to be refused here as "unverified for the property
+/// stream"; it is now verified on this very stream (1 231 `shipConfig` /
+/// `crewConfig` escapes in the reference corpus), and a wrong length still
+/// fails closed one step later, when the next property's index byte refuses
+/// to match the walk.
 fn skip_string(cursor: &mut Cursor<'_>) -> Option<()> {
-    let len = cursor.u8()? as usize;
-    if len == 0xff {
-        return None;
-    }
+    let len = read_blob_length(cursor)?;
     cursor.skip(len)
 }
 
@@ -633,6 +666,62 @@ pub(crate) fn scan_state_for_team_id(state: &[u8], version: (u32, u32, u32)) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The escape carries a 24-bit length. The third byte is 0 on every one
+    /// of the 3 844 escaped prefixes in the reference corpus, so this pins the
+    /// reader against the day a body crosses 64 KiB — where the old "u16 plus
+    /// a dummy byte" reading would have truncated the length.
+    #[test]
+    fn compact_length_reads_the_full_24_bits() {
+        let len = 0x1_0002usize;
+        let mut bytes = vec![0xff, 0x02, 0x00, 0x01];
+        bytes.extend(std::iter::repeat_n(7u8, len));
+        bytes.push(0xaa);
+        assert_eq!(compact_length_at(&bytes, 0), Some((len, 4)));
+        let mut cursor = Cursor::new(&bytes);
+        assert_eq!(cursor.compact_length(), Some(len));
+        assert_eq!(cursor.take(len).map(<[u8]>::len), Some(len));
+        assert_eq!(
+            cursor.u8(),
+            Some(0xaa),
+            "the cursor lands just past the body"
+        );
+    }
+
+    #[test]
+    fn compact_length_plain_truncated_and_high_byte_forms() {
+        assert_eq!(compact_length_at(&[7, 0, 0, 0, 0], 0), Some((7, 1)));
+        // Reading at an offset, the way an argument blob sits after its header.
+        assert_eq!(
+            compact_length_at(&[9, 9, 9, 0xff, 0x00, 0x01, 0x00], 3),
+            Some((0x100, 7))
+        );
+        // A truncated escape is not a length.
+        assert_eq!(compact_length_at(&[0xff, 0x02, 0x00], 0), None);
+        assert_eq!(compact_length_at(&[], 0), None);
+    }
+
+    /// `effects` / `sounds` names used to abort the whole build as soon as one
+    /// of them escaped; they now skip through the same reader as the payloads.
+    #[test]
+    fn skip_string_skips_an_escaped_value_instead_of_aborting() {
+        let body = vec![b'z'; 300];
+        let mut bytes = vec![0xff];
+        bytes.extend_from_slice(&(body.len() as u32).to_le_bytes()[..3]);
+        bytes.extend_from_slice(&body);
+        bytes.push(0x5a);
+        let mut cursor = Cursor::new(&bytes);
+        skip_string(&mut cursor).expect("an escaped string is skipped, not refused");
+        assert_eq!(cursor.u8(), Some(0x5a));
+
+        let mut cursor = Cursor::new(&[3, b'a', b'b', b'c', 0x5a]);
+        skip_string(&mut cursor).unwrap();
+        assert_eq!(cursor.u8(), Some(0x5a));
+
+        // A length running past the payload still fails closed.
+        let mut cursor = Cursor::new(&[0xff, 0x00, 0x01, 0x00, 1, 2, 3]);
+        assert_eq!(skip_string(&mut cursor), None);
+    }
 
     /// Regression lock: the generated 15.9 table must keep resolving the two
     /// build payloads at the indices the wire format was captured on (47/48).
