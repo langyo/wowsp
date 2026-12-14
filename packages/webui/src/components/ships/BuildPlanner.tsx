@@ -1699,9 +1699,23 @@ export default defineComponent({
       const cardsH = row.nextShips.length * 36;
       const anchorY = anchorCell ? geo.cellY(anchorCell) + PARTS_TILE / 2 : 0;
       const stockY = stockCell ? geo.cellY(stockCell) + PARTS_TILE / 2 : 0;
+      // Which of this row's next-tier cards carry a known port price: the
+      // price paints below its card OUT of flow (see the price styles), so
+      // a priced row reserves extra room under the stack, and a priced
+      // card with another card under it widens the stack gap so its hang
+      // clears that card. The predicate mirrors the render below exactly:
+      // a card with no known price simply renders without one.
+      const priced = (shipId: number): boolean => {
+        const credits = researchOf(shipId, realm.value)?.credits;
+        return typeof credits === "number" && credits > 0;
+      };
+      const anyPriced = row.nextShips.some((link) => priced(link.shipId));
+      const pricedAboveCard = row.nextShips.some(
+        (link, index) => index < row.nextShips.length - 1 && priced(link.shipId),
+      );
       const rowH = Math.max(
         geo.trackH,
-        row.nextShips.length > 0 ? anchorY + cardsH / 2 + 6 : 0,
+        row.nextShips.length > 0 ? anchorY + cardsH / 2 + (anyPriced ? 30 : 6) : 0,
         previous ? stockY + 18 : 0,
       );
       return (
@@ -1752,7 +1766,13 @@ export default defineComponent({
                 data-hint-card={partsNextLineCard(row.nextShips)}
                 data-hint-pos="top"
               />
-              <div class="planner-v__parts-next-cards" style={{ top: anchorY + "px" }}>
+              <div
+                class={[
+                  "planner-v__parts-next-cards",
+                  pricedAboveCard ? "planner-v__parts-next-cards--priced-stack" : "",
+                ]}
+                style={{ top: anchorY + "px" }}
+              >
                 {row.nextShips.map((link) => renderPartsShip(link.shipId, true))}
               </div>
             </div>

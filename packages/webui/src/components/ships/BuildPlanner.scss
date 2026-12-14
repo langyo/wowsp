@@ -1401,22 +1401,38 @@
   align-items: flex-start;
   gap: 6px;
   transform: translateY(-50%);
+
+  /* A stack with a priced card sitting above another card: widen the card
+     gaps so its price hang (out of flow, see the price styles) clears the
+     card below it. Stacks without that shape — every row's common case —
+     keep the tight 6px. */
+  &--priced-stack {
+    gap: 30px;
+  }
 }
 
-/* Card + port price of one next-tier ship: the known price sits under its
-   card as the same muted label/number stack the tiles use (unknown prices
-   render no line at all — never a dash). */
+/* Card + port price of one next-tier ship. The CARD is the buy stack's
+   only in-flow child: the cards stack is centred on its connector line
+   with translateY(-50%), so an in-flow price would push its card half a
+   price block off the line. The known price therefore hangs ABSOLUTELY
+   under its card — the same muted label/number stack the tiles use
+   (unknown prices render no line at all — never a dash) — so the price
+   never shifts its card off the line: node geometry stays price-free. */
 .planner-v__parts-ship-buy {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 1px;
 }
 
 .planner-v__parts-ship-price {
+  position: absolute;
+  top: 100%;
+  margin-top: 1px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  white-space: nowrap;
   font-size: 9px;
   line-height: 11px;
   color: rgb(var(--color-muted));
@@ -1464,4 +1480,3 @@
     gap: 0.45rem;
   }
 }
-

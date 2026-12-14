@@ -282,6 +282,11 @@ describe("BuildPlanner 装备选择 panel", () => {
     expect(wrapper.find(".planner-v__parts-prev .planner-v__parts-ship-price").exists()).toBe(
       false,
     );
+    // The price hangs out of flow under its card (the card stack centring
+    // stays price-free), so single-card stacks — Minsk's two unlocking rows
+    // here, both priced — keep the tight 6px gaps: the wide-gap modifier
+    // only applies when a priced card sits above another card.
+    expect(wrapper.find(".planner-v__parts-next-cards--priced-stack").exists()).toBe(false);
   });
 
   it("names hover-card components and prerequisites without raw game keys", () => {
