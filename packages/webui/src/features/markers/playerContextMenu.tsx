@@ -12,6 +12,10 @@
  *                          masked form; markers match the raw name)
  *   data-player-account?   decimal account id — rename-proof matching
  *   data-player-realm?     realm hint for the water-table jump
+ *   data-player-self?      PRESENCE on the local player's OWN row — the
+ *                          menu opens WITHOUT the marker tag strip
+ *                          (nobody marks themselves; 2026-12-14 user
+ *                          report). The lookup / copy actions stay.
  * AI/scripted names never carry the attrs, so they keep the platform
  * menu. The tactical board's canvas menus are INNER bindings: hikari
  * resolves innermost-first and the point arrives already
@@ -58,6 +62,10 @@ export interface PlayerMenuTarget {
   nickname: string;
   accountId: number | null;
   realm: string | null;
+  /** The trigger row is the local player's own entry (data-player-self):
+   *  the menu offers no marker strip — marking yourself 消极作战 /
+   *  疑似作弊 is a black-list entry against your own name. */
+  isSelf: boolean;
 }
 
 /** Resolve the delegation target under a trigger point; null when the
@@ -78,6 +86,7 @@ export function playerFromPoint(point: ContextTriggerPoint): PlayerMenuTarget | 
     nickname,
     accountId: account != null && /^\d+$/.test(account) ? Number(account) : null,
     realm: realm || null,
+    isSelf: el.hasAttribute("data-player-self"),
   };
 }
 
@@ -141,21 +150,27 @@ export function buildPlayerContextMenuRequest(
     title: player.nickname,
     items,
     // The tag strip stays live across toggles: the header render reads
-    // the store, and clicks inside the region never close the menu.
-    header: () => (
-      <HkTagDotRow
-        label={t("settings.markersTitle")}
-        tags={MARKER_COLORS.map((color) => ({
-          key: color,
-          color: MARKER_DOT_COLORS[color],
-          label: markerColorLabel(color),
-          active: deps.markers.colorOf(player.nickname, player.accountId) === color,
-        }))}
-        onToggle={(key: string) => {
-          void toggleMarker(player, key, deps);
-        }}
-      />
-    ),
+    // the store, and clicks inside the region never close the menu. The
+    // player's OWN row gets no strip at all (an absent key mounts no
+    // region wrapper) — only the lookup / copy actions.
+    ...(player.isSelf
+      ? {}
+      : {
+          header: () => (
+            <HkTagDotRow
+              label={t("settings.markersTitle")}
+              tags={MARKER_COLORS.map((color) => ({
+                key: color,
+                color: MARKER_DOT_COLORS[color],
+                label: markerColorLabel(color),
+                active: deps.markers.colorOf(player.nickname, player.accountId) === color,
+              }))}
+              onToggle={(key: string) => {
+                void toggleMarker(player, key, deps);
+              }}
+            />
+          ),
+        }),
     onSelect: (key: string) => {
       if (key === "lookup") deps.openLookup(player.nickname, player.realm);
       else if (key === "copy") deps.copyName(player.nickname);
