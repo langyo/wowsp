@@ -157,6 +157,30 @@ def fetch_commits(since: str, max_pages: int) -> tuple[list[dict], bool]:
     return commits, truncated
 
 
+def drop_reviewed(commits: list[dict], state: dict) -> list[dict]:
+    """Drop the commits the recorded baseline already covers.
+
+    The listing is day-granular (see `fetch_commits`), so a plain run after
+    `--mark-reviewed` re-lists the baseline's own day. Everything at or before
+    the baseline commit's committer timestamp was in the listing the baseline
+    was marked on (`mark_reviewed` keeps the NEWEST commit), so only commits
+    strictly newer than it still need a disposition. Without this the report
+    demands a disposition for the baseline commit itself on every run until the
+    next day's upstream commit — the 2026-12-14 run flagged the very commit
+    #2210 had just closed the review on.
+    """
+    base_sha = state.get("last_reviewed_sha")
+    if not base_sha:
+        return commits
+    base = next((c for c in commits if c["sha"] == base_sha), None)
+    if base is None:
+        # The baseline commit is not in this listing (an earlier --since
+        # window, or upstream rewrote it): show everything, untouched.
+        return commits
+    base_date = base["commit"]["committer"]["date"]
+    return [c for c in commits if c["commit"]["committer"]["date"] > base_date]
+
+
 def classify(commit: dict) -> tuple[str, list[str]]:
     title = (
         (commit.get("commit", {}).get("message") or "").splitlines()
@@ -297,7 +321,35 @@ def self_test() -> int:
     if not local or local.group(1) != "0.46.0":
         print("self-test FAILED: Cargo.toml version regex", file=sys.stderr)
         return 1
-    print(f"self-test: {len(fixtures) + 1} fixtures passed")
+    # drop_reviewed: only commits strictly newer than the baseline commit
+    # survive a day-granular re-listing of the baseline's own day.
+    def commit_of(sha: str, date: str) -> dict:
+        return {"sha": sha, "crates": ["wowsunpack"], "commit": {"message": "m", "committer": {"date": date}}}
+
+    base = commit_of("base", "2026-12-13T10:00:00Z")
+    newer = commit_of("new", "2026-12-13T15:00:00Z")
+    older = commit_of("old", "2026-12-13T09:00:00Z")
+    state = {"last_reviewed_sha": "base"}
+    reviewed_fixtures = [
+        ([newer, base, older], state, [newer]),
+        ([base], state, []),
+        ([base, older], state, []),
+        ([newer], state, [newer]),  # baseline absent: listing untouched
+        ([base, older], {"last_reviewed_sha": None}, [base, older]),
+    ]
+    for commits, st, want in reviewed_fixtures:
+        got = drop_reviewed(commits, st)
+        if [c["sha"] for c in got] != [c["sha"] for c in want]:
+            print(
+                f"self-test FAILED: drop_reviewed {[c['sha'] for c in commits]} "
+                f"-> {[c['sha'] for c in got]}, want {[c['sha'] for c in want]}",
+                file=sys.stderr,
+            )
+            return 1
+    print(
+        f"self-test: {len(fixtures) + 1 + len(reviewed_fixtures)} fixtures passed "
+        f"({len(reviewed_fixtures)} drop_reviewed)"
+    )
     return 0
 
 
@@ -346,6 +398,10 @@ def main() -> int:
         return 0
 
     rows = version_drift()
+    # `--mark-reviewed` above keeps working on the raw listing (re-marking an
+    # already-covered baseline stays a no-op); the REPORT drops what the
+    # baseline already covers so it only asks for pending dispositions.
+    pending = drop_reviewed(commits, state)
     if args.json:
         print(
             json.dumps(
@@ -353,6 +409,7 @@ def main() -> int:
                     "baseline": baseline,
                     "truncated": truncated,
                     "versions": rows,
+                    "already_reviewed": len(commits) - len(pending),
                     "commits": [
                         {
                             "sha": commit["sha"],
@@ -364,7 +421,7 @@ def main() -> int:
                             **dict(zip(("class", "reasons"), classify(commit))),
                             "crates": commit["crates"],
                         }
-                        for commit in commits
+                        for commit in pending
                     ],
                 },
                 indent=2,
@@ -373,7 +430,7 @@ def main() -> int:
         )
         return 0
 
-    print_report({**state, "last_reviewed_date": baseline}, commits, truncated, rows)
+    print_report({**state, "last_reviewed_date": baseline}, pending, truncated, rows)
     return 0
 
 
