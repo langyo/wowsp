@@ -282,6 +282,32 @@ export function isOperationBattle(
 }
 
 /**
+ * Whether this battle is the scripted tutorial/sandbox PvE family
+ * (`LOW_LVL_OPERATION_*` escort op and `FIRST_BATTLE`). `isOperationBattle`
+ * deliberately returns false for these so their roster keeps the ordinary
+ * two-team layout, but their enemy waves are scripted AI just like an
+ * operation's — the KILL FEED therefore gates them with the operation rule
+ * (see killFeedAttribution.ts): scripted/bot victims sit out, human sinks
+ * still show. Mirrors the exclusions at the top of `isOperationBattle`.
+ */
+export function isTutorialPveBattle(
+  matchGroup?: string | null,
+  scenario?: string | null,
+  eventType?: string | null,
+): boolean {
+  const sc = (scenario ?? "").toLowerCase();
+  const et = (eventType ?? "").toLowerCase();
+  const mg = (matchGroup ?? "").toLowerCase();
+  return (
+    sc.startsWith("low_lvl_operation") ||
+    sc === "first_battle" ||
+    et.startsWith("low_lvl_operation") ||
+    et === "first_battle" ||
+    mg === "intro"
+  );
+}
+
+/**
  * Whether this battle is PLAIN co-op (合作人机): a coop-family descriptor
  * (coop/pve matchGroup, coop scenario, or a PCVE co-op script) with NO
  * operation fingerprint and NO scripted scenario units. The scripted-unit

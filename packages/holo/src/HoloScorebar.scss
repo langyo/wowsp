@@ -115,8 +115,15 @@
   justify-content: center;
   gap: 2px;
   width: 100%;
-  padding-top: 0.2rem;
-  border-top: 1px solid rgb(var(--color-border, 200 210 220) / 12%);
+
+  /* The rule + breathing room belong to a strip that sits UNDER the
+     score/cap row. Hosts pass no score and no caps in PvE operations until
+     the scenario creates its first point — there the icon strip is the
+     whole pill and a border-top read as a broken divider. */
+  &.is-divided {
+    padding-top: 0.2rem;
+    border-top: 1px solid rgb(var(--color-border, 200 210 220) / 12%);
+  }
 
   img { display: block; }
 }

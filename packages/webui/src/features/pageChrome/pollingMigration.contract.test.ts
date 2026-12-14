@@ -1,7 +1,7 @@
 /**
- * The page-chrome polling lanes: a mechanical census plus the status-light
- * and message-lane wiring. Three things are pinned here, each with the mutant
- * that must turn it red:
+ * The page-chrome polling lanes: a mechanical census of the hikari
+ * `useAutoRefresh` registrations and their gates. Three things are pinned
+ * here, each with the mutant that must turn it red:
  *
  *  1. MUT:lane-row-lost / MUT:table-row-drift — every `useAutoRefresh`
  *     registration in `src` has exactly one row in `POLLING_LANES`, and that
@@ -233,11 +233,12 @@ describe("page-chrome polling lanes", () => {
   it("MUT:no-local-polling-hook — no page hand-rolls visibility polling", () => {
     // The retired stand-in's shape: a local composable that schedules a
     // callback on visibility. A page that reintroduces it would bypass the
-    // freshness store, so its lane would never turn the light yellow.
+    // freshness store, so its lane would never register with hikari's
+    // polling lanes.
     //
     // The other half is the plain `setInterval` poll: a page that keeps its
     // list current through a raw interval registers no lane either, so its
-    // failure never turns the light. The few NON-page pollers are named in
+    // failure never reaches a lane. The few NON-page pollers are named in
     // `HAND_ROLLED_POLLERS` with their reason — anything else polling a
     // `refresh` off an interval goes red.
     const offenders = SOURCES.filter((s) => {
@@ -254,7 +255,7 @@ describe("page-chrome polling lanes", () => {
       }
       if (HAND_ROLLED_POLLERS[s.path] !== undefined) return false;
       // A raw interval that calls a refresh: a page keeping its list current
-      // this way registers no lane, so its failure never reaches the light.
+      // this way registers no lane, so its failure never reaches a lane.
       return /\bsetInterval\s*\(\s*\(?\s*\)\s*=>\s*[^;]*refresh/i.test(s.text);
     }).map((s) => s.path);
     expect(offenders).toEqual([]);

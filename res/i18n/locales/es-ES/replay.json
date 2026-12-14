@@ -730,7 +730,8 @@
       "detect": "Detección",
       "vis": "Visibilidad climática"
     },
-    "visValue": "varía con el clima"
+    "visValue": "varía con el clima",
+    "notApplicable": "No aplicable a este barco"
   },
   "moveAdvice": {
     "toggle": "Consejos de movimiento IA",

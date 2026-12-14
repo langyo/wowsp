@@ -9,6 +9,7 @@ import {
   isCoopBattle,
   isOperationBattle,
   isSingleTeamTabLayout,
+  isTutorialPveBattle,
   modeColor,
   modeColorOfKey,
   modeKey,
@@ -360,5 +361,23 @@ describe("isSingleTeamTabLayout", () => {
     ).toBe(false);
     // Roster-blind callers keep the historical answer.
     expect(isSingleTeamTabLayout("pve", null, null, [":Yumashev:"])).toBe(true);
+  });
+});
+
+describe("isTutorialPveBattle", () => {
+  it("matches the LOW_LVL_OPERATION escort op and FIRST_BATTLE tutorial", () => {
+    expect(isTutorialPveBattle("pve", "LOW_LVL_OPERATION_1_LVL_2_SANDBOX", "")).toBe(true);
+    expect(isTutorialPveBattle("pve", null, "LOW_LVL_OPERATION_1_LVL_2")).toBe(true);
+    expect(isTutorialPveBattle("intro", "FIRST_BATTLE", null)).toBe(true);
+    expect(isTutorialPveBattle("pve", "first_battle", null)).toBe(true);
+  });
+
+  it("leaves real operations, co-op, PvP and events to the ordinary classifiers", () => {
+    expect(isTutorialPveBattle("pve", "WW2_OPERATION_1_1011LVL", "")).toBe(false);
+    expect(isTutorialPveBattle("pve", null, "PCVO009_OP_02_02_s06_Atoll_MEDIUM_LVL")).toBe(false);
+    expect(isTutorialPveBattle("cooperative", "domination_2point_coop", null)).toBe(false);
+    expect(isTutorialPveBattle("event", "neowaffentrager", null)).toBe(false);
+    expect(isTutorialPveBattle("pvp", "domination_3point", null)).toBe(false);
+    expect(isTutorialPveBattle(null, null, null)).toBe(false);
   });
 });

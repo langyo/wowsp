@@ -717,12 +717,10 @@ async def cmd_get_game_processes() -> dict:
 @app.post("/api/get_session_state")
 async def cmd_get_session_state() -> dict:
     # The session hub's read-only snapshot (`wowsp_tauri_shared::
-    # SessionSnapshot`). The shell's status light probes this command every
-    # 15 s over the same bridge every page's data rides, so a browser build
-    # without the route would read as a dead backend: the light would sit
-    # amber with a fake retry ladder. The mock answers the same shape the
-    # Rust hub does with no game running — process idle, nothing playing,
-    # no active account.
+    # SessionSnapshot`). The shell's and tray panel's session stores read
+    # this command over the same bridge every page's data rides, so the mock
+    # answers the same shape the Rust hub does with no game running —
+    # process idle, nothing playing, no active account.
     return {
         "process": {
             "running": False,

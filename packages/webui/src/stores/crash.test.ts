@@ -143,6 +143,28 @@ describe("useCrashStore start / ingestion", () => {
     expect(crash.activeRecord).toBeNull();
   });
 
+  it("flags a failed history read without blanking the last good list", async () => {
+    // The crash section's polling lane reads `lastReadFailed` as its error
+    // hook: a failed refresh keeps the previous list on screen and marks the
+    // lane stale instead of presenting the old list as current.
+    mocked.list.mockResolvedValueOnce([record()] as never);
+    const crash = useCrashStore();
+    await crash.refreshHistory();
+    expect(crash.lastReadFailed).toBe(false);
+    expect(crash.history.map((r) => r.id)).toEqual(["crash-1"]);
+
+    mocked.list.mockRejectedValueOnce(new Error("watchdog backend is down"));
+    await crash.refreshHistory();
+    expect(crash.lastReadFailed).toBe(true);
+    expect(crash.history.map((r) => r.id)).toEqual(["crash-1"]);
+
+    // The next successful read clears the flag again.
+    mocked.list.mockResolvedValueOnce([] as never);
+    await crash.refreshHistory();
+    expect(crash.lastReadFailed).toBe(false);
+    expect(crash.history).toEqual([]);
+  });
+
   it("pins a pushed record as the active prompt and prepends history", async () => {
     let emit: ((r: GameCrashRecord) => void) | undefined;
     mocked.listen.mockImplementation((handler: unknown) => {

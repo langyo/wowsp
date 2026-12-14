@@ -730,7 +730,8 @@
       "detect": "Concealment",
       "vis": "Weather visibility"
     },
-    "visValue": "live, follows the weather"
+    "visValue": "live, follows the weather",
+    "notApplicable": "Não aplicável a este navio"
   },
   "moveAdvice": {
     "toggle": "AI movement advice",

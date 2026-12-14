@@ -321,6 +321,45 @@ describe("inferDarkDeaths", () => {
     );
     expect(inferred.size).toBe(0);
   });
+
+  it("disambiguates duplicate nicknames by hull + side (`:Cradock:` case)", () => {
+    // Two bots named `:Cradock:`: the living team-0 ally (hull 4293867216)
+    // and the sunk team-1 enemy (hull 4186879408). The old name→row map kept
+    // the sunk row and the name-only vehicle match mapped it onto the FIRST
+    // `:Cradock:` roster entry — the living ally — inferring a death at the
+    // ally's last observed moment while leaving the real enemy unmarked.
+    const trajs = [
+      shipTraj(21, 4293867216, 417.8), // living ally
+      shipTraj(22, 4186879408, 231.7), // dark-sunk enemy
+    ];
+    const vehicles: VehicleEntry[] = [
+      { id: 268559730, name: ":Cradock:", relation: 1, shipId: 4293867216 },
+      { id: 268559741, name: ":Cradock:", relation: 2, shipId: 4186879408 },
+    ];
+    const pb = pbOf([
+      {
+        ...pbPlayer(":Cradock:", null),
+        accountId: -268559730,
+        team: 0,
+        shipId: 4293867216,
+        alive: true,
+      },
+      {
+        ...pbPlayer(":Cradock:", 7068883785),
+        accountId: -268559741,
+        team: 1,
+        shipId: 4186879408,
+        alive: false,
+      },
+    ]);
+    const arenas: ArenaPlayer[] = [
+      { entityId: 21, teamId: 0, playerId: 268559730, maxHealth: 23000, isSelf: true },
+      { entityId: 22, teamId: 1, playerId: 268559741, maxHealth: 19600 },
+    ];
+    const inferred = inferDarkDeaths(trajs, pb, vehicles, arenas);
+    expect(inferred.has(21)).toBe(false);
+    expect(inferred.get(22)).toBe(231.7);
+  });
 });
 
 describe("applyDarkDeathInference", () => {

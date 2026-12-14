@@ -72,12 +72,17 @@ export default defineComponent({
                   <div key={kind} class="holo-range__row">
                     <span class="holo-range__dot" style={{ background: RING_COLOR[kind] }} />
                     <span class="holo-range__name">{i18nT(`replay.ranges.kind.${kind}`)}</span>
-                    <span class="holo-range__value">
+                    <span
+                      class={[
+                        "holo-range__value",
+                        kind !== "vis" && meters == null ? "is-not-applicable" : "",
+                      ].join(" ")}
+                    >
                       {kind === "vis"
                         ? i18nT("replay.ranges.visValue")
                         : meters != null
                           ? `${(meters / 1000).toFixed(1).replace(/\.0$/, "")} km`
-                          : "—"}
+                          : i18nT("replay.ranges.notApplicable")}
                     </span>
                     <HkSwitch
                       size="sm"

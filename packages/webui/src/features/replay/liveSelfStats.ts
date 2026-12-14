@@ -39,7 +39,13 @@ import type {
 } from "@/api";
 import { foldDamageStats } from "@/api";
 import achievementNamesRaw from "@/data/achievement_names.json";
-import { parsePostBattle, type PostBattleData } from "./postBattle";
+import { isAiName } from "@/utils/aiNames";
+import {
+  findPlayerByAccount,
+  parsePostBattle,
+  sameAccountId,
+  type PostBattleData,
+} from "./postBattle";
 import { shotWeaponJoiner, foldDamageComp, type FamilyDamage, type RowComp, type RowCompKey } from "./damageComp";
 
 const achievementNames: Record<
@@ -128,9 +134,12 @@ export interface SelfAchievement {
 export interface SelfFinalStats {
   exp: number | null;
   ribbons: { key: string; value: number }[];
-  /** Who sank me (nick), null when I survived. */
+  /** Who sank me: human nick, unified `replay.bot` label for AI killers when
+   *  the host supplied one, null when I survived / no attribution. */
   killerName: string | null;
   killerShipId: number | null;
+  /** The killer row is AI-controlled (bot fill / scripted unit / op wave). */
+  killerIsBot?: boolean;
   /** Ships I sank, by the server's killer ids (names + ships). */
   myKills: { name: string; shipId: number | null; bot: boolean }[];
 }
@@ -347,6 +356,10 @@ export interface BuildSelfStatsInput {
   roster: VehicleEntry[];
   /** Data language for achievement names (falls back to en-US). */
   dataLang: string;
+  /** Localized unified bot label (`replay.bot`): AI killers report this
+   *  instead of a raw `:Name:` / `IDS_*` key. Absent → null + killerIsBot,
+   *  letting the host render its own localized label. */
+  botLabel?: string;
 }
 
 /** Build the self-combat model off one decoded stream. Returns null when
@@ -457,7 +470,7 @@ export function buildSelfStats(input: BuildSelfStatsInput): SelfStatsModel | nul
       final: null,
     };
     const post = parsePostBattle(stream.battleResults ?? null);
-    if (post) mergeFinal(early, post);
+    if (post) mergeFinal(early, post, input.botLabel);
     return early;
   }
   const selfEntityId = selfTraj.entityId;
@@ -730,19 +743,23 @@ export function buildSelfStats(input: BuildSelfStatsInput): SelfStatsModel | nul
   // ── post-battle authoritative merge (present from the results screen on:
   // the temp container already carries the 0x22 payload there).
   const post = parsePostBattle(stream.battleResults ?? null);
-  if (post) mergeFinal(model, post);
+  if (post) mergeFinal(model, post, input.botLabel);
   return model;
 }
 
 /** Merge the BattleResults payload's authoritative figures over the live
  *  model: totals, kill attribution by killer ids, my killer, ribbons, exp. */
-function mergeFinal(model: SelfStatsModel, post: PostBattleData): void {
+function mergeFinal(
+  model: SelfStatsModel,
+  post: PostBattleData,
+  botLabel?: string,
+): void {
   const self =
     (post.selfId != null
-      ? post.players.find((p) => p.accountId === post.selfId)
+      ? findPlayerByAccount(post.players, post.selfId)
       : undefined) ??
     (model.selfPlayerId != null
-      ? post.players.find((p) => p.accountId === model.selfPlayerId)
+      ? findPlayerByAccount(post.players, model.selfPlayerId)
       : undefined) ??
     (model.selfName != null
       ? post.players.find((p) => p.name === model.selfName)
@@ -750,7 +767,9 @@ function mergeFinal(model: SelfStatsModel, post: PostBattleData): void {
     null;
   const selfId = self?.accountId ?? post.selfId ?? model.selfPlayerId ?? null;
   const killedPlayers =
-    selfId != null ? post.players.filter((p) => p.killerId === selfId) : [];
+    selfId != null
+      ? post.players.filter((p) => p.killerId != null && sameAccountId(p.killerId, selfId))
+      : [];
   // The dealt ledger is enemies-only — a server-credited TEAM kill must not
   // append an ally row (relation null would render it as an unjoined enemy)
   // nor re-stamp one with a kill skull. Unknown teams (legacy payloads) keep
@@ -778,7 +797,7 @@ function mergeFinal(model: SelfStatsModel, post: PostBattleData): void {
     for (const row of model.dealt) {
       const settled =
         (row.playerId != null
-          ? post.players.find((p) => p.accountId === row.playerId)
+          ? findPlayerByAccount(post.players, row.playerId)
           : undefined) ??
         (row.name != null ? postByName.get(row.name) : undefined);
       if (settled) row.killed = killedIds.has(settled.accountId);
@@ -821,13 +840,22 @@ function mergeFinal(model: SelfStatsModel, post: PostBattleData): void {
   }
   const killer =
     self && self.killerId != null && !self.alive
-      ? post.players.find((p) => p.accountId === self.killerId) ?? null
+      ? findPlayerByAccount(post.players, self.killerId) ?? null
       : null;
+  const killerIsBot = killer ? isAiName(killer.name) : false;
   model.final = {
     exp: self?.exp ?? post.selfExp ?? null,
     ribbons: self?.ribbons ?? [],
-    killerName: killer?.name ?? null,
+    // AI killer rows carry raw `:Name:` / `IDS_*` keys — report the unified
+    // bot label (when the host provided one) and flag the row so every host
+    // can render its own localized label instead of leaking the internal key.
+    killerName: killer
+      ? killerIsBot
+        ? botLabel ?? null
+        : killer.name
+      : null,
     killerShipId: killer?.shipId ?? null,
+    killerIsBot,
     myKills: killedPlayers.map((p) => ({
       name: p.name,
       shipId: p.shipId,

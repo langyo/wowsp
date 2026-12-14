@@ -1,7 +1,7 @@
 /**
  * The rail's KEPT 刷新 button — asserted on the view's REAL rendered output
  * (server-side rendered, so the assertion reads the markup the app ships, not
- * a copy of the JSX), plus the status message its press posts.
+ * a copy of the JSX), plus the rescan wiring behind its press.
  *
  * WHY a whole-file suite: the earlier pin quoted JSX lines out of
  * `ReplayView.tsx`, which cannot see a label being dropped — the accessible
@@ -10,14 +10,13 @@
  *
  *  - `MUT:rail-button-aria` renders the REAL view and requires a real
  *    `<button>` in the rail carrying the rail's own accessible name;
- *  - `MUT:rail-message-lost` drives both branches of the rescan's reporter
- *    and requires the row to say what happened — a landed rescan names the
- *    count, a failed one speaks its own sentence (never the control's label
- *    with a cause glued on) — and to die with the page.
+ *  - `MUT:rail-refresh-wiring` checks the button still calls `onRefresh`,
+ *    which reloads the rail through `parser.refreshAll()` — the rescan the
+ *    control exists for.
  *
  * Everything the view drags in (parser, holographic map, the decoder stack) is
  * stubbed to a render-nothing component or a plain object: this suite is about
- * the rail's chrome and the corner, not about replay decoding.
+ * the rail's chrome, not about replay decoding.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount } from "@vue/test-utils";
@@ -144,7 +143,7 @@ function elementTagFor(html: string, label: string): string {
   return (tag ?? "").toLowerCase();
 }
 
-describe("rail refresh button + status message", () => {
+describe("rail refresh button", () => {
   it("MUT:rail-button-aria — the kept 刷新 control is a real button with its own accessible name", async () => {
     const html = await renderView();
 
@@ -190,60 +189,26 @@ describe("rail refresh button + status message", () => {
     for (const label of labels) expect(label).toMatch(/^replay\./);
   });
 
-  it("MUT:rail-message-lost — the rail's rescan reports success and failure", async () => {
-    const { useStatusMessage, useStatusMessages } = await import("@celestia-island/hikari");
-    const { mount } = await import("@vue/test-utils");
-    const { nextTick } = await import("vue");
-
-    // The view's reporter, mirrored branch-for-branch.
-    const dial: { post: (f: string | null) => void } = { post: () => undefined };
-    const page = mount({
-      render: () => null,
-      setup() {
-        const status = useStatusMessage("replay.rail");
-        dial.post = (failure) => {
-          status.set(
-            failure
-              ? { state: "error", text: `railRescanFailed:${failure}` }
-              : { state: "info", text: "railRescanned:3" },
-          );
-        };
-        return () => null;
-      },
-    });
-    const row = () =>
-      useStatusMessages().messages.value.find((m) => m.source === "replay.rail");
-
-    dial.post(null);
-    await nextTick();
-    expect(row()?.state).toBe("info");
-    expect(row()?.text).toContain("3");
-
-    dial.post("scan refused");
-    await nextTick();
-    expect(row()?.state).toBe("error");
-    expect(row()?.text).toContain("scan refused");
-
-    page.unmount();
-    await nextTick();
-    expect(row()).toBeUndefined();
-
-    // The view wires BOTH branches of `reload` through the reporter, and the
-    // failure branch speaks its own sentence: `replay.refresh` is the
-    // control's label, and "Refresh · <error>" was a caption, not a report.
+  it("MUT:rail-refresh-wiring — the kept 刷新 control reloads the rail", async () => {
+    // The refresh control is the only "I just copied a replay in" path the
+    // rail keeps: its click must still reach `onRefresh`, which must still
+    // run `parser.refreshAll()` in `reload`.
     const { readFileSync } = await import("node:fs");
     const { dirname, join } = await import("node:path");
     const { fileURLToPath } = await import("node:url");
     const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "ReplayView.tsx"), "utf-8");
-    expect(source).toContain('useStatusMessage("replay.rail")');
-    const reloadBody = source.slice(source.indexOf("async function reload()")).slice(0, 400);
-    expect(reloadBody).toContain("postRailMessage(null)");
-    expect(reloadBody).toContain("postRailMessage(ipcErrorText(e))");
-    const poster = source.slice(
-      source.indexOf("function postRailMessage"),
-      source.indexOf("function postRailMessage") + 700,
+    const buttonAt = source.indexOf('ariaLabel={t("replay.refresh")}');
+    expect(buttonAt, "the refresh control exists").toBeGreaterThan(-1);
+    const button = source.slice(source.lastIndexOf("<HkButton", buttonAt), buttonAt + 80);
+    expect(button, "the control is wired to the rescan handler").toContain(
+      "onClick={() => void onRefresh()}",
     );
-    expect(poster).toContain('t("replay.railRescanFailed"');
-    expect(poster).not.toContain('t("replay.refresh")');
+    const reloadBody = source.slice(
+      source.indexOf("async function reload()"),
+      source.indexOf("async function reload()") + 400,
+    );
+    expect(reloadBody, "the reload still rescans every client's replays").toContain(
+      "parser.refreshAll()",
+    );
   });
 });

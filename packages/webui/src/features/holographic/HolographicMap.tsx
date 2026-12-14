@@ -213,6 +213,7 @@ import {
   entityShipVariantEpoch,
   entityShipVariantFor,
 } from "@/features/replay/entityShipVariant";
+import { runtimeShipEpoch } from "@/features/replay/runtimeShipIdentity";
 import type {
   AchievementEvent,
   ArenaPlayer,
@@ -251,7 +252,11 @@ import type {
 // different local name.
 import { api as rpcApi, foldDamageStats } from "@/api";
 import { STATIC_REPORT_READ_TIMEOUT_MS as DEBUG_READ_TIMEOUT_MS } from "@/api/modules/decision";
-import { parsePostBattle } from "@/features/replay/postBattle";
+import {
+  findPlayerByAccount,
+  parsePostBattle,
+  sameAccountId,
+} from "@/features/replay/postBattle";
 import LoadingNote from "@/components/base/LoadingNote";
 import { AI_NAME, fetchRosterStatsByNames, type RosterStat } from "@/composables/useRosterStats";
 import { shipLiveStats, tierRoman } from "@/features/replay/shipLiveStats";
@@ -704,6 +709,9 @@ export default defineComponent({
      *  values carry real side semantics, so hostile warships tint red like
      *  anywhere else (see utils/modeColors' isOperationBattle). */
     operation: { type: Boolean, default: false },
+    /** Tutorial/sandbox PvE (LOW_LVL_OPERATION / FIRST_BATTLE family): two-team
+     *  layout, but the kill feed gates its scripted waves like an operation. */
+    tutorialPve: { type: Boolean, default: false },
     /** Ship encyclopedia (shipId → ShipInfo). Used to resolve tier/nation/type
      *  for per-ship model loading + tier-based fallback when a model is missing. */
     encyclopedia: { type: Object as () => Map<number, ShipInfo>, default: () => new Map() },
@@ -1631,34 +1639,34 @@ const RECORDED_DOLLY_MIN = -40;
     const killerRosterIdOf = computed<((v: VehicleEntry) => number | null) | null>(() => {
       const pb = pbData.value;
       if (!pb?.players) return null;
-      const pbByAccount = new Map<number, (typeof pb.players)[number]>();
       const pbByName = new Map<string, (typeof pb.players)[number]>();
       for (const p of pb.players) {
-        if (p.accountId) pbByAccount.set(p.accountId, p);
         const n = (p.name ?? "").trim().toLowerCase();
         if (n) pbByName.set(n, p);
       }
-      const vehicleByAccount = new Map<number, VehicleEntry>();
       const vehicleByName = new Map<string, VehicleEntry>();
       for (const v of props.vehicles) {
-        if (v.id) vehicleByAccount.set(v.id, v);
         const n = (v.name ?? "").trim().toLowerCase();
         if (n) vehicleByName.set(n, v);
       }
+      // Account ids are signed 32-bit on the wire: match through
+      // sameAccountId (exact first, unsigned-32 fallback), never `===`.
+      const vehicleOfAccount = (id: number | null | undefined): VehicleEntry | undefined =>
+        id == null ? undefined : props.vehicles.find((x) => sameAccountId(x.id, id));
       const vehicleOfPb = (p: (typeof pb.players)[number] | undefined): VehicleEntry | null =>
-        (p?.accountId ? vehicleByAccount.get(p.accountId) : undefined) ??
+        vehicleOfAccount(p?.accountId) ??
         (p ? vehicleByName.get((p.name ?? "").trim().toLowerCase()) ?? null : null);
       return (v: VehicleEntry) => {
         const victim =
-          (v.id ? pbByAccount.get(v.id) : undefined) ??
+          findPlayerByAccount(pb.players, v.id) ??
           pbByName.get((v.name ?? "").trim().toLowerCase());
         const killerId = victim?.killerId;
         if (killerId == null) return null;
         // killerId is an account id — land it back on the roster (direct
-        // id hit first, then the pb name bridge).
+        // signed/unsigned id hit first, then the pb name bridge).
         const killerVehicle =
-          vehicleByAccount.get(killerId) ??
-          vehicleOfPb(pbByAccount.get(killerId));
+          vehicleOfAccount(killerId) ??
+          vehicleOfPb(findPlayerByAccount(pb.players, killerId));
         return killerVehicle?.id ?? null;
       };
     });
@@ -2039,7 +2047,7 @@ const RECORDED_DOLLY_MIN = -40;
     const selfTeam = computed(() => {
       const pb = ctx.pbCache;
       if (!pb?.players || pb.selfId == null) return null;
-      return pb.players.find((p) => p.accountId === pb.selfId)?.team ?? null;
+      return findPlayerByAccount(pb.players, pb.selfId)?.team ?? null;
     });
     const capZones = computed(() => {
       const zones = props.trajectories.filter((t) => {
@@ -3988,6 +3996,37 @@ const RECORDED_DOLLY_MIN = -40;
       },
       { immediate: true },
     );
+    /** Patch late-resolved runtime ship names into kill cards already in the
+     *  feed (e.g. a 15.11 event hull registered after its card fired). New
+     *  cards read the updated DB through markerUpdate/actorBuild; the rebuild
+     *  below also recreates the feed at the current playhead. */
+    function refreshKillFeedShipLabels(): void {
+      if (!feed.value.some((e) => e.kind === "kill" && e.killerShipId != null)) return;
+      let changed = false;
+      const next = feed.value.map((e) => {
+        if (e.kind !== "kill" || e.killerShipId == null) return e;
+        const kinfo = props.encyclopedia.get(e.killerShipId);
+        const off = shipOfflineEntry(e.killerShipId);
+        const name =
+          shipNameFromOfflineDb(e.killerShipId, dataLanguage.value) ?? kinfo?.name ?? "";
+        const type = kinfo?.type ?? off?.type ?? null;
+        if (name === e.killerShipName && type === e.killerShipType) return e;
+        changed = true;
+        return {
+          ...e,
+          killerShipName: name || e.killerShipName,
+          killerShipType: type ?? e.killerShipType,
+        };
+      });
+      if (changed) feed.value = next;
+    }
+    // Runtime GameParams identities (unknown/new ships, e.g. shipId 3321837392
+    // → "NY Gascogne"): refresh kill cards and rebuild labels/markers so both
+    // the map and the feed pick the late registration up.
+    watch(runtimeShipEpoch, () => {
+      refreshKillFeedShipLabels();
+      if (ready.value) scheduleRebuild();
+    });
 
     // Recompute markers whenever the scrubber moves. The decision layer
     // rides the same playhead path (throttled internally; covers RAF
@@ -4762,7 +4801,7 @@ const RECORDED_DOLLY_MIN = -40;
         const pb = pbData.value;
         const selfTeam =
           pb?.selfId != null
-            ? (pb.players.find((p) => p.accountId === pb.selfId)?.team ?? null)
+            ? (findPlayerByAccount(pb.players, pb.selfId)?.team ?? null)
             : null;
         const winnerText =
           winnerTeam != null && selfTeam != null
@@ -4790,7 +4829,7 @@ const RECORDED_DOLLY_MIN = -40;
         const recorderPb = pbData.value;
         const recorderSelfRow =
           recorderPb?.selfId != null
-            ? (recorderPb.players.find((p) => p.accountId === recorderPb.selfId) ?? null)
+            ? (findPlayerByAccount(recorderPb.players, recorderPb.selfId) ?? null)
             : null;
         const recorderRibbons: PlaybackRecorderRibbon[] = (
           recorderSelfRow?.ribbons ?? []

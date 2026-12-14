@@ -1,0 +1,8 @@
+/* Kill-feed card variants local to HoloEventFeed (the base .holo-map__kill
+   grid lives in HolographicMap.scss). A victim-only sink has no killer side
+   and no "sank" verb: the localized shipSunk label takes the verb column
+   and the victim spans the rest. Double class keeps this rule ahead of the
+   base grid regardless of stylesheet import order. */
+.holo-map__kill.holo-map__kill--victimOnly {
+  grid-template-columns: auto 1fr;
+}

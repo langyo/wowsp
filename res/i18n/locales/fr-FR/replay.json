@@ -730,7 +730,8 @@
       "detect": "Discrétion",
       "vis": "Visibilité météo"
     },
-    "visValue": "évolue avec la météo"
+    "visValue": "évolue avec la météo",
+    "notApplicable": "Non applicable à ce navire"
   },
   "moveAdvice": {
     "toggle": "Conseils de déplacement IA",

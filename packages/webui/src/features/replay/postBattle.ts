@@ -25,6 +25,13 @@
  *  - 14.x-era replays carry a 485-entry array where the SAME fields sit 15
  *    positions earlier (exp 389, killer 393, damage 411) — the 15.2 client
  *    inserted its field block before `exp`. See LEGACY_LAYOUT_MAX_LEN below.
+ *  - 13.x-era replays carry a 468-entry array (clients 13.0.1 / 13.3.0):
+ *    the two verified late fields sit still earlier — exp 378, killer 382.
+ *    The layout's damage slot does NOT follow the same offset and stays
+ *    unpinned (the legacy read is kept so nothing regresses by guesswork);
+ *    see THIRTEEN_LAYOUT_MAX_LEN. The 14.x rule misread these at 393, so a
+ *    valid killer id surfaced as a numeric XP-like value and the kill feed
+ *    read `?`.
  *  - 15.2–15.9 arrays (500..549, 538 on 15.8/15.9) are the baseline and
  *    read unshifted.
  *
@@ -39,7 +46,11 @@
  *   [404/416] base exp        [408/420] killer account id (0 = no killer)
  *   [412/424] scouting damage [426/438] battle damage
  *   (slashed pairs: 15.2–15.9 baseline first, 15.10+ second; the 14.x
- *   layout sits another 15 fields earlier than either.)
+ *   layout sits another 15 fields earlier than either; the 13.x exp/killer
+ *   pair sits at 378/382. Killer ids are SIGNED 32-bit account ids: 0 is
+ *   the survivor sentinel, human ids are positive in the corpus, and PvE /
+ *   event AI rows are keyed by negative signed ids — compare with
+ *   `sameAccountId`.)
  *
  * History: the first implementation guessed the ribbon counters from a
  * replay corpus without the layout table and read first-spotting counts
@@ -67,10 +78,11 @@ export interface PostBattlePlayer {
   /** Remaining-HP percent (0..100) — remained HP (20) / max HP (15). */
   hpRatio: number | null;
   /** Killer player accountId (index 408; 420 on 15.10+, 393 on the
-   *  pre-15.2 layout) — null when the ship survived. The wire carries the
-   *  game's 0 "no killer" sentinel (never null); only a POSITIVE account id
-   *  counts as a kill, so the sentinel is normalized away here (see the
-   *  parse comment). */
+   *  pre-15.2 layout, 382 on 13.x) — null when the ship survived. The wire
+   *  carries the game's 0 "no killer" sentinel (never null); any non-zero
+   *  signed account id counts as a kill (PvE/event AI rows use negative
+   *  signed ids), so only 0 is normalized away here. Compare through
+   *  `sameAccountId` (signed first, unsigned-32 fallback). */
   killerId: number | null;
   /** Settlement base exp (index 404; 416 on 15.10+, 389 on 14.x) — bots
    *  report 0; null when the array is too short (older client layouts). */
@@ -86,6 +98,15 @@ export interface PostBattlePlayer {
  *  485..538 gap — no intermediate layout is known, and one landing in
  *  486..499 would misread as legacy (shifted-late, values likely null/0). */
 const LEGACY_LAYOUT_MAX_LEN = 500;
+/** 13.x-era arrays (468 entries on clients 13.0.1 / 13.3.0) vs the 14.x
+ *  ones (485): the 480 cap sits in the 468..485 gap — no intermediate
+ *  layout is known. Below this cap the verified late indices are exp 378
+ *  and killer 382; the other late fields keep their existing reads because
+ *  the 13.x damage slot does not follow the same offset. */
+const THIRTEEN_LAYOUT_MAX_LEN = 480;
+/** Verified 13.x late-field slots (two restored 468-entry captures). */
+const THIRTEEN_EXP_INDEX = 378;
+const THIRTEEN_KILLER_INDEX = 382;
 /** 15.10+ arrays (550 entries on client 15.10.0.13533378) widened the table
  *  again: a second LATE_INDEX_SHIFT_1510-field block precedes `exp`, so the
  *  late fields sit that many positions LATER. Arrays in the 500..549 gap
@@ -170,6 +191,10 @@ export function parsePostBattle(raw: string | null): PostBattleData | null {
       // on 15.10 replays. Detect by length and shift the late fields;
       // everything below the block (name, team, ship, HP, frags, ribbons)
       // keeps its index either way.
+      // 13.x (468 entries) precedes the 14.x block: only exp/killer are
+      // pinned there (378/382); damage keeps the legacy read until a data
+      // pass pins its slot.
+      const isThirteen = arr.length < THIRTEEN_LAYOUT_MAX_LEN;
       const lateShift =
         arr.length >= LATE_LAYOUT_1510_MIN_LEN
           ? LATE_INDEX_SHIFT_1510
@@ -178,6 +203,8 @@ export function parsePostBattle(raw: string | null): PostBattleData | null {
             : 0;
       const late = (i: number): number =>
         i >= LATE_SHIFT_MIN_INDEX ? i + lateShift : i;
+      const expIndex = isThirteen ? THIRTEEN_EXP_INDEX : late(404);
+      const killerIndex = isThirteen ? THIRTEEN_KILLER_INDEX : late(408);
       const sum = (idx: readonly number[]): number => {
         let acc = 0;
         for (const i of idx) {
@@ -196,22 +223,25 @@ export function parsePostBattle(raw: string | null): PostBattleData | null {
         maxHp != null && remained != null ? Math.max(0, Math.round(maxHp - remained)) : 0;
       const hpRatio =
         maxHp != null && remained != null && maxHp > 0 ? (remained / maxHp) * 100 : null;
-      // Killer attribution (index 408 on the 15.2–15.9 baseline; 393 on
-      // 14.x, 420 on 15.10+). The wire carries the game's 0 sentinel for
-      // SURVIVORS — never null: verified on client 15.9 replay
-      // 20261026_183956_PBSD107-Jervis_41_Conquest (24/24 playersPublicInfo
-      // rows non-null, 7 of them exactly 0; every sunk row carries a
-      // positive account id). Account ids start at 1, so only a positive
-      // value is a killer; 0 (or any other non-positive value) must become
-      // null BEFORE any consumer sees it. Left as 0,
+      // Killer attribution (408 on the 15.2–15.9 baseline; 393 on 14.x,
+      // 382 on 13.x, 420 on 15.10+). The wire carries the game's 0 sentinel
+      // for SURVIVORS — never null: verified on client 15.9 replay
+      // 20261026_183956_PBSD107-Jervis_41_Conquest (24/24 rows non-null, 7
+      // exactly 0; every sunk row carries a non-zero account id). Account
+      // ids are SIGNED 32-bit values: human rows are keyed positively even
+      // above 2^31 (e.g. 3020905244), while PvE/event AI rows are keyed by
+      // negative signed ids (e.g. -3801112546) and the killer field carries
+      // that same signed value (233/233 negative killer values in the
+      // 189-replay corpus match a negative row key directly). Keep any
+      // non-zero signed id; only 0 is the survivor sentinel. Left as 0,
       // shipHp.ts::inferDarkDeaths reads the row as a definitive sink and
-      // puts every survivor's death at its last observed moment — the
-      // replay's final frame — which is the whole-roster-sunk bug. (Negative
-      // values DO reach the wire on real captures — two's-complement ids
-      // above 2^31 appear as e.g. -3554201467 — so those sunk rows normalize
-      // to null as well: a known attribution gap, separate from the layout.)
-      const rawKiller = num(late(408));
-      const killerId = rawKiller != null && rawKiller > 0 ? rawKiller : null;
+      // stamps every survivor's death at its last observed moment (the
+      // whole-roster-sunk bug); dropping negative ids made every AI kill
+      // resolve to `?` and hid AI-killed dark deaths. Two's-complement
+      // spellings of one id can differ across rows/captures, so consumers
+      // compare through `sameAccountId`.
+      const rawKiller = num(killerIndex);
+      const killerId = rawKiller != null && rawKiller !== 0 ? rawKiller : null;
       players.push({
         accountId: Number(pidStr) || 0,
         name: typeof arr[1] === "string" ? (arr[1] as string) : `#${pidStr}`,
@@ -224,7 +254,7 @@ export function parsePostBattle(raw: string | null): PostBattleData | null {
         frags: num(32) ?? 0,
         hpRatio,
         killerId,
-        exp: num(late(404)),
+        exp: num(expIndex),
         ribbons: RIBBON_SOURCES.map(
           ([key, idx]): PostBattleRibbon => ({ key, value: sum(idx) }),
         ).filter((x) => x.value > 0),
@@ -258,27 +288,75 @@ export function parsePostBattle(raw: string | null): PostBattleData | null {
   };
 }
 
-/** First post-battle row matching an AI-controlled victim hull, for the
- *  replay kill feed's killer resolution: operations (行动) field hostile
- *  waves the arena roster never lists (an op roster covers the player team
- *  only — the waves spawn mid-battle), so the replay side cannot join by
- *  nickname. The ship's GameParams id plus an AI-shaped name (`:bot:` fill /
- *  `IDS_*` / `#` text keys — a human nickname is never shaped like either)
- *  is the whole signature. `victimIsEnemy` + the recorder's team slot keep a
- *  same-hull human row on the other side from absorbing the join. Undefined
- *  when no row qualifies — the caller keeps its "?" killer. */
+/** Whether two account ids name the same player. The wire mixes signed and
+ *  unsigned 32-bit spellings of one account id across clients/captures
+ *  (two's-complement values above 2^31, and negative-keyed PvE/event AI
+ *  rows beside positive-keyed human rows), so comparisons try the exact
+ *  signed value first and then the unsigned-32 view. Null/undefined never
+ *  match anything. */
+export function sameAccountId(
+  a: number | null | undefined,
+  b: number | null | undefined,
+): boolean {
+  if (a == null || b == null) return false;
+  return a === b || (a >>> 0) === (b >>> 0);
+}
+
+/** First row in `players` whose accountId matches `accountId` under
+ *  `sameAccountId` (exact signed match first, then unsigned-32 fallback).
+ *  Use this instead of `players.find((p) => p.accountId === id)` for
+ *  killer/victim joins: ids are signed 32-bit on the wire. */
+export function findPlayerByAccount<T extends { accountId: number }>(
+  players: readonly T[],
+  accountId: number | null | undefined,
+): T | undefined {
+  if (accountId == null) return undefined;
+  return (
+    players.find((p) => p.accountId === accountId) ??
+    players.find((p) => sameAccountId(p.accountId, accountId))
+  );
+}
+
+/** Post-battle row matching an AI-controlled victim hull, for the replay
+ *  kill feed's killer resolution: operations (行动) and PvE waves field
+ *  hostile units the arena roster never lists (an op roster covers the
+ *  player team only — waves spawn mid-battle), so the replay side cannot
+ *  join by nickname. The ship's GameParams id plus an AI-shaped name
+ *  (`:bot:` fill / `IDS_*` / `#` text keys — a human nickname is never
+ *  shaped like either) is the whole signature. `victimIsEnemy` + the
+ *  recorder's team slot keep a same-hull human row on the other side from
+ *  absorbing the join.
+ *
+ *  Wave rows share hulls, so the old first-match join could land on a
+ *  SURVIVOR of the same hull and lose the killer (`?`). Prefer a row that
+ *  actually sank (`alive === false`), then one carrying a killer id; when
+ *  `consumed` is passed, skip rows an earlier sink of the same hull
+ *  already consumed so repeated sink events get distinct sunk rows.
+ *  Undefined when no row qualifies — the caller renders a victim-only
+ *  entry instead of a `?` killer. */
 export function findNpcVictimRow(
   players: readonly PostBattlePlayer[],
   shipId: number,
   victimIsEnemy: boolean,
   selfTeam: 0 | 1 | 2 | null,
+  consumed?: ReadonlySet<number>,
 ): PostBattlePlayer | undefined {
-  return players.find(
+  const candidates = players.filter(
     (p) =>
       p.shipId === shipId &&
       isAiName(p.name) &&
       (selfTeam == null ||
         p.team == null ||
         (p.team === selfTeam) !== victimIsEnemy),
+  );
+  if (candidates.length === 0) return undefined;
+  const sunk = candidates.filter((p) => !p.alive);
+  const pool = sunk.length > 0 ? sunk : candidates;
+  const unused = consumed ? pool.filter((p) => !consumed.has(p.accountId)) : pool;
+  return (
+    unused.find((p) => p.killerId != null) ??
+    unused[0] ??
+    pool.find((p) => p.killerId != null) ??
+    pool[0]
   );
 }

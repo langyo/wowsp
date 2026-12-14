@@ -628,6 +628,51 @@ describe("buildSelfStats", () => {
     expect(m!.dealt.find((r) => r.name === "Victim")!.killed).toBe(true);
   });
 
+  it("maps an AI killer row to the unified bot label and resolves negative/unsigned killer ids", () => {
+    const mk = (name: string, team: number, shipId: number, damage: number, alive: boolean, killerId: number | null): unknown[] => {
+      const a: unknown[] = new Array(550).fill(0);
+      a[1] = name; a[6] = team; a[7] = shipId; a[9] = "asia";
+      a[15] = 50000; a[20] = alive ? 20000 : 0; a[21] = alive;
+      a[420] = killerId; a[438] = damage;
+      return a;
+    };
+    // 1) self sunk by an AI wave whose account id is the negative signed key.
+    const stream = baseStream();
+    stream.trajectories = [];
+    stream.shotKills = [];
+    stream.arenaPlayers = [];
+    stream.damageStats = [{ time: 3, weapon: 1, category: 0, count: 2, total: 800 }];
+    stream.battleResults = JSON.stringify({
+      accountDBID: 77,
+      playersPublicInfo: {
+        77: mk("Me", 0, 101, 51938, false, -3801112546),
+        "-3801112546": mk("IDS_OP_12_ENEMY_WAVE_ADD_5", 1, 103, 8000, false, null),
+      },
+    });
+    const ai = buildSelfStats({ stream, roster: ROSTER, dataLang: "en-US", botLabel: "Bot" });
+    expect(ai!.final!.killerIsBot).toBe(true);
+    expect(ai!.final!.killerName).toBe("Bot");
+    expect(ai!.final!.killerShipId).toBe(103);
+    expect(JSON.stringify(ai!.final)).not.toContain("IDS_");
+
+    // 2) two's-complement spelling: killer field negative, row key positive.
+    const stream2 = baseStream();
+    stream2.trajectories = [];
+    stream2.shotKills = [];
+    stream2.arenaPlayers = [];
+    stream2.damageStats = [{ time: 3, weapon: 1, category: 0, count: 2, total: 800 }];
+    stream2.battleResults = JSON.stringify({
+      accountDBID: 77,
+      playersPublicInfo: {
+        77: mk("Me", 0, 101, 51938, false, -740765829),
+        3554201467: mk("Killer", 1, 103, 8000, true, null),
+      },
+    });
+    const unsigned = buildSelfStats({ stream: stream2, roster: ROSTER, dataLang: "en-US", botLabel: "Bot" });
+    expect(unsigned!.final!.killerIsBot).toBe(false);
+    expect(unsigned!.final!.killerName).toBe("Killer");
+  });
+
   it("exposes the server's spotting and potential damage on the main model", () => {
     // receiveDamageStat also carries categories 2 (spotting) / 3 (potential
     // "agro") — server truth the per-hit attribution cannot reconstruct.

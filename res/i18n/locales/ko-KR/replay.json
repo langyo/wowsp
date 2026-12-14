@@ -730,7 +730,8 @@
       "detect": "은폐권",
       "vis": "날씨 가시거리"
     },
-    "visValue": "날씨에 따라 실시간 변동"
+    "visValue": "날씨에 따라 실시간 변동",
+    "notApplicable": "이 함선에는 해당되지 않음"
   },
   "moveAdvice": {
     "toggle": "AI 기동 조언",

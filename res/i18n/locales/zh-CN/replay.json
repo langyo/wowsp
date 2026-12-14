@@ -730,7 +730,8 @@
       "detect": "隐蔽圈",
       "vis": "天气能见度"
     },
-    "visValue": "随天气实时变化"
+    "visValue": "随天气实时变化",
+    "notApplicable": "不适用于该舰船"
   },
   "moveAdvice": {
     "toggle": "AI 走位建议",

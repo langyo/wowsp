@@ -80,6 +80,10 @@ export interface HoloMapDataProps {
    *  scenario team slots, so every ship renders on the ally tint and the
    *  team splits collapse to one side. */
   operation: boolean;
+  /** Tutorial/sandbox PvE (LOW_LVL_OPERATION / FIRST_BATTLE family): keeps
+   *  the two-team layout but gates scripted/bot victims out of the kill feed
+   *  like an operation (see killFeedAttribution.ts). */
+  tutorialPve?: boolean;
   /** Artillery launches (receiveArtilleryShots on the avatar). */
   shellLaunches: ShellLaunchEvent[];
   /** World-space shell impacts (receiveExplosions on the avatar). */
@@ -672,6 +676,10 @@ export interface MapInternals extends MapInternalsDeps {
   achPtr: number;
   /** Entity ids already reported as sunk (avoid double-counting). */
   reportedSinks: Set<number>;
+  /** Sunk post-battle victim rows already consumed by an earlier sink feed
+   *  entry — repeated sinks of one hull consume distinct sunk rows where the
+   *  payload offers them (see killFeedAttribution.ts). Cleared with actors. */
+  consumedVictimRows: Set<number>;
   /** Per-zone capture simulator state (see capSimulator.ts). */
   capSim: Map<number, CapSimState>;
 
@@ -784,6 +792,7 @@ export function createMapInternals(deps: MapInternalsDeps): MapInternals {
     chatPtr: 0,
     achPtr: 0,
     reportedSinks: new Set(),
+    consumedVictimRows: new Set(),
     capSim: new Map(),
     labelSlotEls: new Map(),
     labelContentAt: -Infinity,
@@ -957,6 +966,7 @@ export function clearActors(ctx: MapInternals) {
   ctx.allyScore.value = 0;
   ctx.enemyScore.value = 0;
   ctx.reportedSinks.clear();
+  ctx.consumedVictimRows.clear();
   ctx.feed.value = [];
   ctx.chatPtr = 0;
   ctx.achPtr = 0;
