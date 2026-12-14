@@ -733,6 +733,16 @@
     "visValue": "varía con el clima",
     "notApplicable": "No aplicable a este barco"
   },
+  "tasks": {
+    "title": "Misiones",
+    "primary": "Misiones principales",
+    "secondary": "Misiones secundarias",
+    "completed": "Completada",
+    "failed": "Fallida",
+    "collapse": "Contraer lista de misiones",
+    "expand": "Expandir lista de misiones",
+    "untitled": "Misión sin título"
+  },
   "moveAdvice": {
     "toggle": "Consejos de movimiento IA",
     "portableUnavailable": "La inferencia IA no está disponible en esta compilación. Instala la versión completa para usar los consejos de movimiento.",

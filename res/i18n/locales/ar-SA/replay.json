@@ -733,6 +733,16 @@
     "visValue": "live, follows the weather",
     "notApplicable": "لا ينطبق على هذه السفينة"
   },
+  "tasks": {
+    "title": "المهام",
+    "primary": "المهام الرئيسية",
+    "secondary": "المهام الثانوية",
+    "completed": "مكتملة",
+    "failed": "فشلت",
+    "collapse": "طي قائمة المهام",
+    "expand": "توسيع قائمة المهام",
+    "untitled": "مهمة بلا اسم"
+  },
   "moveAdvice": {
     "toggle": "AI movement advice",
     "portableUnavailable": "AI inference is unavailable in this build. Install the full version to use movement advice.",

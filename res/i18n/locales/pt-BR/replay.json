@@ -733,6 +733,16 @@
     "visValue": "live, follows the weather",
     "notApplicable": "Não aplicável a este navio"
   },
+  "tasks": {
+    "title": "Missões",
+    "primary": "Missões principais",
+    "secondary": "Missões secundárias",
+    "completed": "Concluída",
+    "failed": "Falhou",
+    "collapse": "Recolher lista de missões",
+    "expand": "Expandir lista de missões",
+    "untitled": "Missão sem nome"
+  },
   "moveAdvice": {
     "toggle": "AI movement advice",
     "portableUnavailable": "AI inference is unavailable in this build. Install the full version to use movement advice.",

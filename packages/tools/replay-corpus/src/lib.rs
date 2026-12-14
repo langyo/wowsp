@@ -1155,6 +1155,7 @@ mod tests {
             arena_players: Vec::new(),
             weather_transitions: Vec::new(),
             weather_notifications: Vec::new(),
+            battle_tasks: Vec::new(),
             vehicle_builds: Vec::new(),
             shield_damage_events: Vec::new(),
             shield_state_events: Vec::new(),

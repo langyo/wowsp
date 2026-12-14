@@ -104,6 +104,10 @@ const ENTITY_TYPE_VEHICLE: i16 = 2;
 /// order, confirmed against the 15.8.0 `entities.xml`). Smoke clouds are real
 /// entities: created when emission starts and despawned on dissipation.
 const ENTITY_TYPE_SMOKE_SCREEN: i16 = 4;
+/// BattleLogic entity type id (spec index 11 in the ClientServerEntities
+/// order). Its `state` nested-property stream carries operation/scenario
+/// battle tasks (`state.tasks`) and global weather.
+const ENTITY_TYPE_BATTLE_LOGIC: i16 = 11;
 /// NestedPropertyUpdate (0x23): nested property blob updates, used by
 /// capture zones (InteractiveZone — type 13 pre-14.5.0, 14 after) to stream
 /// their live capture progress (0..1 fraction at the tail of the payload).
@@ -227,6 +231,10 @@ struct LayoutProfile {
     /// SHIELD_STATE's parent), resolved BY NAME from the version's property
     /// table; `None` when no table is pinned for the version.
     state_property_index: Option<u8>,
+    /// 15.11+ BattleLogic nested-property layout for `state.tasks` (the
+    /// operation/scenario battle-task stream). `None` on versions without an
+    /// exact-minor pin (or Lesta): `battle_tasks` then stays empty.
+    battle_logic_state: Option<crate::layout_tables::BattleLogicStateRow>,
     /// The arena's initial state broadcast (onArenaStateReceived) — the
     /// authoritative ship-entity → team/player mapping. `None` when the
     /// version's exposed id isn't pinned (>0); the arena player list then
@@ -364,6 +372,11 @@ pub struct DecodedReplay {
     /// Global-weather approach warnings (the same nested-property stream):
     /// one weather id + the battle second it fires at.
     pub weather_notifications: Vec<wowsp_tauri_shared::WeatherNotification>,
+    /// Operation/scenario battle-task timeline (`BattleLogic.state.tasks`,
+    /// NestedPropertyUpdate 0x23): full task snapshots in time order — one
+    /// per add or field change. Empty on non-operation battles and on
+    /// versions without a pinned BattleLogic nested layout.
+    pub battle_tasks: Vec<wowsp_tauri_shared::BattleTaskEvent>,
     /// Recorder control-input timeline (CruiseState, 0x32) — engine telegraph
     /// and rudder presets (experiment E2). Recorder-scoped, like `camera`.
     pub cruise: Vec<wowsp_tauri_shared::CruiseSample>,
@@ -445,6 +458,11 @@ pub struct DecodedReplay {
 struct RawNestedProperty {
     time: f32,
     entity_id: i32,
+    /// `NestedPropertyUpdate` byte 4: 1 = array slice (SetRange) update,
+    /// 0 = SetKey / SetElement scalar update. Existing capture-progress /
+    /// weather / shield consumers ignore it; the BattleLogic task decoder
+    /// uses it to tell task-array appends from element field updates.
+    is_slice: bool,
     payload: Vec<u8>,
 }
 
@@ -639,6 +657,11 @@ fn build_layout_profile(
         } else {
             None
         },
+        battle_logic_state: if !lesta {
+            crate::layout_tables::battle_logic_state_for(version_key)
+        } else {
+            None
+        },
         lesta,
     }
 }
@@ -799,6 +822,7 @@ mod frames;
 mod payloads;
 mod pickle;
 mod property_tables;
+mod tasks;
 
 pub use build::{
     ShipConfigRaw, VehicleBuildRaw, decode_ship_config_blob, decode_ship_config_blob_auto,

@@ -1,4 +1,5 @@
 use super::build::decode_vehicle_build;
+use super::tasks::TaskTimelineDecoder;
 use super::*;
 /// Hostile-stream budget: how many distinct entities the frame walk may
 /// track. Real battles carry O(10²) entities; a synthetic EntityCreate
@@ -492,6 +493,35 @@ pub(super) fn walk_frames(
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
     }
+    // Operation/scenario battle tasks: the same nested-property stream carries
+    // the BattleLogic entity's `state.tasks` array (TASKS_STATE snapshots).
+    // Gated on the exact-minor BattleLogic layout pin; every other nested
+    // property on the entity (weather, key objects, markers, entities...) fails
+    // the path checks inside the decoder and is ignored. BattleLogic is unique
+    // in practice; a per-entity decoder map keeps the array-index bit widths
+    // correct if a stream ever carried two.
+    let mut battle_tasks: Vec<wowsp_tauri_shared::BattleTaskEvent> = Vec::new();
+    if let Some(layout) = profile.battle_logic_state {
+        let mut decoders: BTreeMap<i32, TaskTimelineDecoder> = BTreeMap::new();
+        for n in &nested {
+            if kinds.get(&n.entity_id).map(|k| k.entity_type) != Some(ENTITY_TYPE_BATTLE_LOGIC) {
+                continue;
+            }
+            decoders
+                .entry(n.entity_id)
+                .or_insert_with(|| TaskTimelineDecoder::new(layout))
+                .apply(n.time, n.is_slice, &n.payload);
+        }
+        battle_tasks = decoders
+            .into_values()
+            .flat_map(TaskTimelineDecoder::finish)
+            .collect();
+        battle_tasks.sort_by(|a, b| {
+            a.time
+                .partial_cmp(&b.time)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
     shield_markers.sort_by(|a, b| {
         a.time
             .partial_cmp(&b.time)
@@ -885,6 +915,7 @@ pub(super) fn walk_frames(
         arena_players,
         weather_transitions,
         weather_notifications,
+        battle_tasks,
         cruise,
         smoke_screens,
         recorder_vehicle,

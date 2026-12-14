@@ -1,0 +1,150 @@
+/* Operation/scenario mission board — top-left glass card under the range
+   button, same HUD palette as the weather badge. */
+.holo-map__tasks {
+  position: absolute;
+  top: 48px;
+  left: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: min(19rem, 46vw);
+  max-width: calc(100% - 24px);
+  padding: 6px 8px;
+  border: 1px solid var(--holo-hud-border);
+  border-radius: var(--radius-sm);
+  background: var(--holo-hud-bg);
+  box-shadow: var(--holo-hud-shadow);
+  color: var(--holo-hud-text);
+  font-size: var(--text-2xs);
+  pointer-events: auto;
+}
+
+.holo-map__tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.holo-map__tasks-ico {
+  flex: 0 0 auto;
+  color: var(--holo-hud-strong, var(--holo-hud-text));
+  opacity: 0.9;
+}
+
+.holo-map__tasks-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--holo-hud-strong, var(--holo-hud-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.holo-map__tasks-sub {
+  min-width: 0;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  color: var(--holo-hud-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.holo-map__tasks-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: min(42vh, 15rem);
+  /* Native scroller with the sanctioned suppression pair (no platform bar —
+     the overlay's glass card must not grow a chunky scrollbar). */
+  overflow-y: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+.holo-map__tasks-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.holo-map__tasks-label {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--holo-hud-dim);
+}
+
+.holo-map__task {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  line-height: 1.35;
+  color: var(--holo-hud-text);
+}
+
+.holo-map__task-ico {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--holo-hud-dim);
+}
+
+.holo-map__task-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.holo-map__task-meta {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--holo-hud-dim);
+  white-space: nowrap;
+  margin-top: 1px;
+}
+
+.holo-map__task--active .holo-map__task-ico {
+  color: #7dd3fc;
+}
+
+.holo-map__task--done {
+  .holo-map__task-ico { color: #4ade80; }
+  .holo-map__task-meta { color: #4ade80; }
+  .holo-map__task-text { opacity: 0.82; }
+}
+
+.holo-map__task--failed {
+  .holo-map__task-ico { color: #f87171; }
+  .holo-map__task-meta { color: #f87171; }
+  .holo-map__task-text { opacity: 0.72; }
+}
+/* Phones: the board opens collapsed (HoloTaskList.tsx); expanded it takes
+   most of the pane and overlays the transient kill feed rather than
+   shrinking the map. */
+@media (max-width: 767px) {
+  .holo-map__tasks {
+    top: 44px;
+    width: min(17rem, 76vw);
+  }
+
+  .holo-map__tasks-body {
+    max-height: min(38vh, 12rem);
+  }
+}

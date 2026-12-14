@@ -1170,6 +1170,37 @@ export interface IngameBuildsFrame {
 
 /** Decoded packet stream: entity trajectories plus battle-effect events.
  *  Mirrors `wowsp_tauri_shared::ReplayStream`. */
+/** One battle-task state snapshot from the replay's BattleLogic task stream
+ *  (operation/scenario primary & secondary missions). `time` is battle
+ *  seconds; the timeline carries a full snapshot whenever a task is added or
+ *  one of its fields changes. */
+export interface BattleTaskEvent {
+  /** Battle time of the change (seconds). */
+  time: number;
+  /** Stable position of the task in the replay's task array (when present). */
+  index?: number;
+  /** 1 = primary, 2 = secondary. */
+  category: number;
+  /** Task id (e.g. "OP_12_WW2_MAIN_TASK_1") — the primary text key suffix. */
+  id: string;
+  /** Fallback text key suffix (e.g. "SECONDARY_TASK_1_ESCORT_IN_TIME"). */
+  name: string;
+  /** Game task icon name (e.g. "icon_task_defend_ally"). */
+  icon: string;
+  /** 1 = in progress, 2 = success, 3 = failed. */
+  status: number;
+  /** Raw TaskType enum (0 no type, 1 counter, 2 timer, 3 countdown
+   *  (ReversedTimer), 4 progress bar, 5 single value). */
+  taskType: number;
+  startTime: number;
+  currentValue: number;
+  targetValue: number;
+  /** Extra threshold flag carried by the server row (0 when unset). */
+  targetValueAchieved?: number;
+  /** Battle time the task closed (0 / absent while open). */
+  closeTime?: number;
+}
+
 export interface ReplayStream {
   trajectories: EntityTrajectory[];
   /** Entity id of the recorder's own vehicle (the type-2 entity the avatar
@@ -1236,6 +1267,9 @@ export interface ReplayStream {
   weatherTransitions?: WeatherTransition[];
   /** Announced upcoming weather changes (the in-game warning banners). */
   weatherNotifications?: WeatherNotification[];
+  /** Operation/scenario battle-task timeline (BattleLogic state.tasks) — one
+   *  full task snapshot per add/field change. Absent outside PvE scenarios. */
+  battleTasks?: BattleTaskEvent[];
   /** Ally ship builds decoded off the create states (self + team only; any
    *  empty array is omitted by the Rust side). */
   allyBuilds?: PlayerBuild[];

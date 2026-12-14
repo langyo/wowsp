@@ -508,6 +508,7 @@ pub fn group_by_entity(decoded: DecodedReplay) -> wowsp_tauri_shared::ReplayStre
         arena_players,
         weather_transitions,
         weather_notifications,
+        battle_tasks,
         cruise,
         // The smoke lifecycles are served by their own command (see
         // `read_replay_smoke_screens`) — `ReplayStream` is constructed
@@ -696,6 +697,7 @@ pub fn group_by_entity(decoded: DecodedReplay) -> wowsp_tauri_shared::ReplayStre
         arena_players,
         weather_transitions,
         weather_notifications,
+        battle_tasks,
         self_team,
         consumable_uses,
         shield_damage_events,
@@ -785,6 +787,7 @@ mod tests {
             arena_players: Vec::new(),
             weather_transitions: Vec::new(),
             weather_notifications: Vec::new(),
+            battle_tasks: Vec::new(),
             cruise: Vec::new(),
             smoke_screens: Vec::new(),
             recorder_vehicle: None,
@@ -848,6 +851,34 @@ mod tests {
         let ping = &stream.consumable_uses[1];
         assert_eq!(ping.target_x, Some(123.5));
         assert_eq!(ping.target_z, Some(-67.25));
+    }
+
+    /// Operation battle-task snapshots survive grouping verbatim (the
+    /// `DecodedReplay` → `ReplayStream` wiring this stream exists for).
+    #[test]
+    fn group_by_entity_carries_battle_tasks() {
+        let mut decoded = empty_decode();
+        decoded.battle_tasks = vec![wowsp_tauri_shared::BattleTaskEvent {
+            time: 36.244,
+            index: 1,
+            category: 2,
+            id: "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME".into(),
+            name: "SECONDARY_TASK_1_ESCORT_IN_TIME".into(),
+            icon: "icon_task_move_to".into(),
+            status: 1,
+            task_type: 3,
+            start_time: 6,
+            current_value: 620,
+            target_value: 0,
+            target_value_achieved: 3,
+            close_time: 0,
+        }];
+        let stream = group_by_entity(decoded);
+        assert_eq!(stream.battle_tasks.len(), 1);
+        let event = &stream.battle_tasks[0];
+        assert_eq!(event.id, "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME");
+        assert_eq!(event.current_value, 620);
+        assert!((event.time - 36.244).abs() < 1e-6);
     }
 
     /// The shared tail synthesizes the Lesta arena join (self anchored to the

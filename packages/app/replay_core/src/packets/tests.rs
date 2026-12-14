@@ -84,6 +84,7 @@ fn profile_for(lesta: bool) -> LayoutProfile {
         builds: false,
         gun_state: None,
         state_property_index: None,
+        battle_logic_state: None,
         lesta,
     }
 }
@@ -6439,4 +6440,198 @@ fn walk_frames_decodes_145_damage_stat() {
         Some((14, 6, 0)),
     );
     assert!(off.damage_stats.is_empty());
+}
+
+// ── operation/scenario battle tasks (BattleLogic `state.tasks`) ────────────
+
+/// Build one EntityCreate payload (the 38-byte fixed prefix other tests use).
+fn battle_logic_create(eid: i32, etype: i16) -> Vec<u8> {
+    let mut p = Vec::new();
+    p.extend_from_slice(&eid.to_le_bytes());
+    p.extend_from_slice(&etype.to_le_bytes());
+    p.extend_from_slice(&0i32.to_le_bytes());
+    p.extend_from_slice(&0i32.to_le_bytes());
+    p.extend_from_slice(&[0u8; 24]);
+    p
+}
+
+/// Build one NestedPropertyUpdate (0x23) payload: `eid i32, is_slice u8,
+/// size u32, blob`.
+fn nested_update_payload(eid: i32, is_slice: bool, blob: &[u8]) -> Vec<u8> {
+    let mut p = Vec::new();
+    p.extend_from_slice(&eid.to_le_bytes());
+    p.push(u8::from(is_slice));
+    p.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+    p.extend_from_slice(blob);
+    p
+}
+
+fn hex_bytes(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("valid hex"))
+        .collect()
+}
+
+/// End-to-end frame-walk wiring: BattleLogic entity + real task blobs produce
+/// time-ordered task snapshots; other nested properties on the same entity
+/// (weather, key objects) and task-shaped blobs on other entity types are
+/// ignored; an unpinned version leaves the stream empty without error.
+#[test]
+fn operation_battle_tasks_decode_from_frames() {
+    // Real 15.11.0 s12 WW2_OP1 blobs: MAIN_TASK_1 add (array len 0), the
+    // SECONDARY countdown add (array len 1), plus a weather and a key-object
+    // nested update that ride the same BattleLogic stream.
+    let add_main = hex_bytes(
+        "bd400101154f505f31325f5757325f4d41494e5f5441534b5f31010200000000000000000200000100001569636f6e5f7461736b5f646566656e645f616c6c790c78016b60f2d3030002d400ff",
+    );
+    let add_timer = hex_bytes(
+        "bd4c0102264f505f31325f5757325f5345434f4e444152595f5441534b5f47554152445f494e5f54494d4501060000006c0200000303000001001f5345434f4e444152595f5441534b5f315f4553434f52545f494e5f54494d451169636f6e5f7461736b5f6d6f76655f746f0c78016b60f2d3030002d400ff",
+    );
+    let weather = hex_bytes("bcb48001b0c7c4ffb0c7c4ff0000b004");
+    let key_object =
+        hex_bytes("bcc001104b65795f4f626a6563745f48505f334201ab64110000d09d460000d09d46");
+    const BATTLE_LOGIC: i32 = 1_139_863;
+    const VEHICLE: i32 = 700;
+
+    let mut stream = Vec::new();
+    stream.extend(wire_frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &battle_logic_create(BATTLE_LOGIC, ENTITY_TYPE_BATTLE_LOGIC),
+    ));
+    stream.extend(wire_frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &battle_logic_create(VEHICLE, ENTITY_TYPE_VEHICLE),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        32.056,
+        &nested_update_payload(BATTLE_LOGIC, true, &add_main),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        35.0,
+        &nested_update_payload(BATTLE_LOGIC, false, &weather),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        36.244,
+        &nested_update_payload(BATTLE_LOGIC, true, &add_timer),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        37.0,
+        &nested_update_payload(BATTLE_LOGIC, true, &key_object),
+    ));
+    // A task-shaped blob on a non-BattleLogic entity must not decode.
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        38.0,
+        &nested_update_payload(VEHICLE, true, &add_main),
+    ));
+
+    let mut profile = profile_for(false);
+    profile.battle_logic_state = crate::layout_tables::battle_logic_state_for(Some((15, 11, 0)));
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        Some((15, 11, 0)),
+    );
+    assert_eq!(decoded.battle_tasks.len(), 2);
+    let first = &decoded.battle_tasks[0];
+    assert_eq!(first.index, 0);
+    assert_eq!(first.id, "OP_12_WW2_MAIN_TASK_1");
+    assert_eq!(first.category, 1);
+    assert_eq!(first.status, 1);
+    assert!((first.time - 32.056).abs() < 1e-3);
+    let second = &decoded.battle_tasks[1];
+    assert_eq!(second.index, 1);
+    assert_eq!(second.id, "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME");
+    assert_eq!(second.name, "SECONDARY_TASK_1_ESCORT_IN_TIME");
+    assert_eq!(second.category, 2);
+    assert_eq!(second.task_type, 3);
+    assert_eq!(second.current_value, 620);
+    assert_eq!(second.start_time, 6);
+    assert!((second.time - 36.244).abs() < 1e-3);
+
+    // Unknown version: layout resolves None → no task stream, no error.
+    profile.battle_logic_state = crate::layout_tables::battle_logic_state_for(Some((15, 10, 0)));
+    assert!(profile.battle_logic_state.is_none());
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        Some((15, 10, 0)),
+    );
+    assert!(decoded.battle_tasks.is_empty());
+
+    // Non-operation battle: BattleLogic streams only weather / key objects →
+    // no task snapshots even though the layout is pinned.
+    let mut non_op = Vec::new();
+    non_op.extend(wire_frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &battle_logic_create(BATTLE_LOGIC, ENTITY_TYPE_BATTLE_LOGIC),
+    ));
+    non_op.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        10.0,
+        &nested_update_payload(BATTLE_LOGIC, false, &weather),
+    ));
+    non_op.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        11.0,
+        &nested_update_payload(BATTLE_LOGIC, true, &key_object),
+    ));
+    let mut profile = profile_for(false);
+    profile.battle_logic_state = crate::layout_tables::battle_logic_state_for(Some((15, 11, 0)));
+    let decoded = walk_frames(
+        &non_op,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        Some((15, 11, 0)),
+    );
+    assert!(decoded.battle_tasks.is_empty());
+}
+
+/// Diagnostic: print the decoded operation task timeline for a real replay.
+/// Run with `WOWSP_TEST_REPLAY=path/to/operation.wowsreplay -- --nocapture`.
+#[test]
+fn dump_operation_battle_tasks() {
+    let Some(decoded) = decoded_real_replay() else {
+        corpus_skip("dump_operation_battle_tasks");
+        return;
+    };
+    for e in &decoded.battle_tasks {
+        eprintln!(
+            "  t={:8.3} idx={:2} cat={} status={} cur={:5} tgt={:5} type={} start={:5} achieved={} close={} id={} name={} icon={}",
+            e.time,
+            e.index,
+            e.category,
+            e.status,
+            e.current_value,
+            e.target_value,
+            e.task_type,
+            e.start_time,
+            e.target_value_achieved,
+            e.close_time,
+            e.id,
+            e.name,
+            e.icon,
+        );
+    }
+    let mut ids: Vec<&str> = decoded.battle_tasks.iter().map(|e| e.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    eprintln!(
+        "battle_tasks: {} events across {} distinct tasks",
+        decoded.battle_tasks.len(),
+        ids.len()
+    );
 }

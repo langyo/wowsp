@@ -733,6 +733,16 @@
     "visValue": "live, follows the weather",
     "notApplicable": "Für dieses Schiff nicht verfügbar"
   },
+  "tasks": {
+    "title": "Missionen",
+    "primary": "Hauptmissionen",
+    "secondary": "Nebenmissionen",
+    "completed": "Abgeschlossen",
+    "failed": "Fehlgeschlagen",
+    "collapse": "Missionsliste einklappen",
+    "expand": "Missionsliste ausklappen",
+    "untitled": "Unbenannte Mission"
+  },
   "moveAdvice": {
     "toggle": "AI movement advice",
     "portableUnavailable": "AI inference is unavailable in this build. Install the full version to use movement advice.",

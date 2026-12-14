@@ -612,6 +612,60 @@ mod entity_id_string_keys {
 /// Everything the holographic replay viewer needs from the packet stream:
 /// entity trajectories plus battle-effect events (explosions, torpedo
 /// launches) that are broadcast as entity methods rather than entities.
+///
+/// Operation/scenario battle tasks (`BattleLogic.state.tasks`,
+/// NestedPropertyUpdate 0x23): one full snapshot per task addition or field
+/// change, in ascending `time` order. Each event is a COMPLETE task state at
+/// that instant (not a delta), so the frontend reconstructs the task list at
+/// any playhead `t` by folding events with `event.time <= t` and keeping the
+/// latest snapshot per `index` (which is also the task's insertion order).
+///
+/// - `category`: 1 = primary (主要任务), 2 = secondary (次要任务)
+/// - `status`: 1 = in progress, 2 = success, 3 = failure
+/// - `task_type`: raw BigWorld `TaskType` enum (0 NoType, 1 Digit, 2 Timer,
+///   3 ReversedTimer, 4 ProgressBar, 5 DigitSingle). Observed timer tasks
+///   (type 3) carry a static duration in `current_value` and stream no
+///   per-second ticks — only the final status snapshot arrives; the UI
+///   derives the countdown from `start_time`/`current_value` plus the battle
+///   clock (see the replay's ~30 s pre-battle countdown). Counter tasks
+///   (type 1 and 5) stream `current_value` changes as they progress.
+/// - `start_time`: battle second (after the countdown) the task started.
+/// - `target_value_achieved` / `close_time`: raw `TASKS_STATE` fields; the
+///   live nested stream sends `close_time` as UINT8 (practically 0), while the
+///   BattleResults payload carries the final float close time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BattleTaskEvent {
+    /// Packet clock (battle seconds, including the pre-battle countdown).
+    pub time: f32,
+    /// Opaque task slot at `time` (insertion order; stable while tasks are
+    /// appended). Joins updates even when `id` is empty.
+    pub index: u32,
+    /// 1 = primary task, 2 = secondary task.
+    pub category: u8,
+    /// Task text key, e.g. `OP_12_WW2_MAIN_TASK_1`.
+    pub id: String,
+    /// Fallback display key (often empty for primary tasks), e.g.
+    /// `SECONDARY_TASK_1_ESCORT_IN_TIME`.
+    pub name: String,
+    /// Icon asset name, e.g. `icon_task_defend_ally`.
+    pub icon: String,
+    /// 1 = in progress, 2 = success, 3 = failure.
+    pub status: u8,
+    /// Raw `TaskType` integer (see the type-level notes).
+    pub task_type: u8,
+    /// Battle second (after countdown) the task started.
+    pub start_time: u32,
+    /// Current progress value; for timer tasks, the task duration.
+    pub current_value: u16,
+    /// Progress target; 0 for tasks without a counter.
+    pub target_value: u16,
+    /// Raw `TASKS_STATE.targetValueAchieved` byte.
+    pub target_value_achieved: u8,
+    /// Raw `TASKS_STATE.closeTime` byte (the live stream leaves it 0).
+    pub close_time: u8,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayStream {
@@ -763,6 +817,12 @@ pub struct ReplayStream {
     /// on older versions (and on battles where no gun overheated).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gun_overheats: Vec<GunOverheatEvent>,
+    /// Operation/scenario battle-task timeline (BattleLogic `state.tasks`,
+    /// NestedPropertyUpdate 0x23) — full snapshots in time order; see
+    /// [`BattleTaskEvent`]. Empty for non-operation battles and on client
+    /// versions without a pinned BattleLogic nested layout.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub battle_tasks: Vec<BattleTaskEvent>,
 }
 
 /// Slim battle snapshot for the live self-stats view (我的战绩): the
