@@ -9,6 +9,21 @@ import type { SealLabelMap, StampKind } from "@/utils/winrate";
  *  winrate (the shipped behavior) or wows-numbers expected values. */
 export type PrAlgo = "winrate" | "expected";
 
+/** Whether the player rows' PLATES emphasize battle skill with their
+ *  background — the Tab overlay's plate-look choice:
+ *
+ *  - `"color"` — each row's plate mixes in the player's PR-tier color, so
+ *    the background itself stresses how good that player is (red band red,
+ *    purple band purple);
+ *  - `"neutral"` — every row keeps ONE fixed gray plate and the figures
+ *    alone carry the rating (the pre-tint look).
+ *
+ *  The choice is about EMPHASIZING SKILL THROUGH THE BACKGROUND, not about
+ *  "having colors": `"neutral"` still paints a background, it is simply the
+ *  same gray on every row. A row with no resolved rating stays gray in both
+ *  modes — there is nothing to emphasize. */
+export type OverlayPlateEmphasis = "color" | "neutral";
+
 /** Per-seal kill switches, keyed by StampKind. Absent/false = the seal
  *  shows; true = that one seal never renders, on any surface. A Partial
  *  on purpose: seals the user never touched carry no entry at all, so the
@@ -152,13 +167,15 @@ export interface StatsPrefs {
    *  hydro / smoke + the longest radar range) renders unconditionally and
    *  has no switch. */
   teamAvgEnabled: boolean;
-  /** Tab-overlay row plates washed with the player's PR-tier color — the
-   *  in-game twin of `liveRosterPrTint`: a red band's plate leans red, a
-   *  purple band's plate leans purple, a missing rating keeps the neutral
-   *  dark plate. The overlay reads the PR its FIRST configured PR column
-   *  resolves (the rating the user actually put on screen); defaults ON.
-   *  AND-composed with `prEnabled` — no rating, no wash. */
-  overlayPrTint: boolean;
+  /** Whether the Tab overlay's row plates emphasize battle skill with their
+   *  background, and HOW (see `OverlayPlateEmphasis`) — the in-game twin of
+   *  `liveRosterPrTint`, as a two-option choice rather than a switch: a red
+   *  band's plate leans red and a purple band's purple, or every row shares
+   *  one fixed gray plate. A missing rating keeps the gray plate either way.
+   *  The overlay reads the PR its FIRST configured PR column resolves (the
+   *  rating the user actually put on screen); ships `"color"`. AND-composed
+   *  with `prEnabled` — no rating, no tier color. */
+  overlayPlateEmphasis: OverlayPlateEmphasis;
   /** Per-seal visibility toggles (settings' seal customizer). */
   sealDisabled: SealDisableMap;
   /** Per-seal custom wording for the secondary tier's tag faces (the
@@ -231,10 +248,11 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   postbattleRosterFull: false,
   postbattleAiScore: true,
   teamAvgEnabled: false,
-  // The Tab overlay's PR-tier plate wash ships ON, matching the live
-  // roster's row wash (`liveRosterPrTint`): both surfaces grade the same
-  // rating with the same bands.
-  overlayPrTint: true,
+  // The Tab overlay's plates emphasize battle skill in COLOR by default,
+  // matching the live roster's row wash (`liveRosterPrTint`): both surfaces
+  // grade the same rating with the same bands. The fixed-gray option sits one
+  // segment away for users who find the tint too busy over a bright frame.
+  overlayPlateEmphasis: "color",
   sealDisabled: {},
   sealLabels: {},
   // The four shipped columns — global career winrate / PR / battles /
@@ -267,6 +285,13 @@ function isOverlayColumnScope(v: unknown): v is OverlayColumnScope {
     v === "shipSolo" ||
     v === "class"
   );
+}
+
+/** Shape guard for the stored plate-emphasis value (see
+ *  `OverlayPlateEmphasis`); the legacy seed and the tolerant default live in
+ *  parseOverlayPlateEmphasis below. */
+export function isOverlayPlateEmphasis(v: unknown): v is OverlayPlateEmphasis {
+  return v === "color" || v === "neutral";
 }
 
 function isOverlayColumnMetric(v: unknown): v is OverlayColumnMetric {
@@ -316,6 +341,23 @@ export function parseOverlayBackdropPct(raw: unknown): number {
     OVERLAY_BACKDROP_PCT_MAX,
     Math.max(OVERLAY_BACKDROP_PCT_MIN, Math.round(raw)),
   );
+}
+
+/** Validate the plate-emphasis key of a raw blob, with the RETIRED boolean
+ *  `overlayPrTint` of the switch-era builds as a migration seed: true was
+ *  the tier-colored plate (this build's `"color"`), false the fixed gray one
+ *  (`"neutral"`). A value that is neither — junk, a hand-edited string —
+ *  answers the shipped default. Shared by the store's parsePrefs and the
+ *  overlay window's reader so the two migrations can never disagree. */
+export function parseOverlayPlateEmphasis(
+  raw: unknown,
+  legacyTint?: unknown,
+): OverlayPlateEmphasis {
+  if (isOverlayPlateEmphasis(raw)) return raw;
+  if (typeof legacyTint === "boolean") {
+    return legacyTint ? "color" : "neutral";
+  }
+  return DEFAULT_STATS_PREFS.overlayPlateEmphasis;
 }
 
 /** Column-scope seed off the retired ship/solo dimensions: a blob last
@@ -415,6 +457,9 @@ function parsePrefs(raw: string | null): StatsPrefs | null {
       overlayShipScope?: unknown;
       overlaySoloScope?: unknown;
       overlayTeamAvg?: unknown;
+      /** The retired on/off plate-tint switch of the pre-emphasis builds —
+       *  read as a migration seed for `overlayPlateEmphasis`. */
+      overlayPrTint?: unknown;
     };
     if (j == null || typeof j !== "object") return null;
     // Migration: the old single "per-row avg stats" switch seeds the
@@ -491,10 +536,13 @@ function parsePrefs(raw: string | null): StatsPrefs | null {
         typeof j.teamAvgEnabled === "boolean"
           ? j.teamAvgEnabled
           : legacyTeamAvgEnabledOf(j.overlayTeamAvg),
-      overlayPrTint:
-        typeof j.overlayPrTint === "boolean"
-          ? j.overlayPrTint
-          : DEFAULT_STATS_PREFS.overlayPrTint,
+      // Migration: the retired boolean switch seeds the two-option choice
+      // (true = tier-colored plates, false = the fixed gray one); the healed
+      // rewrite then drops the legacy key for good.
+      overlayPlateEmphasis: parseOverlayPlateEmphasis(
+        j.overlayPlateEmphasis,
+        j.overlayPrTint,
+      ),
       sealDisabled: parseSealDisabled(j.sealDisabled),
       sealLabels: parseSealLabels(j.sealLabels),
       overlayColumns,
@@ -658,9 +706,12 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
-  /** The Tab overlay's PR-tier plate wash (see `overlayPrTint`). */
-  function setOverlayPrTint(v: boolean) {
-    prefs.value.overlayPrTint = v;
+  /** The Tab overlay's plate-skill emphasis (see `overlayPlateEmphasis`). */
+  function setOverlayPlateEmphasis(v: OverlayPlateEmphasis) {
+    if (!isOverlayPlateEmphasis(v) || v === prefs.value.overlayPlateEmphasis) {
+      return;
+    }
+    prefs.value.overlayPlateEmphasis = v;
     save();
   }
 
@@ -727,7 +778,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     setPostbattleRosterFull,
     setPostbattleAiScore,
     setTeamAvgEnabled,
-    setOverlayPrTint,
+    setOverlayPlateEmphasis,
     setSealDisabled,
     setSealLabel,
     setOverlayColumns,

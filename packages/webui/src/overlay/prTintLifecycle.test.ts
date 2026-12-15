@@ -1,11 +1,11 @@
 /**
- * Page-level regression for the Tab overlay's PR-tier plate wash
- * (overlay/prTint.ts + main.ts's rowTint): with the `overlayPrTint` pref
- * ON (the shipped default), every row whose player has a resolved PR
- * carries `--overlay-chip-tint` — the band color pre-mixed into the
- * neutral plate triplet overlay.scss paints — while rows without a rating
- * (still loading, no data, hidden profile) and every row while the wash is
- * switched off keep the neutral plate (no custom property at all).
+ * Page-level regression for the Tab overlay's tier-colored plate emphasis
+ * (overlay/prTint.ts + main.ts's rowTint): with the `overlayPlateEmphasis`
+ * choice on `"color"` (the shipped default), every row whose player has a
+ * resolved PR carries `--overlay-chip-tint` — the band color pre-mixed into
+ * the fixed gray plate overlay.scss paints — while rows without a rating
+ * (still loading, no data, hidden profile) and every row under the
+ * `"neutral"` choice keep that gray plate (no custom property at all).
  *
  * Driven the way production drives it: the real main.ts bootstrap against
  * a mocked `window.__TAURI__` whose stats batch hangs until resolved, and
@@ -118,7 +118,7 @@ beforeAll(async () => {
   await vi.waitFor(() => expect(handlers.has("wowsp://overlay-anchor")).toBe(true));
 });
 
-describe("overlay PR-tier plate wash", () => {
+describe("overlay plate-skill emphasis", () => {
   it("tints rated rows by band and leaves unrated rows neutral", async () => {
     handlers.get("wowsp://arena-info")!({ payload: arena });
     handlers.get("wowsp://overlay-anchor")!({ payload: anchor });
@@ -145,31 +145,32 @@ describe("overlay PR-tier plate wash", () => {
     expect(purple[2]).toBeGreaterThan(purple[0]);
   });
 
-  it("drops the wash when the setting is switched off, and restores it live", async () => {
+  it("falls back to the fixed gray plate under the neutral choice, live", async () => {
     localStorage.setItem(
       STATS_PREFS_STORAGE_KEY,
-      JSON.stringify({ overlayPrTint: false }),
+      JSON.stringify({ overlayPlateEmphasis: "neutral" }),
     );
     statsPrefsChanged();
     await vi.waitFor(() =>
       expect(rowChips().every((c) => tintOf(c) === "")).toBe(true),
     );
 
-    // Back on — the broadcast path repaints the live window.
+    // Back to the tier-colored plates — the broadcast path repaints the
+    // live window.
     localStorage.setItem(
       STATS_PREFS_STORAGE_KEY,
-      JSON.stringify({ overlayPrTint: true }),
+      JSON.stringify({ overlayPlateEmphasis: "color" }),
     );
     statsPrefsChanged();
     await vi.waitFor(() => expect(tintOf(chipOf("red_band"))).not.toBe(""));
   });
 
   it("double-gates on the PR master switch", async () => {
-    // PR off hides the PR columns and the wash alike (the pref alone is
-    // still true — the master is the AND half).
+    // PR off hides the PR columns and every tier color alike (the emphasis
+    // alone is still "color" — the master is the AND half).
     localStorage.setItem(
       STATS_PREFS_STORAGE_KEY,
-      JSON.stringify({ prEnabled: false, overlayPrTint: true }),
+      JSON.stringify({ prEnabled: false, overlayPlateEmphasis: "color" }),
     );
     statsPrefsChanged();
     await vi.waitFor(() =>
@@ -177,7 +178,7 @@ describe("overlay PR-tier plate wash", () => {
     );
     localStorage.setItem(
       STATS_PREFS_STORAGE_KEY,
-      JSON.stringify({ prEnabled: true, overlayPrTint: true }),
+      JSON.stringify({ prEnabled: true, overlayPlateEmphasis: "color" }),
     );
     statsPrefsChanged();
     await vi.waitFor(() => expect(tintOf(chipOf("red_band"))).not.toBe(""));

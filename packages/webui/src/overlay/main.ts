@@ -698,18 +698,22 @@ function columnStatView(name: string, scope: OverlayColumnScope): RosterModeNumb
   );
 }
 
-/** The row plate's PR-tier wash triplet ("R G B", the value overlay.scss
- *  slots into `rgb(var(--overlay-chip-tint) / …)`), or null while the
- *  wash is off or the row has no resolved rating. The rating follows the
- *  FIRST configured PR column's scope — the PR the user actually put on
- *  screen — with the account career as the fallback when no PR column is
- *  configured, exactly the rule the live roster's prTintVars keeps. Rows
- *  without stats yet, hidden profiles and PR columns still owing their
- *  per-ship list answer null (keep the neutral plate) instead of
- *  guessing. PREFS.prTint is already AND-composed with the PR master
- *  switch. */
+/** The row plate's skill-emphasis triplet ("R G B", the value overlay.scss
+ *  slots into `rgb(var(--overlay-chip-tint) / …)`), or null when the row
+ *  gets the fixed gray plate instead. The emphasis is the settings' two-
+ *  option choice (PREFS.plateEmphasis, already AND-composed with the PR
+ *  master switch): `"color"` mixes in the player's PR band, `"neutral"`
+ *  leaves the triplet unset so every row keeps ONE gray plate — the older
+ *  look, for users who do not want the background to grade people.
+ *
+ *  The rating follows the FIRST configured PR column's scope — the PR the
+ *  user actually put on screen — with the account career as the fallback
+ *  when no PR column is configured, exactly the rule the live roster's
+ *  prTintVars keeps. Rows without stats yet, hidden profiles and PR
+ *  columns still owing their per-ship list answer null (the gray plate) in
+ *  both modes instead of guessing. */
 function rowTint(name: string): string | null {
-  if (!PREFS.prTint) return null;
+  if (PREFS.plateEmphasis !== "color") return null;
   const column = PREFS.columns.find((c) => c.metric === "pr");
   const st = stats.get(cacheKey(name));
   if (!st || st.hidden) return null;
@@ -1786,9 +1790,11 @@ function render() {
         (isSunk ? " overlay-chip--sunk" : "");
       el.style.top = `${top / dpr}px`;
       el.style.fontSize = `${fontSize.toFixed(1)}px`;
-      // The PR-tier plate wash (see rowTint): a custom property rather than
-      // an inline background, so the chip's own rules keep owning the fill
-      // and the dial's alpha still applies to the mixed triplet.
+      // The skill-emphasis plate color (see rowTint): a custom property
+      // rather than an inline background, so the chip's own rules keep
+      // owning the fill and the dial's alpha still applies to the mixed
+      // triplet. Every other row (and every row in the fixed-gray mode)
+      // leaves the property unset and inherits the stylesheet's gray.
       const tint = rowTint(name);
       if (tint != null) el.style.setProperty("--overlay-chip-tint", tint);
       if (side === "ally") {

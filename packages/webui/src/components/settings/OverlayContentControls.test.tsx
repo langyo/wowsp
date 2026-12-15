@@ -18,9 +18,10 @@
  *    is what proves the component reads @/stores/statsPrefs rather than
  *    literals (the real 50/100 band is pinned by statsPrefs.test.ts).
  *
- * And for the PR-tier plate wash directly below it: the switch commits
- * through its store action, follows the store reactively, and keeps its
- * DOM slot between the dial and the columns editor.
+ * And for the plate-skill emphasis directly below it: the two-segment
+ * control commits through its store action, follows the store reactively,
+ * asks the skill question (tier-colored vs fixed gray — not "colors on or
+ * off"), and keeps its DOM slot between the dial and the columns editor.
  *
  * The i18n module is identity-mocked (keys render as text); the columns
  * editor — the sibling card and its HkDraggableList machinery — is stubbed
@@ -84,14 +85,14 @@ interface StoreStub {
     overlayBattleScope: string;
     sealsEnabled: boolean;
     teamAvgEnabled: boolean;
-    overlayPrTint: boolean;
+    overlayPlateEmphasis: string;
     prEnabled: boolean;
   };
   setOverlayBackdropPct: Mock<(v: number) => void>;
   setOverlayBattleScope: Mock<(v: string) => void>;
   setSealsEnabled: Mock<(v: boolean) => void>;
   setTeamAvgEnabled: Mock<(v: boolean) => void>;
-  setOverlayPrTint: Mock<(v: boolean) => void>;
+  setOverlayPlateEmphasis: Mock<(v: string) => void>;
 }
 
 /** Reactive store stub: prefs is a real reactive object, so a test can nudge
@@ -102,7 +103,7 @@ function seedStore(pct = 80): StoreStub {
     overlayBattleScope: "follow",
     sealsEnabled: true,
     teamAvgEnabled: false,
-    overlayPrTint: true,
+    overlayPlateEmphasis: "color",
     prEnabled: true,
   });
   const stub: StoreStub = {
@@ -111,7 +112,7 @@ function seedStore(pct = 80): StoreStub {
     setOverlayBattleScope: vi.fn(),
     setSealsEnabled: vi.fn(),
     setTeamAvgEnabled: vi.fn(),
-    setOverlayPrTint: vi.fn(),
+    setOverlayPlateEmphasis: vi.fn(),
   };
   mocks.stores.statsPrefs = stub;
   return stub;
@@ -215,42 +216,60 @@ describe("OverlayContentControls backdrop dial", () => {
     expect(slider.attributes("aria-valuenow")).toBe("70");
   });
 
-  it("exposes the PR-tier plate wash as a switch right under the dial", async () => {
+  it("asks whether the plates emphasize skill, as two segments under the dial", async () => {
     const store = seedStore();
     const wrapper = mountControls();
 
-    const tintRow = wrapper
+    const emphasisRow = wrapper
       .findAll(".stats-prefs__row")
-      .find((row) => row.text().includes("settings.overlayContent.prTintToggle"))!;
-    expect(tintRow.text()).toContain("settings.overlayContent.prTintToggleDesc");
-    // The wash is a plate LOOK knob: it sits directly after the dial row,
-    // ahead of the columns editor.
+      .find((row) => row.text().includes("settings.overlayContent.plateEmphasis"))!;
+    expect(emphasisRow.text()).toContain("settings.overlayContent.plateEmphasisDesc");
+    // It REPLACED the switch: a switch beside the segments would say the
+    // plate has an on/off state the two options already describe.
+    expect(emphasisRow.findAllComponents({ name: "HkSwitch" })).toHaveLength(0);
+    // Both faces of the choice are ON SCREEN: it is a question about which
+    // plate a row gets, not an on/off switch badly named after colors.
+    expect(emphasisRow.text()).toContain("settings.overlayContent.plateEmphasisColor");
+    expect(emphasisRow.text()).toContain("settings.overlayContent.plateEmphasisNeutral");
+    // A plate LOOK knob: it sits directly after the dial row, ahead of the
+    // columns editor, and is a segmented tab strip rather than a switch.
     const elements = wrapper.findAll(".stats-prefs__row").map((r) => r.element);
-    expect(elements.indexOf(tintRow.element)).toBe(
+    expect(elements.indexOf(emphasisRow.element)).toBe(
       elements.indexOf(dialRow(wrapper).element) + 1,
     );
     const editor = wrapper.findComponent(OverlayColumnsEditor);
     expect(
-      tintRow.element.compareDocumentPosition(editor.element) &
+      emphasisRow.element.compareDocumentPosition(editor.element) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-
-    // A flip commits through the store action…
-    const toggle = wrapper.findAllComponents({ name: "HkSwitch" }).find(
-      (sw) => sw.element.closest(".stats-prefs__row") === tintRow.element,
+    const tabs = wrapper.findAllComponents({ name: "HkTabs" }).find(
+      (t) => t.element.closest(".stats-prefs__row") === emphasisRow.element,
     )!;
-    toggle.vm.$emit("update:modelValue", false);
-    expect(store.setOverlayPrTint).toHaveBeenCalledTimes(1);
-    expect(store.setOverlayPrTint).toHaveBeenCalledWith(false);
+    expect(tabs.props("modelValue")).toBe("color");
+    // Segmented, not the pill tab strip: a two-way plate choice reads as one
+    // control, not as a pair of panels to switch between.
+    expect(tabs.props("variant")).toBe("segmented");
+    // The strip is a form control, so its host names the dimension it sets
+    // (the same contract the backdrop slider above keeps).
+    expect(tabs.props("ariaLabel")).toBe("settings.overlayContent.plateEmphasis");
+    expect(tabs.props("tabs")).toEqual([
+      { key: "color", label: "settings.overlayContent.plateEmphasisColor" },
+      { key: "neutral", label: "settings.overlayContent.plateEmphasisNeutral" },
+    ]);
 
-    // …and a store-side change moves the switch (reactive row).
-    store.prefs.overlayPrTint = false;
+    // Picking a segment commits through the store action…
+    tabs.vm.$emit("update:modelValue", "neutral");
+    expect(store.setOverlayPlateEmphasis).toHaveBeenCalledTimes(1);
+    expect(store.setOverlayPlateEmphasis).toHaveBeenCalledWith("neutral");
+
+    // …and a store-side change moves the selection (reactive row).
+    store.prefs.overlayPlateEmphasis = "neutral";
     await nextTick();
     expect(
       wrapper
-        .findAllComponents({ name: "HkSwitch" })
-        .find((sw) => sw.element.closest(".stats-prefs__row") === tintRow.element)!
+        .findAllComponents({ name: "HkTabs" })
+        .find((t) => t.element.closest(".stats-prefs__row") === emphasisRow.element)!
         .props("modelValue"),
-    ).toBe(false);
+    ).toBe("neutral");
   });
 });

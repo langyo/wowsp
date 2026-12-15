@@ -57,13 +57,14 @@ html.overlay-hidden body {
      fallback is the dial's shipped default: it keeps the JS-less sample
      page (renderSample.test.ts inlines this file) at the shipped look
      while the property is unset.
-     The triplet's fallback (10 14 20) is the neutral plate; a row whose
-     player has a resolved PR carries its band's color pre-mixed into that
-     base on the element's own --overlay-chip-tint (overlay/main.ts's
-     rowTint + prTint.ts), while rows without a rating (loading / hidden /
-     PR off / the wash switched off) set nothing and keep the neutral
-     plate. The mix happens ONCE in prTint.ts, so the fill stays a single
-     rgb() whose alpha is still the dial. */
+     The triplet's fallback (10 14 20) is the FIXED GRAY plate every row
+     shares — the older look, and still the plate of a row without a rating
+     (loading / hidden / PR off / the fixed-gray option). A row whose player
+     has a resolved PR and the tier-colored emphasis carries its band's
+     color pre-mixed into that base on the element's own
+     --overlay-chip-tint (overlay/main.ts's rowTint + prTint.ts). The mix
+     happens ONCE in prTint.ts, so the fill stays a single rgb() whose alpha
+     is still the dial. */
   background: rgb(var(--overlay-chip-tint, 10 14 20) / var(--overlay-backdrop-opacity, 80%));
   border: 1px solid rgb(255 255 255 / 10%);
   color: rgb(236 241 246);

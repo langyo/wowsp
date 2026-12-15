@@ -14,6 +14,7 @@ import {
   overlayColumnsAreDefault,
   parseOverlayBackdropPct,
   useStatsPrefsStore,
+  type OverlayPlateEmphasis,
 } from "./statsPrefs";
 
 // The Tauri event bus, mocked: persist() dynamically imports the event
@@ -69,7 +70,7 @@ describe("loadStatsPrefs", () => {
       postbattleRosterFull: false,
       postbattleAiScore: true,
       teamAvgEnabled: false,
-      overlayPrTint: true,
+      overlayPlateEmphasis: "color",
       sealDisabled: {},
       sealLabels: {},
       overlayColumns: [
@@ -394,6 +395,38 @@ describe("loadStatsPrefs", () => {
     );
     expect(loadStatsPrefs().overlayBattleScope).toBe("all");
   });
+
+  it("migrates the retired plate-tint switch onto the emphasis choice", () => {
+    // A blob from the switch-era build carries the boolean `overlayPrTint`:
+    // true was the tier-colored plate, false the fixed gray one. The healed
+    // rewrite drops the legacy key so the migration never runs twice.
+    const cases: [boolean, "color" | "neutral"][] = [
+      [true, "color"],
+      [false, "neutral"],
+    ];
+    for (const [legacy, emphasis] of cases) {
+      localStorage.setItem(
+        STATS_PREFS_STORAGE_KEY,
+        JSON.stringify({ overlayPrTint: legacy }),
+      );
+      expect(loadStatsPrefs().overlayPlateEmphasis).toBe(emphasis);
+      expect(localStorage.getItem(STATS_PREFS_STORAGE_KEY)).not.toContain(
+        "overlayPrTint",
+      );
+    }
+    // An explicit choice wins over the legacy seed, and an unknown string
+    // falls back to the shipped tier-colored plates instead of sticking.
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ overlayPrTint: false, overlayPlateEmphasis: "color" }),
+    );
+    expect(loadStatsPrefs().overlayPlateEmphasis).toBe("color");
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ overlayPlateEmphasis: "voodoo" }),
+    );
+    expect(loadStatsPrefs().overlayPlateEmphasis).toBe("color");
+  });
 });
 
 describe("parseOverlayBackdropPct", () => {
@@ -453,7 +486,7 @@ describe("statsPrefs store", () => {
     store.setPostbattleRosterFull(true);
     store.setPostbattleAiScore(false);
     store.setTeamAvgEnabled(true);
-    store.setOverlayPrTint(false);
+    store.setOverlayPlateEmphasis("neutral");
     store.setOverlayColumns([
       { scope: "solo", metric: "winrate" },
       { scope: "ship", metric: "pr" },
@@ -477,7 +510,7 @@ describe("statsPrefs store", () => {
       postbattleRosterFull: true,
       postbattleAiScore: false,
       teamAvgEnabled: true,
-      overlayPrTint: false,
+      overlayPlateEmphasis: "neutral",
       sealDisabled: {},
       sealLabels: {},
       overlayColumns: [
@@ -519,6 +552,33 @@ describe("statsPrefs store", () => {
     // hand-edited-state guard).
     store.setOverlayColumns([...before, before[0]]);
     expect(store.prefs.overlayColumns).toEqual(before);
+  });
+
+  it("persists the plate-emphasis choice and skips no-op writes", async () => {
+    const { useStatsPrefsStore: useFresh } = await freshModule();
+    const store = useFresh();
+    const setItem = vi.spyOn(localStorage, "setItem");
+    // The shipped default is the tier-colored plate.
+    expect(store.prefs.overlayPlateEmphasis).toBe("color");
+    // Re-picking the current segment no-ops: no re-persist, so the Tab
+    // overlay gets no redundant prefs broadcast for a value it already
+    // paints.
+    store.setOverlayPlateEmphasis("color");
+    expect(setItem).not.toHaveBeenCalled();
+    store.setOverlayPlateEmphasis("neutral");
+    expect(store.prefs.overlayPlateEmphasis).toBe("neutral");
+    expect(setItem).toHaveBeenCalledTimes(1);
+    // A junk value (reachable: the settings control casts its segment key)
+    // is rejected outright — the choice stays where it was and nothing is
+    // persisted, so a hand-edited or mistyped write can never blank it.
+    store.setOverlayPlateEmphasis("voodoo" as OverlayPlateEmphasis);
+    expect(store.prefs.overlayPlateEmphasis).toBe("neutral");
+    expect(setItem).toHaveBeenCalledTimes(1);
+    setItem.mockRestore();
+    // The write landed on disk and reads back through the pure loader.
+    expect(loadStatsPrefs().overlayPlateEmphasis).toBe("neutral");
+    store.setOverlayPlateEmphasis("color");
+    expect(loadStatsPrefs().overlayPlateEmphasis).toBe("color");
   });
 
   it("persists a per-seal toggle and round-trips it", async () => {
