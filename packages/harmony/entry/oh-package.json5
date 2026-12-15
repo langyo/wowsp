@@ -1,0 +1,14 @@
+// WoWSP HarmonyOS shell — entry module package manifest (ohpm).
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "WoWSP ArkWeb shell entry module (please describe the basic information).",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

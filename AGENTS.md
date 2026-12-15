@@ -388,9 +388,10 @@ Before submitting, the relevant subset of `just lint` (or scoped
      console and webui builds / rpc parity / i18n / release-notes i18n
      self-test + live lint / docs check / in-game
      probe / npm audit), rust (windows: fmt / clippy / anyhow policy /
-     check / portable check / workspace tests), deny (cargo-deny native
-     binary: advisories / licenses / sources), relay (wasm32 check +
-     relay-core tests), versions (seven-version consistency via
+     check / portable check / workspace tests), android (windows: NDK 29
+     + aarch64-linux-android cargo check of the two app crates), deny
+     (cargo-deny native binary: advisories / licenses / sources), relay
+     (wasm32 check + relay-core tests), versions (seven-version consistency via
      `scripts/sync_versions.py --check`). Every action is pinned to a full
      commit SHA.
    - `commit-msg-lint.yml` — the PR title and every commit subject
@@ -402,7 +403,11 @@ Before submitting, the relevant subset of `just lint` (or scoped
      (`ci.yml` itself is dispatch-only under the trigger policy; repository
      variable `RELEASE_SKIP_PREFLIGHT=true` waives the preflight for an
      emergency hotfix and records the waiver in the job summary); then
-     build / installers → notes → publish → the signed app digest.
+     build / installers → notes → publish → the signed app digest. An
+     `android-apk` job (windows, after `release`, never blocking publish)
+     attaches a slim arm64 APK signed from the `ANDROID_KEYSTORE_*` secrets;
+     an unsigned build stays a workflow artifact and never reaches the
+     release.
    - `site.yml` — docs / website / worker deployment.
 
 ## 9. Large Download Discipline (mandatory)

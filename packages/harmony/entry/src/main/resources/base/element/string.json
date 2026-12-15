@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "WoWSP ArkWeb shell entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "WoWSP — hosts the webui production build in an ArkWeb Web component"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "WoWSP"
+    }
+  ]
+}

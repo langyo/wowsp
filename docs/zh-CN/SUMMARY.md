@@ -9,6 +9,8 @@
 - [架构](./guides/architecture.md)
 - [基本概念](./guides/fundamentals.md)
 - [构建](./guides/building.md)
+- [iOS（移植准备）](./guides/ios.md)
+- [鸿蒙（ArkWeb 壳）](./guides/harmonyos.md)
 - [自建服务端](./guides/self-host-gateway.md)
 - [贡献指南](./guides/CONTRIBUTING.md)
 - [WoWSP README](./guides/README-wowsp.md)

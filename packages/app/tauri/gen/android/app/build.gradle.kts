@@ -13,6 +13,55 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Release signing (2026-12-15 mobile hardening). The keystore NEVER lives
+// in the tree (AGENTS.md §7): the release identity is read from the
+// gitignored key.properties next to this file, with the standard
+// Android Studio keys:
+//
+//   storeFile=/absolute/path/to/wowsp-release.jks
+//   storePassword=…
+//   keyAlias=…
+//   keyPassword=…
+//
+// Environment variables with the WOWSP_ prefix override each key
+// (WOWSP_KEYSTORE_PATH / WOWSP_KEYSTORE_PASSWORD / WOWSP_KEY_ALIAS /
+// WOWSP_KEY_PASSWORD), which is how the CI lane injects the identity
+// from repository secrets without ever writing the file. When NEITHER
+// source configures a keystore, the release buildType keeps NO
+// signingConfig: gradle assemble…Release then produces an unsigned APK
+// (the historical behavior) and this script says so loudly, instead of
+// silently signing a "release" with the debug key — the two root APKs
+// that shipped before this change were debug-cert builds, which is fine
+// for side-loading and useless for store distribution.
+val signingProperties = Properties().apply {
+    val propFile = file("key.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(propertyKey: String, envKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: signingProperties.getProperty(propertyKey)?.takeIf { it.isNotBlank() }
+
+val releaseKeystorePath = signingValue("storeFile", "WOWSP_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "WOWSP_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "WOWSP_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "WOWSP_KEY_PASSWORD")
+val hasReleaseSigning = listOf(
+    releaseKeystorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it != null }
+
+if (!hasReleaseSigning) {
+    logger.warn(
+        "[wowsp] No release keystore configured (key.properties absent or incomplete, " +
+            "no WOWSP_KEYSTORE_* env): the RELEASE build will be UNSIGNED. See " +
+            "docs/en/guides/building.md, Signing the release APK."
+    )
+}
+
 android {
     compileSdk = 36
     namespace = "com.langyo.wowsp"
@@ -47,6 +96,17 @@ android {
                     .plus(getDefaultProguardFile("proguard-android-optimize.txt"))
                     .toList().toTypedArray()
             )
+            // Wired only when a complete keystore identity was resolved above;
+            // otherwise the buildType stays unsigned (and the warning above
+            // names the fix), never debug-signed under a release name.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.create("wowspRelease") {
+                    storeFile = file(releaseKeystorePath!!)
+                    storePassword = releaseStorePassword
+                    keyAlias = releaseKeyAlias
+                    keyPassword = releaseKeyPassword
+                }
+            }
         }
     }
     kotlinOptions {

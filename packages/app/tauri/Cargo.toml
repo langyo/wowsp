@@ -134,7 +134,7 @@ wowsp_replay_core.workspace = true
 # and the phone's HTTP-over-WebSocket client both ride tokio-tungstenite.
 # The wss:// legs use the rustls webpki-roots connector — the ring provider
 # must be the process default before the first connect (installed at startup
-# on android, and lazily by the relay module elsewhere).
+# on android and ios, and lazily by the relay module elsewhere).
 tokio-tungstenite.workspace = true
 rustls.workspace = true
 # Pairing secrets (PIN/token on the desktop server, tunnel conn ids on the
@@ -181,6 +181,31 @@ reqwest = { version = "^0.13", default-features = false, features = [
     # keep in sync with the workspace reqwest: the manual-proxy scheme
     # check accepts socks5:// on every target, so Android needs the
     # dial support too (see the workspace Cargo.toml note).
+    "socks",
+] }
+# Same role as the desktop entry above: the cache-mesh body guard.
+http.workspace = true
+
+# iOS mirrors the Android arm above for the same reason: there is no
+# SChannel/native-tls on iOS either, so the phone builds share ONE rustls +
+# ring stack (the desktop table explicitly excludes both phone OSes, so an
+# iOS build without this arm has no reqwest at all and fails to compile).
+# ring is installed as the process default crypto provider at startup — the
+# `cfg(any(target_os = "android", target_os = "ios"))` block in src/lib.rs
+# run(). Keep this feature list identical to the Android arm; the one
+# Android-only site left is the bundled-roots pin in commands/network.rs
+# (`tls_certs_only`), tracked on the iOS port checklist in
+# docs/en/guides/ios.md.
+[target.'cfg(target_os = "ios")'.dependencies]
+reqwest = { version = "^0.13", default-features = false, features = [
+    "json",
+    "stream",
+    "charset",
+    "http2",
+    "rustls-no-provider",
+    # keep in sync with the workspace reqwest: the manual-proxy scheme
+    # check accepts socks5:// on every target, so iOS needs the dial
+    # support too (see the workspace Cargo.toml note).
     "socks",
 ] }
 # Same role as the desktop entry above: the cache-mesh body guard.

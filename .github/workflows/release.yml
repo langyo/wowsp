@@ -352,6 +352,254 @@ jobs:
             *) echo "not a tag push ($ref) — skipping release upload" ;;
           esac
 
+  android-apk:
+    name: Build & attach the Android APK (windows)
+    # The slim arm64-v8a APK for the tag, built with the toolchain the
+    # justfile pins (NDK 29.0.13846066, JDK 17, a tauri-cli matching the
+    # locked `tauri` crate) and attached to the SAME release the Windows
+    # job uploaded to, through the same tag-based `gh release upload
+    # --clobber`.
+    #
+    # Graph placement: it needs `release` because the draft has to exist
+    # before anything is attached to it — a second draft-creating writer
+    # here would feed the publish job's duplicate-draft consolidation —
+    # and NOTHING needs it: release-notes / publish / notes-i18n / digest
+    # run exactly as before, so a red or slow Android build never holds
+    # back the Windows release (the publish job's asset guard lists the
+    # Windows assets only). The APK usually lands after publish, which is
+    # what makes the upload reliable (a published release owns its tag
+    # binding); the app digest's per-asset lookup never asks for it.
+    needs: [preflight, release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      # Slim flavor: WOWSP_MOBILE_BUNDLE=0 prunes the resource pack and
+      # the offline GameParams pack from the webui build even under
+      # Tauri's own TAURI_ENV_PLATFORM=android (vite.config.ts; the
+      # justfile's android section) — the pack downloads on demand from
+      # Settings ▸ Resources. The Rust half builds into an ASCII target
+      # dir (the NDK's lld mangles non-ASCII paths):
+      # scripts/android_cargo_target.py honors WOWSP_ANDROID_CARGO_TARGET
+      # first and gen/android's BuildTask.kt reads the same variable, so
+      # the resolver and gradle halves agree on one directory.
+      WOWSP_MOBILE_BUNDLE: '0'
+      WOWSP_ANDROID_CARGO_TARGET: 'C:\wowsp-target'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable (pinned)
+        with:
+          targets: aarch64-linux-android
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413  # v6.1.0
+        # Version comes from the "packageManager" field in package.json.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache cargo (app)
+        # The key hashes the root lock, like the Windows job's app cache;
+        # the target dir is the ASCII override above, not target/.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            C:\wowsp-target
+          # The commit rides the key because the target dir is a CACHE:
+          # a C:\wowsp-target restored from another commit's key can feed
+          # stale build-script outputs into this build (the plain `target/`
+          # caches elsewhere key the same way).
+          key: ${{ runner.os }}-cargo-android-release-${{ github.sha }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-android-release-${{ github.sha }}-
+            ${{ runner.os }}-cargo-android-release-
+
+      - name: Cache gradle
+        # The Gradle distribution + AGP/Kotlin dependencies the tracked
+        # wrapper (gen/android/gradlew.bat) fetches on a cold runner.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-android-${{ hashFiles('packages/app/tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'packages/app/tauri/gen/android/**/*.gradle.kts') }}
+          restore-keys: ${{ runner.os }}-gradle-android-
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the pinned Android NDK + SDK platform
+        # The same pin and env overrides as ci.yml's android job, plus
+        # compileSdk 36 / build-tools for the gradle half.
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_HOME
+          $sdkmanager = Join-Path $sdk 'cmdline-tools\latest\bin\sdkmanager.bat'
+          if (-not (Test-Path $sdkmanager)) { $sdkmanager = (Get-Command sdkmanager.bat).Source }
+          ("y`n" * 20) | & $sdkmanager --licenses --sdk_root=$sdk 2>&1 | Out-Null
+          & $sdkmanager --install 'ndk;29.0.13846066' 'platforms;android-36' 'build-tools;36.0.0' --sdk_root=$sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ndk = ($sdk -replace '\\', '/') + '/ndk/29.0.13846066'
+          @(
+            "NDK_HOME=$ndk"
+            "ANDROID_NDK_HOME=$ndk"
+            "ANDROID_NDK_ROOT=$ndk"
+            "ANDROID_NDK=$ndk"
+            "JAVA_HOME=$env:JAVA_HOME_17_X64"
+          ) | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install tauri-cli
+        # The cargo-tauri binary driving `android build` — the documented
+        # prerequisite (docs/en/guides/building.md), installed at the
+        # version matching the `tauri` crate locked in Cargo.lock.
+        run: cargo install tauri-cli --version 2.13.0
+
+      - name: Generate shader bundle + icons
+        run: |
+          python scripts/glsl_bundle.py --verbose
+          python scripts/ensure_tauri_icons.py
+
+      - name: Prepare ship preview portraits
+        # The 2D portraits are gitignored derived downloads baked into dist
+        # (how the phone's encyclopedia draws its cards) — the same
+        # skip-if-present fetch the justfile's _build-android recipe runs,
+        # so a clean-checkout APK is not portrait-less. GH_TOKEN lets the
+        # size probe go through gh, as in the Windows installers step.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: (cd scripts && python -c "import build_installers; build_installers.ensure_images('auto')")
+
+      - name: Inject the release signing identity
+        # ANDROID_KEYSTORE_BASE64 decodes to a keystore file under the
+        # runner's temp dir (never the tree — AGENTS.md §7) and the four
+        # values become the WOWSP_KEYSTORE_* env gen/android/app/
+        # build.gradle.kts reads; nothing is ever echoed. Without all four
+        # the identity stays unset, gradle's release buildType keeps no
+        # signingConfig, and the build runs WITHOUT --release: a
+        # debug-flavored APK (debug-key signed, so still side-loadable)
+        # goes to the workflow artifacts with a warning — never onto the
+        # release, where a debug-cert APK sharing the applicationId would
+        # strand release-signed installs on a signature mismatch.
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, os, pathlib, sys
+
+          # repository secret -> the env var build.gradle.kts reads
+          # (None: the base64 body decodes to a file -> WOWSP_KEYSTORE_PATH).
+          identity = {
+              "ANDROID_KEYSTORE_BASE64": None,
+              "ANDROID_KEYSTORE_PASSWORD": "WOWSP_KEYSTORE_PASSWORD",
+              "ANDROID_KEY_ALIAS": "WOWSP_KEY_ALIAS",
+              "ANDROID_KEY_PASSWORD": "WOWSP_KEY_PASSWORD",
+          }
+          values = {name: os.environ.get(name, "").strip() for name in identity}
+          missing = [name for name, value in values.items() if not value]
+          gh_env = pathlib.Path(os.environ["GITHUB_ENV"])
+          gh_out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          if missing:
+              print("::warning::ANDROID_* signing secrets incomplete (missing: "
+                    + ", ".join(missing)
+                    + ") — no WOWSP_KEYSTORE_* identity; building a debug-flavored "
+                    + "APK instead of a signed release")
+              gh_out.write_text("signed=false\n", encoding="utf-8")
+              sys.exit(0)
+          try:
+              body = base64.b64decode("".join(values["ANDROID_KEYSTORE_BASE64"].split()), validate=True)
+          except ValueError as exc:
+              raise SystemExit(f"ANDROID_KEYSTORE_BASE64 is not valid base64: {exc}")
+          if not body:
+              raise SystemExit("ANDROID_KEYSTORE_BASE64 decoded to an empty keystore")
+          keystore = pathlib.Path(os.environ["RUNNER_TEMP"]) / "wowsp-release.jks"
+          keystore.write_bytes(body)
+          with gh_env.open("a", encoding="utf-8") as fh:
+              fh.write(f"WOWSP_KEYSTORE_PATH={keystore}\n")
+              fh.write(f"WOWSP_KEYSTORE_PASSWORD={values['ANDROID_KEYSTORE_PASSWORD']}\n")
+              fh.write(f"WOWSP_KEY_ALIAS={values['ANDROID_KEY_ALIAS']}\n")
+              fh.write(f"WOWSP_KEY_PASSWORD={values['ANDROID_KEY_PASSWORD']}\n")
+          gh_out.write_text("signed=true\n", encoding="utf-8")
+          print(f"note: release signing identity injected (keystore decoded to {keystore}, {len(body)} bytes)")
+          PY
+
+      - name: Build the signed release APK
+        # The justfile's _build-android recipe: CARGO_TARGET_DIR from the
+        # resolver (the WOWSP_ANDROID_CARGO_TARGET override above), NDK/JDK
+        # env from the setup step, the slim pin from the job env; gradle
+        # picks the signingConfig up from the WOWSP_KEYSTORE_* env.
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
+          cargo tauri android build --apk --target aarch64 --release
+
+      - name: Build a debug-flavored APK (no signing identity)
+        if: steps.signing.outputs.signed != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
+          cargo tauri android build --apk --target aarch64
+
+      - name: Attach the APK to the release
+        # The Windows job's tag-based upload (gh release upload --clobber:
+        # a re-run replaces the asset). The release job leaves the draft
+        # on the tag and the publish job freezes the binding; a draft
+        # momentarily on its untagged slug (the async revert the publish
+        # job documents) is waited out, never worked around with a
+        # second draft.
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="${{ github.ref_name }}"
+          ver="${ref#v}"
+          asset="WoWSP_${ver}_arm64-v8a.apk"
+          apk="$(ls packages/app/tauri/gen/android/app/build/outputs/apk/arm64/release/*.apk | head -n 1)"
+          mkdir -p target/android
+          cp "$apk" "target/android/$asset"
+          uploaded=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if gh release upload "$ref" "target/android/$asset" --clobber; then
+              uploaded=1
+              break
+            fi
+            echo "note: upload attempt $attempt failed — the release may be mid-publish; waiting 60s"
+            sleep 60
+          done
+          if [ -z "$uploaded" ]; then
+            echo "::error::could not attach $asset to $ref — see gh output above"
+            exit 1
+          fi
+          echo "note: attached $asset to $ref"
+
+      - name: Keep the debug APK as a workflow artifact
+        if: steps.signing.outputs.signed != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: wowsp-android-debug-apk
+          path: packages/app/tauri/gen/android/app/build/outputs/apk/arm64/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Remove the decoded keystore
+        if: always() && steps.signing.outputs.signed == 'true'
+        shell: bash
+        run: rm -f "$WOWSP_KEYSTORE_PATH"
+
   release-notes:
     # Writes the standard categorized release body (all merged PRs since the
     # previous tag, grouped by the leading gitmoji) onto the draft release.

@@ -50,16 +50,26 @@
 /* Phone widths: rows that pair text with an inline segmented control (the
    PR algorithm tabs) overflow 390px — let the control wrap under its
    label (hikari tabs then fill the row and scroll internally, their own
-   overflow behavior). The text column gets a zero flex basis so the small
-   toggle switches keep their desktop shape — right-aligned on the label
-   line instead of wrapping with it. Shared by the settings stats section
-   and the onboarding preferences step. */
+   overflow behavior). Shared by the settings stats section and the
+   onboarding preferences step.
+
+   WHY A NON-ZERO BASIS (2026-12-15 phone simulation, 390px): with
+   `flex: 1 1 0` on the text column, the segmented control's intrinsic
+   width (two long option labels) plus the column's zero basis summed to
+   LESS than the row, so flex-wrap never fired and the text column shrank
+   straight to its min-content width — a single CJK glyph per line
+   ("评价算法选择计算方式" stacked vertically, one character per row). A
+   readable floor on the column makes the two widths overflow the row, the
+   control wraps onto its own line as designed, and the label keeps a
+   normal line length. The small toggle switches are narrower than the
+   floor, so those rows still keep their desktop shape (switch
+   right-aligned on the label line) — unchanged behavior. */
 @media (max-width: 767px) {
   .stats-prefs__row {
     flex-wrap: wrap;
   }
 
   .stats-prefs__row-text {
-    flex: 1 1 0;
+    flex: 1 1 9rem;
   }
 }

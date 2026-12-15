@@ -392,11 +392,14 @@ export default defineComponent({
         })
         .catch(() => {});
       void accounts.load();
-      // The process watch only makes sense inside the desktop shell: a
+      // The process watch only makes sense inside the DESKTOP shell: a
       // browser dev preview has no IPC bridge behind the /api shim, so its
       // 3 s poll would only flood the Vite proxy with ECONNREFUSED
-      // (2026-11-07 report).
-      if (isNative()) gameStatus.start();
+      // (2026-11-07 report). The phone app build has no local game to
+      // watch either (isMobileApp gates every other game-process feature
+      // in this shell), so its poll was a wasted 3 s IPC round-trip
+      // answering "no processes" forever (2026-12-15 mobile audit).
+      if (isNative() && !mobileApp) gameStatus.start();
       session.start();
       // Crash watchdog mirror (wowsp://game-crash + the retained list);
       // quiet everywhere the backend has no watchdog (browser dev, phone).

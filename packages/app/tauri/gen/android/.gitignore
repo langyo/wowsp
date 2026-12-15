@@ -15,6 +15,13 @@ build
 local.properties
 key.properties
 keystore.properties
+# Binary keystores are release secrets too (AGENTS.md §7): a *.jks /
+# *.keystore dropped next to key.properties must never be committable.
+*.jks
+*.keystore
+# Kotlin compile daemon session state written by buildSrc under
+# buildSrc/.kotlin on every gradle run — a pure build artifact.
+buildSrc/.kotlin/
 
 /.tauri
 /tauri.settings.gradle

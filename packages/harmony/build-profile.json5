@@ -1,0 +1,47 @@
+// WoWSP HarmonyOS shell (ArkWeb) — DevEco Studio project, root build profile.
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+// signingConfigs stays EMPTY on purpose. DevEco writes the machine-local
+// .p12/.cer/.p7b paths here when a developer attaches an AGC signing config
+// (Project Structure > Signing Configs); that material is local-only and
+// must never be committed (AGENTS.md section 7) — packages/harmony/.gitignore
+// drops the usual extensions as a backstop.
+{
+  "app": {
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "compileSdkVersion": "5.0.0(12)",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS",
+      },
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug",
+      },
+      {
+        "name": "release",
+      },
+    ],
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default",
+          ],
+        },
+      ],
+    },
+  ],
+}
