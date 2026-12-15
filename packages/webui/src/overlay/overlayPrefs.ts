@@ -23,9 +23,11 @@ import {
   legacyTeamAvgEnabledOf,
   parseOverlayBackdropPct,
   parseOverlayColumns,
+  parseOverlayPlateEmphasis,
   type OverlayColumn,
   type OverlayColumnMetric,
   type OverlayColumnScope,
+  type OverlayPlateEmphasis,
   type PrAlgo,
   type RosterBattleScope,
 } from "@/stores/statsPrefs";
@@ -118,11 +120,14 @@ export interface OverlayDisplayPrefs {
   /** The PR master switch — the PR columns/averages double-gate on it,
    *  the same rule the roster panels' PR columns follow. */
   prOn: boolean;
-  /** The overlay's PR-tier plate wash (`overlayPrTint`, default ON): every
-   *  player row's plate mixes in its resolved PR band's color — the in-game
-   *  twin of the live roster's row wash. AND-composed with `prOn`; a row
-   *  without a resolved PR keeps the neutral plate. */
-  prTint: boolean;
+  /** Whether the player rows' plates emphasize battle skill with their
+   *  background (`overlayPlateEmphasis`, ships `"color"`): `"color"` mixes
+   *  each row's resolved PR band into its plate — the in-game twin of the
+   *  live roster's row wash — while `"neutral"` gives every row ONE fixed
+   *  gray plate. AND-composed with `prOn`: with the PR rating off there is
+   *  no skill figure to emphasize, so the plates stay gray either way. A row
+   *  without a resolved PR keeps the gray plate in BOTH modes. */
+  plateEmphasis: OverlayPlateEmphasis;
   /** The dark glass plates' opacity as a whole percent (the statsPrefs
    *  `overlayBackdropPct`: 50–100, 100 fully opaque). overlay/main.ts hands
    *  this to backdrop.ts's CSS-property apply at boot and on every prefs
@@ -215,6 +220,12 @@ export function readOverlayDisplayPrefs(): OverlayDisplayPrefs {
         j?.overlayShipScope,
         j?.overlaySoloScope,
       );
+  // The plate emphasis: the stored choice (or the retired boolean switch it
+  // replaced) is only meaningful while the PR rating is on — with no rating
+  // on screen there is nothing for the background to emphasize.
+  const plateEmphasis: OverlayPlateEmphasis = prEnabled
+    ? parseOverlayPlateEmphasis(j?.overlayPlateEmphasis, j?.overlayPrTint)
+    : "neutral";
   return {
     columns,
     battleScope: battle,
@@ -242,8 +253,7 @@ export function readOverlayDisplayPrefs(): OverlayDisplayPrefs {
     backdropOpacityPct: parseOverlayBackdropPct(j?.overlayBackdropPct),
     prAlgo,
     prOn: prEnabled,
-    // The plate wash double-gates on the PR master switch, the same
-    // AND-composition `sealsOn` keeps.
-    prTint: prEnabled && readFlag(j, "overlayPrTint", DEFAULT_STATS_PREFS.overlayPrTint),
+    // Gated above, the same AND-composition `sealsOn` keeps.
+    plateEmphasis,
   };
 }

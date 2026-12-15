@@ -59,7 +59,7 @@ describe("readOverlayDisplayPrefs", () => {
       backdropOpacityPct: 80,
       prAlgo: "winrate",
       prOn: true,
-      prTint: true,
+      plateEmphasis: "color",
     });
   });
 
@@ -130,28 +130,45 @@ describe("readOverlayDisplayPrefs", () => {
     expect(readOverlayDisplayPrefs().backdropOpacityPct).toBe(80);
   });
 
-  it("reads the PR-tier plate wash, AND-composed with the PR master", () => {
-    // Stored opt-out sticks…
+  it("reads the plate emphasis, AND-composed with the PR master", () => {
+    // The stored choice sticks both ways…
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ overlayPlateEmphasis: "neutral" }),
+    );
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("neutral");
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ overlayPlateEmphasis: "color" }),
+    );
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("color");
+    // …junk falls back to the shipped tier-colored plates…
+    localStorage.setItem(
+      "wowsp-stats-prefs",
+      JSON.stringify({ overlayPlateEmphasis: "voodoo" }),
+    );
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("color");
+    // …the retired boolean switch of the pre-emphasis builds migrates…
     localStorage.setItem(
       "wowsp-stats-prefs",
       JSON.stringify({ overlayPrTint: false }),
     );
-    expect(readOverlayDisplayPrefs().prTint).toBe(false);
-    // …an explicit on stays on…
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("neutral");
     localStorage.setItem(
       "wowsp-stats-prefs",
       JSON.stringify({ overlayPrTint: true }),
     );
-    expect(readOverlayDisplayPrefs().prTint).toBe(true);
-    // …and the PR master switch double-gates it: no rating, no wash.
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("color");
+    // …and the PR master switch gates it: no rating, nothing to emphasize,
+    // so the plates fall back to the fixed gray even mid-choice.
     localStorage.setItem(
       "wowsp-stats-prefs",
-      JSON.stringify({ prEnabled: false, overlayPrTint: true }),
+      JSON.stringify({ prEnabled: false, overlayPlateEmphasis: "color" }),
     );
-    expect(readOverlayDisplayPrefs().prTint).toBe(false);
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("neutral");
     // A blob from before the switch (no key at all) answers the default.
     localStorage.setItem("wowsp-stats-prefs", JSON.stringify({ prEnabled: true }));
-    expect(readOverlayDisplayPrefs().prTint).toBe(true);
+    expect(readOverlayDisplayPrefs().plateEmphasis).toBe("color");
   });
 
   it("migrates the retired team-average toggles in parity with the store", () => {

@@ -199,11 +199,12 @@ describe("overlay sample frame", () => {
       }
     }
     expect(document.querySelectorAll(".overlay-scope")).toHaveLength(0);
-    // The PR-tier plate wash (default ON): every ranked row's plate carries
-    // its band's color pre-mixed into the neutral triplet, while the rows
-    // without a resolved rating — the hidden profile here — keep the
-    // neutral fill (no --overlay-chip-tint at all). The tints must also
-    // DIFFER between bands, which is the whole point of the wash.
+    // The tier-colored plate emphasis (the shipped default, no plate key in
+    // this sample's blob): every ranked row's plate carries its band's
+    // color pre-mixed into the fixed gray triplet, while the rows without a
+    // resolved rating — the hidden profile here — keep that gray fill (no
+    // --overlay-chip-tint at all). The tints must also DIFFER between bands,
+    // which is the whole point of the emphasis.
     const tintOf = (chip: HTMLElement) => chip.style.getPropertyValue("--overlay-chip-tint");
     const tinted = rowChips().filter((c) => tintOf(c) !== "");
     expect(tinted).toHaveLength(5);

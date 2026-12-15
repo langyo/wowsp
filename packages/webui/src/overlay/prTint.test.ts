@@ -1,8 +1,9 @@
 /**
- * The Tab overlay's PR-tier plate wash (overlay/prTint.ts): the band
- * colors come from the ONE shared tier table (utils/winrate's prTier), are
- * mixed into the same neutral base overlay.scss's untinted plate paints,
- * and a missing rating answers null so the row keeps that neutral plate.
+ * The Tab overlay's tier-colored plate emphasis (overlay/prTint.ts): the
+ * band colors come from the ONE shared tier table (utils/winrate's prTier),
+ * are mixed into the same fixed gray base overlay.scss's untinted plate
+ * paints, and a missing rating answers null so the row keeps that gray
+ * plate (which is also the whole plate under the "uniform gray" choice).
  */
 import { describe, expect, it } from "vitest";
 

@@ -7,6 +7,7 @@ import {
   OVERLAY_BACKDROP_PCT_MAX,
   OVERLAY_BACKDROP_PCT_MIN,
   useStatsPrefsStore,
+  type OverlayPlateEmphasis,
   type RosterBattleScope,
 } from "@/stores/statsPrefs";
 import OverlayColumnsEditor from "@/components/settings/OverlayColumnsEditor";
@@ -25,7 +26,7 @@ import "./OverlayContentControls.scss";
  * career seal stamps, and the overlay's per-team averages line (one
  * all-or-nothing switch; the consumable-intel line beside it renders
  * unconditionally and has no switch). TWO LOOK knobs head the card too:
- * the Tab overlay's plate-opacity dial and its PR-tier plate wash — the
+ * the Tab overlay's plate-opacity dial and its plate-skill emphasis — the
  * only things here that are not content selections, but they shape exactly
  * the plates the columns fill (see each knob's own comment below).
  * Everything reads / writes the
@@ -98,18 +99,40 @@ export default defineComponent({
           </div>
         </div>
 
-        {/* The PR-tier plate wash — the plate LOOK knob beside the dial
+        {/* The plate-skill emphasis — the plate LOOK knob beside the dial
             above, and the Tab overlay's twin of the stats section's live
-            roster tint: every player row's dark plate mixes in its resolved
-            rating band's color (red band red, purple band purple), and a
-            row without a rating keeps the neutral plate. AND-composed with
-            the stats section's PR master switch — no rating, no wash. */}
-        {row(
-          t("settings.overlayContent.prTintToggle"),
-          t("settings.overlayContent.prTintToggleDesc"),
-          prefs.prefs.overlayPrTint,
-          (v) => prefs.setOverlayPrTint(v),
-        )}
+            roster tint. It asks WHETHER the background should stress how
+            good each player is, not which colors exist: "Tier-colored"
+            mixes each row's resolved rating band into its plate (red band
+            red, purple band purple), "Fixed gray" gives every row the same
+            gray plate — the older look, and the right answer for a user who
+            would rather read the figures than the background. A row without
+            a rating keeps the gray plate in BOTH modes, and the whole
+            choice AND-composes with the stats section's PR master switch
+            (no rating, nothing to emphasize). Two segments rather than a
+            switch: "off" alone cannot say what the plates fall back TO. */}
+        <div class="stats-prefs__row">
+          <span class="stats-prefs__row-text">
+            <span class="stats-prefs__row-label">
+              {t("settings.overlayContent.plateEmphasis")}
+            </span>
+            <span class="stats-prefs__row-desc">
+              {t("settings.overlayContent.plateEmphasisDesc")}
+            </span>
+          </span>
+          <HkTabs
+            variant="segmented"
+            ariaLabel={t("settings.overlayContent.plateEmphasis")}
+            modelValue={prefs.prefs.overlayPlateEmphasis}
+            onUpdate:modelValue={(v: string) =>
+              prefs.setOverlayPlateEmphasis(v as OverlayPlateEmphasis)
+            }
+            tabs={[
+              { key: "color", label: t("settings.overlayContent.plateEmphasisColor") },
+              { key: "neutral", label: t("settings.overlayContent.plateEmphasisNeutral") },
+            ]}
+          />
+        </div>
 
         {/* The columns themselves — draggable cards + the add connector
             (scope × metric). The column list IS the per-row content on
