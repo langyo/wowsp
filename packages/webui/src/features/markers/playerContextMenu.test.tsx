@@ -391,4 +391,66 @@ describe("PlayerContextMenuHost — mounted through a real provider", () => {
     host.remove();
     row.remove();
   });
+
+  /** Regression for the 2026-12-14 report's other half, pinned where the
+   *  user sees it: the menu HkMenu lingers for its pop-out must keep the
+   *  marker strip and both rows through that leave. The provider used to
+   *  drop its request in the close's own flush, so the popout emptied
+   *  first and collapsed to an empty box before it faded (hikari #1932,
+   *  picked up here with 0.55.563). */
+  it("keeps the tag strip and rows painted while the menu leaves", async () => {
+    mocks.invoke.mockImplementation((cmd: string) =>
+      cmd === RPC.markers_list ? Promise.resolve([]) : Promise.resolve([]),
+    );
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const row = document.createElement("div");
+    row.setAttribute("data-player-name", "langyo");
+    row.setAttribute("data-player-account", "42");
+    row.innerHTML = '<span class="nick">masked</span>';
+    document.body.appendChild(row);
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/", component: { render: () => null } }],
+    });
+    const Root = defineComponent({
+      name: "ProviderRoot",
+      setup() {
+        return () => (
+          <HkContextMenuProvider>
+            <PlayerContextMenuHost />
+          </HkContextMenuProvider>
+        );
+      },
+    });
+    const app = createApp(Root);
+    app.use(router);
+    app.mount(host);
+
+    row
+      .querySelector(".nick")!
+      .dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+      );
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    const popout = document.querySelector(".hk-select-popout")!;
+    expect(popout.querySelectorAll(".hk-tag-dot")).toHaveLength(3);
+
+    // An outside click closes the menu; the close's own flush is the
+    // first frame of the leave (the panel lingers ~320ms for its pop-out).
+    document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await nextTick();
+
+    // Same popout, still showing everything it showed — not an empty box.
+    expect(document.querySelector(".hk-select-popout")).toBe(popout);
+    expect(popout.getAttribute("aria-label")).toBe("langyo");
+    expect(popout.querySelectorAll(".hk-tag-dot")).toHaveLength(3);
+    expect(popout.querySelectorAll(".hk-menu-row")).toHaveLength(2);
+    app.unmount();
+    host.remove();
+    row.remove();
+  });
 });
