@@ -1,0 +1,12 @@
+// WoWSP HarmonyOS shell — root package manifest (ohpm).
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+// No runtime dependencies: the whole shell is ArkTS over the system kits.
+{
+  "modelVersion": "5.0.0",
+  "description": "WoWSP ArkWeb shell: hosts the webui production build in a Web component (see README.md).",
+  "dependencies": {},
+  "devDependencies": {}
+}

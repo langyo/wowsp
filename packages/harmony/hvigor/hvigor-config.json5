@@ -1,0 +1,25 @@
+// WoWSP HarmonyOS shell — hvigor build configuration (DevEco vendor scaffold).
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+{
+  "modelVersion": "5.0.0",
+  "dependencies": {},
+  "execution": {
+    // "analyze": "normal",   /* Build analyze mode. Value: [ "normal" | "advanced" | false ]. Default: "normal" */
+    // "daemon": true,        /* Enable daemon compilation. Value: [ true | false ]. Default: true */
+    // "incremental": true,   /* Enable incremental compilation. Value: [ true | false ]. Default: true */
+    // "parallel": true,      /* Enable parallel compilation. Value: [ true | false ]. Default: true */
+    // "typeCheck": false,    /* Enable typeCheck. Value: [ true | false ]. Default: false */
+  },
+  "logging": {
+    // "level": "info"        /* Log level. Value: [ "debug" | "info" | "warn" | "error" ]. Default: "info" */
+  },
+  "debugging": {
+    // "stacktrace": false    /* Disable stacktrace compilation. Value: [ true | false ]. Default: false */
+  },
+  "nodeOptions": {
+    // "maxOldSpaceSize": 8192 /* nodeOptions maxOldSpaceSize compilation, in MB, for the daemon process. Default: 8192 */
+  },
+}

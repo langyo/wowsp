@@ -84,16 +84,24 @@ covered in `guides/self-host-gateway.md`.
 
 ## Building for Android
 
-The Android edition is built from source on a machine with the toolchain
-below; there is no CI lane for it yet.
+The Android edition builds from source on a machine with the toolchain
+below. `ci.yml` carries an `android` cargo-check lane (manual dispatch,
+like every job in that workflow), and `release.yml` builds, signs and
+attaches the slim APK to every `v*` release — see "CI and releases" at the
+end of this section.
 
 **Prerequisites**
 
 - JDK 17 (the justfile defaults to a local Corretto 17; override with
   `JAVA_HOME`), Android SDK with platform 36 (`ANDROID_HOME`), and NDK
-  **26.1.10909125** as the only/newest NDK under `$ANDROID_HOME/ndk` —
-  tauri-cli picks the NEWEST NDK there and ignores `NDK_HOME`, so a stray
-  newer NDK silently changes your build.
+  **29.0.13846066** — the build the justfile pins and the one CI installs.
+  tauri-cli 2.12+ honors `NDK_HOME` (2.11 always picked the newest NDK
+  under `$ANDROID_HOME/ndk`), so the pin is what actually builds even when
+  a newer NDK sits beside it; override `NDK_HOME` to build with another
+  one, and stay on 29.x — 26.1's old-style clang `.cmd` wrappers break
+  the cdylib link. `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` are read
+  from the environment when set (`env_var_or_default` in the justfile),
+  so CI and other workstations only export the vars — no file edits.
 - Rust target `aarch64-linux-android` (`rustup target add …`); the
   canonical build is single-ABI arm64-v8a.
 - The checkout may live anywhere, but the **cargo target directory must be
@@ -107,14 +115,59 @@ below; there is no CI lane for it yet.
 **Build**
 
 ```bash
-just check-android   # cargo check for the android target (fast sanity)
-just build android-apk   # fetch_models + gameparams + pnpm webui + cargo tauri android build --apk --target aarch64
+just check-android                  # cargo check for the android target (fast sanity)
+just build android-apk              # slim: portraits + pnpm webui + cargo tauri android build --apk --target aarch64
+just build android-apk --release    # the signed release flavor (see Signing below)
 ```
 
 The APK lands in `packages/app/tauri/gen/android/app/build/outputs/apk/`.
-Debug builds sign with the local debug keystore automatically; **release
-builds come out unsigned** until a signing config is wired into
-`gen/android` (deliberate — see the justfile notes).
+Debug builds sign with the local debug keystore automatically.
+
+**Signing the release APK**
+
+`gen/android/app/build.gradle.kts` reads the release identity from
+`gen/android/key.properties` — a gitignored file with the standard Android
+Studio keys:
+
+```properties
+storeFile=/absolute/path/to/wowsp-release.jks
+storePassword=<your-password>
+keyAlias=wowsp
+keyPassword=<your-password>
+```
+
+The `WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
+`WOWSP_KEY_PASSWORD` environment variables override each key, which is how
+CI injects the identity from repository secrets without ever writing the
+file. When all four values resolve — from either source — `--release`
+produces a signed APK; when neither source is complete, the release
+buildType keeps no signing config, gradle emits an **unsigned** APK and the
+build log says so loudly — never a "release" silently signed with the
+debug key. `key.properties` and every `*.jks` / `*.keystore` under
+`gen/android` are gitignored, so neither the passwords nor the keystore
+ever enter the tree (AGENTS.md §7). Generate a keystore with `keytool`
+from the JDK and point `storeFile` at it:
+
+```bash
+keytool -genkeypair -v -keystore wowsp-release.jks -alias wowsp -keyalg RSA -keysize 4096 -validity 10000
+```
+
+**CI and releases**
+
+- `ci.yml` → the `android` job (manual `workflow_dispatch`) installs the
+  pinned NDK on a Windows runner and runs the same `cargo check` as
+  `just check-android`. It is a hard gate: a red check fails the job.
+- `release.yml` → the `android-apk` job runs on every `v*` tag, builds the
+  slim arm64-v8a APK and attaches `WoWSP_<version>_arm64-v8a.apk` to the
+  release. The signing identity comes from the `ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEY_PASSWORD` repository secrets (the keystore is decoded to a
+  runner temp file and handed to gradle as the `WOWSP_KEYSTORE_*`
+  variables). With any of them missing the job still builds a
+  debug-flavored APK and keeps it as a workflow artifact with a warning —
+  it never publishes a debug-cert APK to the release. The job sits beside
+  the Windows publish chain (nothing `needs` it), so a failing or slow
+  Android build never delays the Windows installers.
 
 **The shared mobile facility**
 

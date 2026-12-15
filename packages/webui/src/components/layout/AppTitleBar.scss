@@ -142,6 +142,25 @@
   height: calc(100% - 4px);
 }
 
+/* Phone APP build: the dashboard center switch is retired (its playtime
+   tab led to a page with no phone data), so the bar carries the bare
+   section name in the switch's slot — the same absolute centering and
+   muted small-caps step the switch's trigger text used, no chrome. */
+.app-titlebar__section {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  width: max-content;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: rgb(var(--color-muted));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 @media (max-width: 767px) {
   /* The switch keeps riding the phone bar with the DESKTOP caption's own
      trigger metrics (22px / 0 9px — the base rules above; no phone

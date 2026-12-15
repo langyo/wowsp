@@ -1,0 +1,20 @@
+// WoWSP HarmonyOS shell — app-level configuration.
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+// bundleName reuses the Tauri identifier (com.langyo.wowsp); AppGallery
+// Connect ties the signing profile to this exact name, so change it in
+// BOTH places if the AGC app is registered under another bundle.
+// versionCode/versionName are PLACEHOLDERS: nothing stamps them from the
+// root package.json yet (see README.md, "Not wired yet").
+{
+  "app": {
+    "bundleName": "com.langyo.wowsp",
+    "vendor": "langyo",
+    "versionCode": 1000000,
+    "versionName": "0.0.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

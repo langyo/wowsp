@@ -434,9 +434,13 @@ _build-android-full *FLAGS='':
 # from the section note above. Without an explicit --target, cargo tauri
 # android build compiles ALL FOUR ABIs (aarch64/armv7/i686/x86_64) — slow,
 # and the extra Rust targets are usually not even installed. Debug output
-# is signed with the local debug keystore automatically; a RELEASE APK
-# (pass --release as FLAGS) comes out unsigned until a signingConfig +
-# gen/android/key.properties (gitignored) is wired into the gradle project.
+# is signed with the local debug keystore automatically. A RELEASE APK
+# (pass --release as FLAGS) is signed by the gradle project's `wowspRelease`
+# signingConfig when a complete identity is present — gen/android/
+# key.properties (gitignored) or the WOWSP_KEYSTORE_PATH / _PASSWORD /
+# WOWSP_KEY_ALIAS / _PASSWORD env vars (the CI lane's route) — and comes
+# out UNSIGNED, with a loud gradle warning, otherwise. Never debug-signed
+# under a release name (app/build.gradle.kts; docs/en/guides/building.md).
 _build-android-apk *FLAGS='--debug':
     just _build-android --apk --target aarch64 {{FLAGS}}
 

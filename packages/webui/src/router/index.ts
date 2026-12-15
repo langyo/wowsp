@@ -2,6 +2,8 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { installNavigationSafetyNet } from "@celestia-island/hikari/runtime";
 
+import { isMobileApp } from "@/utils/platform";
+
 const routerBase = import.meta.env.BASE_URL || "/";
 
 export const router = createRouter({
@@ -16,6 +18,13 @@ export const router = createRouter({
       // 游玩时间 — the water-meter page's sibling view. No sidebar entry by
       // design: it is switched from the title-bar's center button group,
       // which only renders while the dashboard section is open.
+      // 游玩时间 — the water-meter page's sibling view. No sidebar entry by
+      // design: it is switched from the title-bar's center button group,
+      // which only renders while the dashboard section is open. The
+      // PHONE app build has no local game-launch ledger (no game on a
+      // phone), so the page is an all-zero shell there: the guard below
+      // folds the route onto the dashboard and the title bar drops the
+      // switch (AppTitleBar.tsx).
       path: "/playtime",
       name: "playtime",
       component: () => import("@/views/PlaytimeView"),
@@ -85,5 +94,16 @@ export const router = createRouter({
 // installed before the app mounts and before the first navigation, and
 // re-install is a no-op by the patch marker.
 installNavigationSafetyNet({ router });
+
+// Phone app build: the playtime ledger has no phone data source (see the
+// route comment above), so a direct hit on /playtime — a bookmark, a
+// stale history entry, a link — folds onto the dashboard instead of
+// rendering the all-zero page. Registered AFTER the safety net so the
+// net's own redirect (which runs first) has already normalized the
+// target; this guard only ever rewrites a clean in-app route, and never
+// on desktop / browser sessions, where the page is a first-class view.
+if (isMobileApp()) {
+  router.beforeEach((to) => (to.name === "playtime" ? { name: "dashboard" } : true));
+}
 
 export default router;

@@ -50,7 +50,9 @@ Under the hood it stays a native citizen: mirror-racing auto-updates (portable i
 
 ## Download
 
-Windows 10/11 — grab the latest `WoWSP_<version>_x64-installer-webview2.exe` from [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (WebView2 is bundled), or use the mirror-aware [download page](https://wowsp.langyo.xyz/download) if GitHub is slow where you are. The Android edition is built from source — see the [building guide](./docs/en/guides/building.md).
+**Windows 10/11** — grab the latest `WoWSP_<version>_x64-installer-webview2.exe` from [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (WebView2 is bundled), or use the mirror-aware [download page](https://wowsp.langyo.xyz/download) if GitHub is slow where you are.
+
+**Android** — every release also ships an APK, `WoWSP_<version>_arm64-v8a.apk` (arm64-v8a, Android 7.0+), release-signed and side-loadable like any APK. It is the slim flavor: the app stays small and the resource pack downloads on demand from Settings ▸ Resources. To build your own instead, see the [building guide](./docs/en/guides/building.md#building-for-android).
 
 Screenshots of every view, in every UI language, are on the [website gallery](https://wowsp.langyo.xyz/#gallery).
 

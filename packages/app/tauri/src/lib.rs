@@ -100,11 +100,18 @@ pub fn run() {
         std::process::exit(code);
     }
 
-    // Android swaps reqwest onto rustls (see the manifest's android target
-    // table): `rustls-no-provider` compiles no default crypto provider, so
-    // install ring as the process default before any HTTPS client is built.
-    // Desktop keeps native-tls (SChannel) and never runs this.
-    #[cfg(target_os = "android")]
+    // Android AND iOS swap reqwest onto rustls (see the manifest's android
+    // and ios target tables): `rustls-no-provider` compiles no default
+    // crypto provider, so install ring as the process default before any
+    // HTTPS client is built. Desktop keeps native-tls (SChannel) and never
+    // runs this. The gateway's wss client installs the same provider lazily
+    // (commands/gateway/ws.rs), so both phone targets converge on ring.
+    //
+    // ORDER IS LOAD-BEARING on both phone targets: this block sits in the
+    // shared `run()` body, ABOVE `tauri::Builder::default()`, and the
+    // mobile_entry_point macro's `_start_app()` calls that whole body — so
+    // it runs before any plugin setup or command can build a client.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         // install_default returns the previously-installed provider (if any)
         // — it carries no Display, so log the plain fact.

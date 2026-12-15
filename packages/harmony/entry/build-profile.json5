@@ -1,0 +1,17 @@
+// WoWSP HarmonyOS shell — entry module build profile (Stage model).
+// UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+// Studio run has validated it. See packages/harmony/README.md and
+// docs/en/guides/harmonyos.md before relying on anything here.
+//
+{
+  "apiType": "stageMode",
+  "buildOption": {},
+  "targets": [
+    {
+      "name": "default",
+    },
+    {
+      "name": "ohosTest",
+    },
+  ],
+}

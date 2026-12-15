@@ -254,6 +254,19 @@ export default defineComponent({
                     (the CSS no-drag pair covers engines honoring
                     app-region). */}
                 {centerSwitch.value === "dashboard" ? (
+                  mobileApp ? (
+                    // The playtime ledger reads the LOCAL game-launch
+                    // history, which the phone app build does not have
+                    // (no game on a phone): the page renders its full
+                    // layout over an all-zero ledger. The sidebar never
+                    // carried the entry on the phone, so the center
+                    // switch is the one remaining way in — retire the
+                    // switch there and show the section name instead of
+                    // a tab that leads to a dead page (2026-12-15 mobile
+                    // audit). Direct navigation is caught by the router
+                    // guard (router/index.ts).
+                    <span class="app-titlebar__section">{t("nav.meterShort")}</span>
+                  ) : (
                   <nav
                     class="app-titlebar__views"
                     aria-label={t("nav.viewSwitch")}
@@ -281,6 +294,7 @@ export default defineComponent({
                       ]}
                     />
                   </nav>
+                  )
                 ) : centerSwitch.value === "live" ? (
                   <nav
                     class="app-titlebar__views"

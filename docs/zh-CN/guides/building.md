@@ -69,6 +69,91 @@ deploy` 构建（Deploy Site 工作流在合并时自动做）；Vercel 适配�
 `packages/relay-vercel` 部署。三种形态都写在
 `guides/self-host-gateway.md`。
 
+## 构建 Android 版
+
+Android 版在装有下述工具链的机器上从源码构建。`ci.yml` 有一条 `android`
+cargo-check 通道（与该工作流的其他作业一样仅手动触发），`release.yml` 则会
+为每个 `v*` release 构建、签名精简版 APK 并挂到 release 上——见本节末尾的
+「CI 与发布」。
+
+**前置依赖**
+
+- JDK 17（justfile 默认指向本地的 Corretto 17，可用 `JAVA_HOME` 覆盖）、带
+  platform 36 的 Android SDK（`ANDROID_HOME`），以及 NDK **29.0.13846066**——
+  justfile 锁定的版本，也是 CI 安装的版本。tauri-cli 2.12+ 遵循 `NDK_HOME`
+  （2.11 总是选 `$ANDROID_HOME/ndk` 下最新的 NDK），所以即便旁边还装着更新的
+  NDK，真正参与构建的也是这个锁定版本；想换版本就覆盖 `NDK_HOME`，但请留在
+  29.x——26.1 的旧式 clang `.cmd` 包装器会把 cdylib 链接搞坏。`ANDROID_HOME`、
+  `NDK_HOME`、`JAVA_HOME` 在环境里设了就会被读取（justfile 里的
+  `env_var_or_default`），CI 和其他工作站只需导出这几个变量，无需改任何文件。
+- Rust target `aarch64-linux-android`（`rustup target add …`）；标准构建是
+  单 ABI 的 arm64-v8a。
+- 检出目录可以放在任何位置，但 **cargo target 目录必须是纯 ASCII**：NDK
+  链接器把目标路径当作原始字节接收，遇到非 ASCII 就会失败（经典的
+  `D:\源代码\…` GBK 问题，"cannot find version script"）。构建会自动从
+  `scripts/android_cargo_target.py` 导出 `CARGO_TARGET_DIR`（可用
+  `WOWSP_ANDROID_CARGO_TARGET` 覆盖），`gradle.properties` 则为 AGP 侧设置了
+  `android.overridePathCheck=true`。
+
+**构建**
+
+```bash
+just check-android                  # 针对 android target 的 cargo check（快速自检）
+just build android-apk              # 精简版：船图 + pnpm webui + cargo tauri android build --apk --target aarch64
+just build android-apk --release    # 签名的 release 变体（见下文「签名」）
+```
+
+APK 输出在 `packages/app/tauri/gen/android/app/build/outputs/apk/`。
+Debug 构建会自动用本地 debug keystore 签名。
+
+**签名 release APK**
+
+`gen/android/app/build.gradle.kts` 从 `gen/android/key.properties` 读取发布
+身份——这是一个被 gitignore 的文件，使用 Android Studio 的标准键：
+
+```properties
+storeFile=/absolute/path/to/wowsp-release.jks
+storePassword=<your-password>
+keyAlias=wowsp
+keyPassword=<your-password>
+```
+
+`WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
+`WOWSP_KEY_PASSWORD` 这四个环境变量会逐项覆盖上面的键，CI 正是这样从仓库
+secrets 注入身份而无需写文件。只要四个值从任一来源凑齐，`--release` 就会产出
+签名的 APK；两个来源都不完整时，release buildType 不挂任何 signing config，
+gradle 产出**未签名**的 APK 并在构建日志里大声说明——绝不会悄悄用 debug key
+签出一个 "release"。`key.properties` 以及 `gen/android` 下所有 `*.jks` /
+`*.keystore` 都被 gitignore，密码和 keystore 都不会进入仓库（AGENTS.md §7）。
+用 JDK 自带的 `keytool` 生成一个 keystore，再把 `storeFile` 指向它：
+
+```bash
+keytool -genkeypair -v -keystore wowsp-release.jks -alias wowsp -keyalg RSA -keysize 4096 -validity 10000
+```
+
+**CI 与发布**
+
+- `ci.yml` → `android` 作业（手动 `workflow_dispatch`）在 Windows runner 上
+  安装锁定的 NDK，跑与 `just check-android` 相同的 `cargo check`。这是硬门禁：
+  check 失败即作业失败。
+- `release.yml` → `android-apk` 作业在每个 `v*` 标签上运行，构建精简版
+  arm64-v8a APK 并把 `WoWSP_<version>_arm64-v8a.apk` 挂到 release 上。签名身份
+  来自仓库 secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、
+  `ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`（keystore 解码到 runner 的临时
+  文件，再以 `WOWSP_KEYSTORE_*` 变量交给 gradle）。缺了任何一个，作业仍会
+  构建一个 debug 风味的 APK，带警告保存为 workflow artifact——绝不把 debug
+  证书的 APK 发到 release 上。该作业与 Windows 发布链并行（没有任何作业
+  `needs` 它），所以 Android 构建失败或缓慢都不会拖慢 Windows 安装器。
+
+**共享的 mobile facility**
+
+`celestia-devtools mobile doctor` 会审计整条链路（JDK/SDK/NDK、NDK「谁新谁赢」
+的陷阱、所有相关路径的 ASCII 合规性），`celestia-devtools mobile build
+wowsp-android` 则用这套审计加上一个锁定的 ASCII target 目录包起同一条
+justfile 流程。facility 驱动构建时会导出 `WOWSP_ANDROID_CARGO_TARGET`，于是本
+仓库自己的解析器和共享的那一个按构造落在同一个目录上；独立的 `just` / Android
+Studio 构建继续用下文的解析器（两套实现刻意保持一致）。
+
 ## 常见问题
 
 - **`icons/icon.ico` not found** —— 跑 `just gen icons`（从 `docs/logo.webp` 经 `cargo tauri icon` 重新生成）。

@@ -1,0 +1,35 @@
+# WoWSP HarmonyOS shell — local-only artifacts.
+# UNTESTED SKELETON — generated 2026-12-15; no HarmonyOS device or DevEco
+# Studio run has validated it.
+#
+# The webui production build mirrored into rawfile by sync_webui.py is
+# build output and never committed; the two tracked placeholders keep the
+# directory alive and explain it.
+entry/src/main/resources/rawfile/webui/*
+!entry/src/main/resources/rawfile/webui/.gitkeep
+!entry/src/main/resources/rawfile/webui/README.md
+
+# DevEco Studio / hvigor local state and build output.
+.idea/
+local.properties
+**/build/
+**/oh_modules/
+.hvigor/
+.cxx/
+*.har
+*.hap
+
+# Signing material from AppGallery Connect (.p12 keystore, .cer certificate,
+# .p7b provisioning profile, .csr request) — like the Android keystore, it is
+# local-only and must NEVER be committed (AGENTS.md section 7). DevEco also
+# writes the machine-local paths into build-profile.json5; keep that diff
+# out of commits too.
+*.p12
+*.cer
+*.p7b
+*.csr
+*.pem
+
+# Python bytecode from running sync_webui.py.
+__pycache__/
+*.pyc

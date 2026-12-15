@@ -1,18 +1,19 @@
 {
-  "name": "Shittim Chest",
-  "short_name": "Shittim",
-  "description": "Multi-agent collaboration platform",
+  "name": "WoWSP — World of WarShip Panel",
+  "short_name": "WoWSP",
+  "description": "World of Warships replay review, stats lookup and live-battle companion.",
+  "lang": "en",
   "start_url": "/",
-  "display": "standalone",
-  "background_color": "#0e0e10",
-  "theme_color": "#ff6b9d",
-  "orientation": "any",
   "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1220",
+  "theme_color": "#0078c8",
   "icons": [
     { "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
-  "categories": ["productivity", "utilities"],
+  "categories": ["games", "utilities"],
   "prefer_related_applications": false
 }
