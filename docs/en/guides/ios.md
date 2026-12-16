@@ -54,15 +54,21 @@ Three pieces, all inert on every other target:
 On a Mac, from `packages/app/tauri`:
 
 ```bash
-cargo tauri ios init    # one-time: generates gen/apple (Xcode project + CocoaPods)
-cargo tauri ios dev     # debug build onto a simulator or a plugged-in device
-cargo tauri ios build   # release build: --target <triple>, --export-method <method>, --open
+cargo tauri ios init --ci   # generates gen/apple (Xcode project + CocoaPods); --ci skips the prompts
+cargo tauri ios dev         # debug build onto a simulator or a plugged-in device
+cargo tauri ios build       # release build (see the flags below)
 ```
 
 - `ios init` prompts for the Apple **team ID** used for signing and writes
-  `gen/apple/` (tracked, like `gen/android`; signing material is not). It wants
-  an iOS icon set — `packages/app/tauri/icons/ios/` already exists from
-  `cargo tauri icon`.
+  `gen/apple/` — which is **gitignored** in this repository (unlike
+  `gen/android/`, whose `MainActivity.kt` and `build.gradle.kts` carry
+  hand-maintained shell logic): no Mac is in the regular loop, so the
+  sideload workflow regenerates it on every run. Signing material is never
+  tracked either way. It wants an iOS icon set — `packages/app/tauri/icons/ios/`
+  already exists from `cargo tauri icon`.
+- The `ios` subcommand is **registered only on a macOS host** (tauri-cli
+  cfg-gates it), so `cargo tauri ios …` on Windows or Linux reports
+  `unrecognized subcommand` — that is expected, not a broken install.
 - `ios dev` selects the destination with `--target`: `aarch64-apple-ios-sim`
   for an Apple-Silicon simulator, `aarch64-apple-ios` for a device.
 - `ios build` produces an archive/`.ipa` through Xcode; `--export-method`
@@ -79,14 +85,24 @@ cargo tauri ios build   # release build: --target <triple>, --export-method <met
 A Windows machine **cannot build iOS at all** — not by cross-compiling, not
 with a VM: the iOS toolchain is macOS-only. The realistic routes are:
 
-- **GitHub Actions `macos` runners.** The only path that fits the repository's
-  build-from-CI convention. A workflow would `rustup target add
-  aarch64-apple-ios`, install CocoaPods, run `cargo tauri ios build` with the
-  signing material from secrets (below), and upload the `.ipa` as an artifact
-  or to TestFlight. `macos-14`/`macos-15` runners are Apple-Silicon, so the
-  device target compiles natively. **No such workflow exists yet** — like
-  Android, iOS has no CI lane today, and the `just` recipes have no `ios`
-  counterpart.
+- **GitHub Actions `macos` runners — the sideload lane that exists today.**
+  `.github/workflows/ios-sideload.yml` (manual `workflow_dispatch`, optional
+  `ref` input) installs tauri-cli 2.13.0, runs `cargo tauri ios init --ci`,
+  and builds an **unsigned** IPA with
+  `cargo tauri ios build --target aarch64 --no-sign --export-method debugging`.
+  `--no-sign` and `--archive-only` landed upstream in tauri-cli #15061
+  (merged 2026-04-30) and are in 2.13.0. The IPA is a **workflow artifact**
+  (30-day retention), never a release asset: it has not been verified on a
+  device. `macos-latest` runners are Apple-Silicon, so the device target
+  compiles natively; CocoaPods ships on the image.
+- **Sideload tools** (AltStore / Sideloadly / JITStreamer) take that unsigned
+  IPA and re-sign it with the user's own Apple ID — a free account gives a
+  7-day certificate, a paid one a year. TrollStore installs it as-is on the
+  iOS versions it supports. Re-signing rewrites the entitlements: nothing this
+  app needs is entitlement-gated (no push, no associated domains, no keychain
+  groups), so a plain re-sign is expected to work — UNVERIFIED on device.
+  A TestFlight / App Store build (signed from secrets) is a separate lane
+  that does not exist yet; the `just` recipes have no `ios` counterpart.
 - **A maintainer with a Mac** running the commands above by hand. Simplest,
   and the only practical way to iterate on the port checklist.
 

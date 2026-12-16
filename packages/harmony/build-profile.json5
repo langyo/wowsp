@@ -3,19 +3,29 @@
 // Studio run has validated it. See packages/harmony/README.md and
 // docs/en/guides/harmonyos.md before relying on anything here.
 //
-// signingConfigs stays EMPTY on purpose. DevEco writes the machine-local
-// .p12/.cer/.p7b paths here when a developer attaches an AGC signing config
-// (Project Structure > Signing Configs); that material is local-only and
-// must never be committed (AGENTS.md section 7) — packages/harmony/.gitignore
-// drops the usual extensions as a backstop.
+// signingConfigs stays EMPTY on purpose, and NO product references a
+// signing config: `signingConfig: "default"` naming a non-existent entry
+// is a dangling reference (DevEco re-adds the line itself when a developer
+// attaches an AGC signing config through Project Structure > Signing Configs).
+// The passwords in that block must be CIPHERTEXT written by DevEco — a
+// hand-written plaintext is rejected (hvigor errors 00303116 / 00303117) —
+// so the tracked file is never hand-edited for signing. That material is
+// local-only and must never be committed (AGENTS.md section 7): before
+// DevEco 26.0.1 it lands in THIS file (keep that diff out of commits), from
+// 26.0.1 in .sign/sign-config.json5 (gitignored), and the key material
+// itself lives under ~/.ohos/config.
+//
+// compileSdkVersion is deliberately ABSENT: it must equal the IDE's bundled
+// SDK or the build fails (error 00303313), and HarmonyOS projects do not
+// need it spelled out — compatibleSdkVersion is the real floor. An unsigned
+// HAP cannot be installed by hdc (bm error 9568320 "no signature file");
+// the CI route signs the -unsigned.hap afterwards with hap-sign-tool.jar.
 {
   "app": {
     "signingConfigs": [],
     "products": [
       {
         "name": "default",
-        "signingConfig": "default",
-        "compileSdkVersion": "5.0.0(12)",
         "compatibleSdkVersion": "5.0.0(12)",
         "targetSdkVersion": "5.0.0(12)",
         "runtimeOS": "HarmonyOS",

@@ -408,6 +408,10 @@ Before submitting, the relevant subset of `just lint` (or scoped
      attaches a slim arm64 APK signed from the `ANDROID_KEYSTORE_*` secrets;
      an unsigned build stays a workflow artifact and never reaches the
      release.
+   - `ios-sideload.yml` — manual dispatch only: builds an UNSIGNED iOS
+     `.ipa` on a macOS runner (`cargo tauri ios build --no-sign`) as a
+     workflow artifact for sideloading volunteers. Never a release asset
+     (device-unverified); the Windows machines cannot build iOS at all.
    - `site.yml` — docs / website / worker deployment.
 
 ## 9. Large Download Discipline (mandatory)

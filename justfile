@@ -409,6 +409,10 @@ _build-android *FLAGS='':
     # one (override: WOWSP_ANDROID_CARGO_TARGET); the Gradle/Android Studio
     # path mirrors the same candidate order in buildSrc/.../BuildTask.kt.
     export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
+    # Chinese Maven mirrors (idempotent; WOWSP_GRADLE_MIRROR=0 skips): the
+    # init script lands in <GRADLE_USER_HOME>/init.d/ so the gradlew that
+    # cargo-tauri shells out to picks it up with no extra flags.
+    python scripts/android_gradle_mirror.py install --if-enabled
     cargo tauri android build {{FLAGS}}
 
 # FULL flavor: the resource pack + offline GameParams pack ride into the
@@ -428,6 +432,7 @@ _build-android-full *FLAGS='':
         ANDROID_NDK_HOME={{NDK_HOME}} ANDROID_NDK_ROOT={{NDK_HOME}} \
         JAVA_HOME="{{JAVA_HOME}}" WOWSP_MOBILE_BUNDLE=1
     export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
+    python scripts/android_gradle_mirror.py install --if-enabled
     cargo tauri android build {{FLAGS}}
 
 # Single-ABI APK shortcuts: the canonical `--debug --apk --target aarch64`
@@ -435,7 +440,7 @@ _build-android-full *FLAGS='':
 # android build compiles ALL FOUR ABIs (aarch64/armv7/i686/x86_64) — slow,
 # and the extra Rust targets are usually not even installed. Debug output
 # is signed with the local debug keystore automatically. A RELEASE APK
-# (pass --release as FLAGS) is signed by the gradle project's `wowspRelease`
+# (drop the --debug flag — release is the default) is signed by the gradle project's `wowspRelease`
 # signingConfig when a complete identity is present — gen/android/
 # key.properties (gitignored) or the WOWSP_KEYSTORE_PATH / _PASSWORD /
 # WOWSP_KEY_ALIAS / _PASSWORD env vars (the CI lane's route) — and comes
@@ -446,6 +451,28 @@ _build-android-apk *FLAGS='--debug':
 
 _build-android-apk-full *FLAGS='--debug':
     just _build-android-full --apk --target aarch64 {{FLAGS}}
+
+# The distributable RELEASE APK: slim flavor, arm64-v8a, minified, signed
+# by the wowspRelease signingConfig (see the note above). Needs the
+# keystore identity in gen/android/key.properties or the WOWSP_KEYSTORE_*
+# env vars; without it the APK still builds but stays UNSIGNED and gradle
+# says so — `apksigner verify` is the check before shipping one.
+#   just build android-apk-release
+_build-android-apk-release:
+    # No --release flag: `tauri android build` is release by DEFAULT and
+    # only --debug opts out (the CLI rejects --release; verified 2026-12-16).
+    just _build-android --apk --target aarch64
+
+# Chinese Maven mirrors for the Android build. Gradle resolves from
+# Maven Central / Google, which from mainland China is slow or times out
+# at the TLS handshake; the mirror init script (gen/android/
+# mirrors.init.gradle.kts) points every upstream repository at its Aliyun
+# proxy in place. The android recipes install it automatically; these are
+# the manual knobs.
+#   just build android-mirror            → install status
+#   just build android-mirror uninstall  → remove it (direct route again)
+android-mirror *CMD='status':
+    python scripts/android_gradle_mirror.py {{CMD}}
 
 # ── lint-msg ──────────────────────────────────────────────────────────
 #   just lint-msg              → check commit subjects on master..HEAD (AGENTS.md §1)

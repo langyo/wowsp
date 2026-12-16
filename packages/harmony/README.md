@@ -122,8 +122,24 @@ version, accept its migration assistant — this skeleton has never been through
 a sync), attach a signing config under **File → Project Structure → Signing
 Configs** (automatic signing with a Huawei account is enough for a debug HAP),
 then **Build → Build Hap(s)/APP(s) → Build Hap(s)**. The HAP lands under
-`entry/build/default/outputs/default/` (signed: `entry-default-signed.hap`);
-install with `hdc install <hap>` or run directly from the IDE (`Run`).
+`entry/build/default/outputs/default/`: with signing attached you get both
+`entry-default-signed.hap` and `entry-default-unsigned.hap`; with the tracked
+empty `signingConfigs` only the unsigned build exists — and **`hdc install`
+refuses an unsigned HAP** (bundle manager error 9568320 `no signature file`).
+Install the signed one with `hdc install <hap>` or run directly from the IDE.
+
+The IDE is not required: the **Command Line Tools** package (Download Center)
+bundles hvigor, ohpm, `hdc` and the SDK, and runs on Windows. With
+`DEVECO_SDK_HOME=<CLT>/command-line-tools/sdk` on the environment and
+`<CLT>/command-line-tools/bin` on `PATH`:
+
+```bash
+ohpm install --all                                  # project root and entry/
+hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+```
+
+See `docs/en/guides/harmonyos.md` for the full route, the install and
+`chrome://inspect` commands.
 
 Set `WEB_DEBUGGING = true` at the top of `Index.ets` while developing to
 inspect the page with `chrome://inspect` over `hdc`. Everything the page logs
@@ -137,7 +153,14 @@ keystore (`.p12`, with its password) from *Users and Permissions → Certificate
 and a provisioning profile (`.p7b`) from the app's *HarmonyOS APP* record whose
 `bundleName` must equal the one in `AppScope/app.json5` (`com.langyo.wowsp`).
 DevEco's *automatic signing* does all of this for debug builds after a Huawei
-account login. Like the Android keystore, **none of it is ever committed**:
+account login and writes the material under `~/.ohos/config`. A debug profile
+is bound to device **UDIDs** (`hdc shell bm get --udid`; only those devices can
+install), allows up to 100 devices, and is valid for a year (verified
+developers) or 14 days (unverified). The `signingConfigs[].material` passwords
+must be the CIPHERTEXT DevEco writes — a hand-written plaintext is rejected
+(hvigor 00303116 / 00303117) — so a CI lane signs the `-unsigned.hap`
+afterwards with the bundled `hap-sign-tool.jar` instead. Like the Android
+keystore, **none of it is ever committed**:
 `.gitignore` here drops `*.p12` / `*.cer` / `*.p7b` / `*.csr` / `*.pem`, and the
 machine-local paths DevEco writes into `build-profile.json5` must stay out of
 commits too (AGENTS.md section 7).
@@ -149,8 +172,11 @@ commits too (AGENTS.md section 7).
   version into them yet (`scripts/sync_versions.py` has seven slots, this would
   be an eighth).
 - **justfile recipe / CI lane.** The sync step is a plain Python call; no
-  `just` recipe and no workflow builds the HAP. A Windows runner lane is
-  feasible (DevEco's command-line `hvigorw` ships with the IDE) but unproven.
+  `just` recipe and no workflow builds the HAP yet. The route is documented
+  and proven to exist (Command Line Tools + `hvigorw assembleHap` on Windows,
+  then `hap-sign-tool.jar sign-app` with AGC material from secrets) — what is
+  unverified is running it on a `windows-latest` runner and the signing with
+  real material.
 - **Real icons.** Both PNGs are generated placeholders.
 - **On-device validation.** Everything above is untested: the interceptor, the
   avoid-area math, the back bridge, ArkWeb's WebGL behavior with the three.js

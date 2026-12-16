@@ -100,8 +100,19 @@ cargo-check 通道（与该工作流的其他作业一样仅手动触发），`r
 ```bash
 just check-android                  # 针对 android target 的 cargo check（快速自检）
 just build android-apk              # 精简版：船图 + pnpm webui + cargo tauri android build --apk --target aarch64
-just build android-apk --release    # 签名的 release 变体（见下文「签名」）
+just build android-apk-release    # 签名的 release 变体（见下文「签名」）
 ```
+
+**依赖下载慢（中国大陆）**
+
+Gradle 从 Maven Central 与 Google 拉取构建脚本、插件与库构件，在中国大陆
+可能很慢或在 TLS 握手处超时。Android 构建配方会把一个 init 脚本
+（`gen/android/mirrors.init.gradle.kts`，经 `scripts/android_gradle_mirror.py`）
+装进 `<GRADLE_USER_HOME>/init.d/`，把每个上游仓库**原地**指向其阿里云镜像，
+因此 `cargo tauri android build` 内部调用的 `gradlew` 无需额外参数即可生效。
+`just build android-mirror` 查看状态，`just build android-mirror uninstall` 卸载，
+`WOWSP_GRADLE_MIRROR=0` 可对单次构建禁用。CI 从不安装它（GitHub 运行器就在
+上游旁边）。
 
 APK 输出在 `packages/app/tauri/gen/android/app/build/outputs/apk/`。
 Debug 构建会自动用本地 debug keystore 签名。

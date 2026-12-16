@@ -10,6 +10,8 @@ import { runStartupMigrations } from "./migrations";
 import { initAnalytics, trackPageView } from "@/utils/analytics";
 import { reportUiError } from "@/utils/uiError";
 import { startIpcGuard } from "@/utils/ipcGuard";
+import { HostUnsupportedError } from "@/transport/types";
+import { isNative } from "@/utils/platform";
 import "@/styles/hikari.scss";
 import "@/theme/theme.scss";
 // Opaque-default surface layer — restates hikari's translucent fills as
@@ -60,12 +62,31 @@ app.config.errorHandler = (err, _instance, info) => {
 // the only evidence a user can act on.
 window.addEventListener("unhandledrejection", (event) => {
   const reason = event.reason;
+  // A command this host does not serve (desktop-only command on a hosted
+  // PWA / browser session — `/api/<cmd>` answered 404) is the platform's
+  // normal state, not a failure: every feature already degrades on its own
+  // rejection path. Surfacing it would bury the user in red toasts for
+  // things that are simply not available here (2026-12-15 mobile audit saw
+  // exactly that in the browser harness).
+  if (reason instanceof HostUnsupportedError) {
+    // eslint-disable-next-line no-console
+    console.debug("[wowsp] command not served by this host:", reason.cmd);
+    return;
+  }
   const error = reason instanceof Error ? reason : new Error(String(reason));
   reportUiError(error.message, error.stack);
 });
 window.addEventListener("error", (event) => {
   reportUiError(event.message, event.error?.stack);
 });
+// Hosted PWA: register the offline-shell service worker. Tauri shells are
+// excluded (their assets ride the asset protocol — a SW there is dead
+// weight and can shadow packaged files), and so are insecure origins
+// (service workers require a secure context; plain http LAN dev is not).
+// Registration failures are silent: the app works online without the SW.
+if (!isNative() && "serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
 // Gate first paint on the lazy locale bundles: the fallback (en-US), the
 // detected initial locale, and the persisted UI locale's messages must all
 // be registered before mounting, or the shell renders with vue-i18n's

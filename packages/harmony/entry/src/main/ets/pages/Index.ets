@@ -118,7 +118,15 @@ struct Index {
 
   aboutToAppear(): void {
     if (WEB_DEBUGGING) {
-      webview.WebviewController.setWebDebuggingAccess(true);
+      // Static, callable before the controller is bound to a Web component,
+      // and must run on the UI thread (the official DevTools sample calls it
+      // here too). Throws 401 on a bad argument; a failure must not take the
+      // page down — debugging is a dev aid only.
+      try {
+        webview.WebviewController.setWebDebuggingAccess(true);
+      } catch (err) {
+        hilog.warn(LOG_DOMAIN, LOG_TAG, 'setWebDebuggingAccess failed: %{public}s', JSON.stringify(err));
+      }
     }
   }
 
@@ -160,6 +168,14 @@ struct Index {
     try {
       // Throws (BusinessError) when the rawfile does not exist — the
       // existence check and the read in one call.
+      //
+      // WHY NOT setResponseData(fd) for the big chunks: resourceManager's
+      // RawFileDescriptor is the fd of the whole HAP the rawfile lives in,
+      // and a rawfile is located by fd + offset + length. WebResourceResponse
+      // accepts a BARE fd with no offset/length, so an fd response would
+      // read from the HAP's start, not the file — the ArrayBuffer copy is the
+      // only correct route for in-HAP rawfiles (resourceManager reference,
+      // RawFileDescriptor; ArkWeb WebResourceResponse.setResponseData).
       bytes = getContext(this).resourceManager.getRawFileContentSync(rel);
     } catch (err) {
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'rawfile miss: %{public}s', rel);

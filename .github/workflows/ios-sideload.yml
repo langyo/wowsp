@@ -1,0 +1,122 @@
+name: iOS sideload IPA
+
+# Builds an UNSIGNED iOS .ipa for sideloading (AltStore / Sideloadly /
+# JITStreamer re-sign it with the user's own Apple ID; TrollStore installs
+# as-is on supported versions). Dispatch-only on purpose (the 2026-11-06
+# trigger policy): an unverified-on-device artifact never rides a push or
+# a tag, and it is a workflow ARTIFACT, never a release asset.
+#
+# macOS is a hard requirement — `cargo tauri ios` is registered only on a
+# macOS host (tauri-cli cfg-gates the subcommand) and xcodebuild needs the
+# iOS SDK — so the maintainers' Windows machines cannot build this at all.
+#
+# gen/apple is NOT tracked: `cargo tauri ios init` generates it here on
+# every run (`--ci` skips the prompts; the tauri.ios.conf.json overlay is
+# picked up automatically from the conf directory). Nothing in the tree is
+# clobbered because the directory is gitignored (packages/app/tauri/.gitignore).
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch / tag / SHA to build (defaults to the workflow's ref)
+        required: false
+        default: ""
+
+concurrency:
+  group: ios-sideload-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ipa:
+    name: Build the unsigned sideload IPA (macos)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable (pinned)
+        with:
+          # Device + Apple-Silicon simulator (an Intel-sim target is not
+          # needed for a sideloaded device build).
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413  # v6.1.0
+        # Version comes from the "packageManager" field in package.json.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache cargo (app)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-ios-${{ github.sha }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-ios-${{ github.sha }}-
+            ${{ runner.os }}-cargo-ios-
+
+      - name: Install frontend deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Install tauri-cli
+        # The version matching the `tauri` crate locked in Cargo.lock; its
+        # `ios build` carries --no-sign / --archive-only (upstream PR
+        # #15061, merged 2026-04-30). CocoaPods ships on the macOS image.
+        run: cargo install tauri-cli --version 2.13.0
+
+      - name: Generate shader bundle + icons
+        run: |
+          python3 scripts/glsl_bundle.py --verbose
+          python3 scripts/ensure_tauri_icons.py
+
+      - name: Generate the Xcode project (gen/apple)
+        # `ios init` writes gen/apple and the tauri.properties the Xcode
+        # project reads. --ci takes the defaults non-interactively; the
+        # identifier / product name come from tauri.conf.json + the
+        # tauri.ios.conf.json overlay.
+        run: cargo tauri ios init --ci
+
+      - name: Build the unsigned IPA
+        # --no-sign: skip code signing entirely — the sideloading tool
+        # re-signs with the user's own certificate. --export-method
+        # debugging selects the development export (no App Store profile).
+        # The slim flavor pins the webui prune (WOWSP_MOBILE_BUNDLE=0): the
+        # resource pack downloads on demand, like the Android APK.
+        env:
+          WOWSP_MOBILE_BUNDLE: '0'
+        run: cargo tauri ios build --target aarch64 --no-sign --export-method debugging
+
+      - name: Collect the IPA
+        run: |
+          mkdir -p target/ios-artifact
+          found=0
+          while IFS= read -r -d '' ipa; do
+            cp "$ipa" "target/ios-artifact/WoWSP_${GITHUB_REF_NAME#v}_unsigned.ipa"
+            found=1
+            break
+          done < <(find gen/apple/build target -name '*.ipa' -print0 2>/dev/null)
+          if [ "$found" -ne 1 ]; then
+            echo '::error::no .ipa produced — see the build log above'
+            exit 1
+          fi
+          ls -la target/ios-artifact
+
+      - name: Upload the unsigned IPA as a workflow artifact
+        # NOT a release asset: an unsigned, device-unverified build is for
+        # sideloading volunteers, fetched from the run's Artifacts page.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: WoWSP-ios-unsigned-${{ github.sha }}
+          path: target/ios-artifact/*.ipa
+          if-no-files-found: error
+          retention-days: 30
