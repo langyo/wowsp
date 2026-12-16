@@ -11,6 +11,7 @@
 - [Building](./guides/building.md)
 - [iOS (port preparation)](./guides/ios.md)
 - [HarmonyOS (ArkWeb shell)](./guides/harmonyos.md)
+- [PWA / hosted edition](./guides/pwa.md)
 - [Self-Host the Server](./guides/self-host-gateway.md)
 - [CONTRIBUTING](./guides/CONTRIBUTING.md)
 - [WoWSP README](./guides/README-wowsp.md)

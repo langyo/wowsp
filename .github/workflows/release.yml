@@ -479,7 +479,7 @@ jobs:
         # values become the WOWSP_KEYSTORE_* env gen/android/app/
         # build.gradle.kts reads; nothing is ever echoed. Without all four
         # the identity stays unset, gradle's release buildType keeps no
-        # signingConfig, and the build runs WITHOUT --release: a
+        # signingConfig, and the build runs in DEBUG mode instead: a
         # debug-flavored APK (debug-key signed, so still side-loadable)
         # goes to the workflow artifacts with a warning — never onto the
         # release, where a debug-cert APK sharing the applicationId would
@@ -542,7 +542,9 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
-          cargo tauri android build --apk --target aarch64 --release
+          # Release is the DEFAULT for `tauri android build` (only --debug
+          # opts out); there is no --release flag — the CLI rejects it.
+          cargo tauri android build --apk --target aarch64
 
       - name: Build a debug-flavored APK (no signing identity)
         if: steps.signing.outputs.signed != 'true'

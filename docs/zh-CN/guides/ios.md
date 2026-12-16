@@ -49,14 +49,19 @@ iOS 是本项目唯一无法在自己的硬件上构建的目标：
 在 Mac 上、于 `packages/app/tauri` 目录中执行：
 
 ```bash
-cargo tauri ios init    # 仅一次：生成 gen/apple（Xcode 工程 + CocoaPods）
-cargo tauri ios dev     # 调试构建，运行到模拟器或已连接的真机
-cargo tauri ios build   # 发布构建：--target <三元组>、--export-method <方式>、--open
+cargo tauri ios init --ci   # 生成 gen/apple（Xcode 工程 + CocoaPods）；--ci 跳过交互提问
+cargo tauri ios dev         # 调试构建，运行到模拟器或已连接的真机
+cargo tauri ios build       # 发布构建（见下文参数）
 ```
 
-- `ios init` 会询问用于签名的 Apple **Team ID**，并写出 `gen/apple/`（与
-  `gen/android` 一样纳入版本控制；签名材料不纳入）。它需要一套 iOS 图标——
-  `packages/app/tauri/icons/ios/` 已由 `cargo tauri icon` 生成。
+- `ios init` 会询问用于签名的 Apple **Team ID**，并写出 `gen/apple/`——在本仓库里
+  它**被 gitignore**（与 `gen/android/` 不同：后者的 `MainActivity.kt` 与
+  `build.gradle.kts` 承载手工维护的壳层逻辑）。团队里没有常备的 Mac，所以侧载
+  工作流每次都重新生成它。签名材料无论如何都不纳入版本控制。它需要一套 iOS
+  图标——`packages/app/tauri/icons/ios/` 已由 `cargo tauri icon` 生成。
+- `ios` 子命令**只在 macOS 主机上注册**（tauri-cli 用 cfg 把它门控），所以在
+  Windows 或 Linux 上运行 `cargo tauri ios …` 会报 `unrecognized subcommand`
+  ——这是预期行为，不是安装坏了。
 - `ios dev` 通过 `--target` 选择目标：Apple Silicon 模拟器用 `aarch64-apple-ios-sim`，
   真机用 `aarch64-apple-ios`。
 - `ios build` 通过 Xcode 产出归档/`.ipa`；`--export-method` 选择描述文件的类型
@@ -71,12 +76,20 @@ cargo tauri ios build   # 发布构建：--target <三元组>、--export-method 
 Windows 机器**完全无法构建 iOS**——交叉编译不行，虚拟机也不行：iOS 工具链只在
 macOS 上存在。现实可行的路线有两条：
 
-- **GitHub Actions 的 `macos` 运行器。** 唯一契合本仓库“一切由 CI 构建”惯例的路径。
-  工作流会 `rustup target add aarch64-apple-ios`、安装 CocoaPods、用来自 secrets 的
-  签名材料（见下文）运行 `cargo tauri ios build`，再把 `.ipa` 作为构建产物上传或
-  投递到 TestFlight。`macos-14`/`macos-15` 运行器是 Apple Silicon，真机目标可以原生
-  编译。**这样的工作流目前并不存在**——与 Android 一样，iOS 眼下没有 CI 通道，
-  `just` 的配方也没有 `ios` 对应项。
+- **GitHub Actions 的 `macos` 运行器——目前已有的侧载通道。**
+  `.github/workflows/ios-sideload.yml`（手动 `workflow_dispatch`，可选 `ref` 输入）
+  安装 tauri-cli 2.13.0，运行 `cargo tauri ios init --ci`，再用
+  `cargo tauri ios build --target aarch64 --no-sign --export-method debugging`
+  构建一个**未签名**的 IPA。`--no-sign` 与 `--archive-only` 来自 tauri-cli 的
+  上游 PR #15061（2026-04-30 合并），已包含在 2.13.0 中。该 IPA 是**工作流产物**
+  （保留 30 天），绝不是 release 资产：它尚未在真机上验证过。`macos-latest`
+  运行器是 Apple Silicon，真机目标可原生编译；CocoaPods 随镜像自带。
+- **侧载工具**（AltStore / Sideloadly / JITStreamer）接收这个未签名 IPA，并用用户
+  自己的 Apple ID 重签名——免费账号的证书 7 天过期，付费账号一年。TrollStore 在其
+  支持的 iOS 版本上可直接安装。重签名会改写 entitlements：本应用不需要任何依赖
+  entitlement 的能力（无推送、无 associated domains、无 keychain groups），所以
+  普通重签名预期能用——**未经真机验证**。TestFlight / App Store 构建（用 secrets
+  签名）是另一条尚不存在的通道；`just` 的配方也没有 `ios` 对应项。
 - **由拥有 Mac 的维护者**手动执行上面的命令。这是最简单的方式，也是快速推进移植
   检查清单的唯一可行途径。
 

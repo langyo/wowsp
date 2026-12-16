@@ -11,7 +11,7 @@
  * fetches normally and gains the mock session's imported/pulled entries.
  */
 import type { Transport } from "./types";
-import { RpcError } from "./types";
+import { HostUnsupportedError, RpcError } from "./types";
 import { RPC } from "@/rpc";
 import { MOCK_COMMANDS, mockImportedListing, mockListen } from "./webMock";
 
@@ -57,9 +57,25 @@ export class WebTransport implements Transport {
           });
       if (!res.ok) {
         const text = await res.text().catch(() => res.statusText);
+        // 404 = the host has no route for this command (a desktop-only
+        // command on a hosted PWA / browser session). Not an error the
+        // user can act on — the global handler swallows it (main.ts).
+        if (res.status === 404) throw new HostUnsupportedError(cmd, text);
         throw new RpcError(`HTTP ${res.status}: ${text}`, cmd);
       }
-      let payload = (await res.json()) as T;
+      let payload: T;
+      try {
+        payload = (await res.json()) as T;
+      } catch (e) {
+        // 200 with a non-JSON body: the HOSTED PWA's static layer uses an
+        // SPA fallback (not_found_handling = single-page-application), so a
+        // command with no route answers the index.html shell with 200
+        // instead of 404. Same meaning as the 404 above — not served here.
+        if (res.headers.get("content-type")?.includes("text/html")) {
+          throw new HostUnsupportedError(cmd, `non-JSON ${res.status} (SPA fallback)`);
+        }
+        throw e;
+      }
       // Merge the mock session's imported/pulled files into the local list
       // so the mobile acquisition flows are visible in the replay rail.
       if (cmd === RPC.list_replays_meta && Array.isArray(payload)) {

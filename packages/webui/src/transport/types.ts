@@ -75,6 +75,22 @@ export interface LookupErrorPayload {
   detail: string | null;
 }
 
+/** RpcError for a command THIS HOST does not serve. Thrown by the browser
+ *  transport when `/api/<cmd>` answers 404 — i.e. neither the client-side
+ *  mock nor the (optional) FastAPI backend implements the command. That is
+ *  the normal state for desktop-only commands on a hosted PWA / browser
+ *  session (the Rust handler exists, the browser simply has no IPC), so it
+ *  is NOT a user-facing failure: the global rejection handler swallows it
+ *  (main.ts) and callers may branch on `instanceof`. The message keeps the
+ *  HTTP text for the dev console. */
+export class HostUnsupportedError extends RpcError {
+  readonly hostUnsupported = true as const;
+  constructor(cmd: string, detail: string) {
+    super(`not served by this host (HTTP 404): ${detail}`, cmd);
+    this.name = "HostUnsupportedError";
+  }
+}
+
 /** RpcError carrying a structured lookup payload. */
 export class LookupError extends RpcError {
   constructor(

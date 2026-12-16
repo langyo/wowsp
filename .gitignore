@@ -64,6 +64,12 @@ Thumbs.db
 /eval-report/
 /security-audit-*.md
 packages/app/tauri/gen/schemas/
+# The Xcode project for the iOS sideload lane: `cargo tauri ios init`
+# regenerates it on every CI run (.github/workflows/ios-sideload.yml); no
+# macOS machine is in the regular loop, so nothing here is hand-edited.
+# The Android project is the opposite case and IS tracked (MainActivity.kt
+# and build.gradle.kts carry hand-maintained shell logic).
+packages/app/tauri/gen/apple/
 packages/installer-shell/gen/
 .cache/
 

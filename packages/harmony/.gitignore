@@ -29,6 +29,9 @@ local.properties
 *.p7b
 *.csr
 *.pem
+# DevEco 26.0.1+ writes the auto-generated signing config here instead of
+# build-profile.json5 (machine-local paths + ciphertext).
+.sign/
 
 # Python bytecode from running sync_webui.py.
 __pycache__/

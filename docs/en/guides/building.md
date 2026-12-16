@@ -117,11 +117,24 @@ end of this section.
 ```bash
 just check-android                  # cargo check for the android target (fast sanity)
 just build android-apk              # slim: portraits + pnpm webui + cargo tauri android build --apk --target aarch64
-just build android-apk --release    # the signed release flavor (see Signing below)
+just build android-apk-release    # the signed release flavor (see Signing below)
 ```
 
 The APK lands in `packages/app/tauri/gen/android/app/build/outputs/apk/`.
 Debug builds sign with the local debug keystore automatically.
+
+**Slow dependency downloads (mainland China)**
+
+Gradle pulls buildscript, plugin and library artifacts from Maven Central
+and Google, which can be slow or time out at the TLS handshake from mainland
+China. The Android recipes install an init script
+(`gen/android/mirrors.init.gradle.kts`, via `scripts/android_gradle_mirror.py`)
+into `<GRADLE_USER_HOME>/init.d/` that points every upstream repository at
+its Aliyun mirror IN PLACE, so the `gradlew` that `cargo tauri android build`
+shells out to picks it up with no extra flags. `just build android-mirror`
+reports the state, `just build android-mirror uninstall` removes it, and
+`WOWSP_GRADLE_MIRROR=0` disables it for one build. CI never installs it
+(GitHub runners sit next to the upstreams).
 
 **Signing the release APK**
 

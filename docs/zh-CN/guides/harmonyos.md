@@ -32,36 +32,106 @@
 
 ## 构建
 
-前置条件：DevEco Studio 5.0.x（Windows 即可）、一台 HarmonyOS NEXT 设备或模拟器、
-`hdc`（随 DevEco 附带），以及构建 webui 所需的仓库工具链（`pnpm build`）。
+两条路线；都要求先构建 webui（`pnpm build` → `dist/webui`）。
 
-1. 构建 webui：`pnpm build` → `dist/webui`。
-2. 把它镜像进外壳：`python packages/harmony/sync_webui.py` →
-   `packages/harmony/entry/src/main/resources/rawfile/webui/`（精确镜像；过期的哈希
-   分块会被删除；`--dry-run` 只列出而不复制）。
-3. 在 DevEco Studio 中打开 `packages/harmony`（**File → Open**）并等待同步。该骨架从未
-   经历过同步：若 IDE 就 `5.0.0(12)` 的 SDK 字符串或 hvigor 模型版本弹出迁移助手，
-   请接受。
-4. 在 **File → Project Structure → Signing Configs** 中附加签名（登录华为账号后的自动
-   签名足以生成调试 HAP）。
-5. **Build → Build Hap(s)/APP(s) → Build Hap(s)**。HAP 产出在
-   `packages/harmony/entry/build/default/outputs/default/`（`entry-default-signed.hap`）；
-   用 `hdc install <hap>` 安装，或直接点 Run。
+### 命令行（Windows 即可，无需 IDE）
+
+从[下载中心](https://developer.huawei.com/consumer/cn/download/)获取 **Command Line Tools**，
+它自带 hvigor、ohpm、`hdc` 与 SDK——“HarmonyOS SDK 已嵌入命令行工具中，无需额外下载配置”。
+Command Line Tools ≥ 26.0.0 需要 JDK 21（更低版本为 JDK 17）。设置：
+
+```bash
+# <CLT> = 解压后的 command-line-tools 目录
+export PATH="$CLT/command-line-tools/bin:$PATH"      # hvigorw、ohpm
+export DEVECO_SDK_HOME="$CLT/command-line-tools/sdk" # 文档中唯一的 SDK 变量
+export HDC_HOME="$CLT/command-line-tools/sdk/default/openharmony/toolchains"
+export JAVA_HOME=<jdk>
+```
+
+然后在 `packages/harmony` 下执行（[搭建流水线]
+(https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-command-line-building-app)、
+[hvigorw](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-hvigor-commandline)）：
+
+```bash
+python packages/harmony/sync_webui.py        # 把 dist/webui 镜像到 rawfile/webui（精确；--dry-run 只列出）
+ohpm install --all                            # 在工程根目录与 entry/ 下各执行一次
+hvigorw clean --no-daemon
+hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+```
+
+Hap/Hsp/Har 的 `buildMode` 默认为 debug，App 默认为 release；产出在
+`packages/harmony/entry/build/default/outputs/default/`。配置了签名时会同时得到
+`entry-default-signed.hap` 与 `entry-default-unsigned.hap`；`signingConfigs` 为空时
+（仓库中的状态）只有未签名构建——而 `hdc install` 会拒绝它（见下文）。
+
+### DevEco Studio
+
+1. 同上镜像 webui。
+2. 打开 `packages/harmony`（**File → Open**）并等待同步。该骨架从未经历过同步：若 IDE 就
+   `5.0.0(12)` 的 SDK 字符串或 hvigor 模型版本弹出迁移助手，请接受。
+3. 在 **File → Project Structure → Signing Configs** 中附加签名（勾选*自动生成签名*，
+   登录华为账号；设备须已连接）。
+4. **Build → Build Hap(s)/APP(s) → Build Hap(s)**，或直接点 Run。
 
 把 `Index.ets` 顶部的 `WEB_DEBUGGING` 设为 `true` 可启用 DevTools 检查（通过 `hdc` 连
 `chrome://inspect`）；页面的控制台输出会镜像到 HiLog 中 `WoWSPShell` 标签下。
 
+### 安装与检查
+
+```bash
+hdc list targets                                   # 连接键
+hdc shell bm get --udid                            # 调试 Profile 绑定的 UDID
+hdc install entry/build/default/outputs/default/entry-default-signed.hap
+hdc shell aa start -a EntryAbility -b com.langyo.wowsp
+```
+
+USB 调试 DevTools（[hdc](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/hdc)、
+[DevTools 指南](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/web-debugging-with-devtools)）：
+
+```bash
+hdc shell "cat /proc/net/unix | grep devtools"     # 找到 socket 的 <pid>
+hdc fport tcp:9222 localabstract:webview_devtools_remote_<pid>
+```
+
+然后打开 `chrome://inspect/#devices`，配置 `localhost:9222`。应用每次重启 `<pid>` 都会
+变化，重启后需重新转发。
+
 ## 签名
 
-HarmonyOS 要求每个 HAP 都经过签名，调试构建也不例外。材料来自 **AppGallery Connect**：
-在“用户与访问 → 证书管理”中申请证书（`.cer`）与密钥库（`.p12` 及其密码），再从应用
-记录申请调试/发布 Profile（`.p7b`），其 `bundleName` 必须与 `AppScope/app.json5` 中的
-一致（`com.langyo.wowsp`，即 Tauri 的标识符）。登录华为账号后，DevEco 的自动签名可以
-为调试构建完成全部步骤。与 Android 密钥库一样，**这些材料永远不提交到仓库**
-（AGENTS.md 第 7 节）：`packages/harmony/.gitignore` 已忽略 `*.p12`、`*.cer`、`*.p7b`、
-`*.csr` 与 `*.pem`，而 DevEco 写进 `build-profile.json5` 的本机路径也必须排除在提交
-之外。
+**未签名的 HAP 无法安装**——`hdc install` 也不行：包管理器以错误 9568320
+`no signature file` 拒绝，流水线文档也直言“推送的HAP必须是携带签名信息的”。无论是
+侧载还是上架，每个构建都必须签名。
 
+材料来自 **AppGallery Connect**：调试证书（`.cer`）、密钥库（`.p12`）与调试 Profile
+（`.p7b`），其 `bundleName` 须与 `AppScope/app.json5` 一致（`com.langyo.wowsp`，即 Tauri
+的标识符）。登录华为账号后 DevEco 的自动签名可为调试构建生成全部材料，写在
+`~/.ohos/config` 下。影响侧载的调试 Profile 规则
+（[申请调试证书](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-cert-0000002283256797)、
+[申请调试Profile](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-profile-0000002248181278)、
+[注册调试设备](https://developer.huawei.com/consumer/cn/doc/app/agc-help-add-device-0000001946142249)）：
+
+- Profile 列出设备 **UDID**；只有这些设备能安装，`hdc shell bm get --udid` 读取（否则
+  报 9568423）；
+- 每个 Profile 最多 100 台设备，每个账号每年 100 次设备注册，每账号最多 3 个调试证书；
+- 已认证开发者有效期 1 年，未认证 14 天。
+
+`build-profile.json5` 的 `signingConfigs[].material` 中 `storePassword` 与 `keyPassword`
+必须是 **DevEco 写入的密文**——手写明文会被拒绝（hvigor 错误 00303116 / 00303117），
+因此该块从不手工编辑。DevEco 26.0.1 之前它写在受跟踪的 `build-profile.json5` 里（该
+diff 须排除在提交外）；26.0.1 起写在 `.sign/sign-config.json5`（已 gitignore）。无法驱动
+IDE 的 CI 通道改为事后给 `-unsigned.hap` 签名，用自带的 `hap-sign-tool.jar`
+（[手动签名](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-signing-manual)）：
+
+```bash
+java -jar hap-sign-tool.jar sign-app -keyAlias <alias> -signAlg SHA256withECDSA \
+  -mode localSign -appCertFile debug.cer -profileFile debug.p7b \
+  -inFile entry-default-unsigned.hap -outFile entry-default-signed.hap \
+  -keystoreFile debug.p12 -keyPwd <pw> -keystorePwd <pw>
+```
+
+与 Android 密钥库一样，**这些材料永远不提交到仓库**（AGENTS.md 第 7 节）：
+`packages/harmony/.gitignore` 已忽略 `*.p12`、`*.cer`、`*.p7b`、`*.csr`、`*.pem` 与
+`.sign/`，而 DevEco 写进 `build-profile.json5` 的本机路径也必须排除在提交之外。
 ## 页面是如何加载的
 
 构建产物通过 `onInterceptRequest` 在一个**虚拟 HTTPS 源**（`https://wowsp.local/`）下

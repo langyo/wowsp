@@ -36,41 +36,119 @@ a browser-mode phone layout today (see the platform-gate caveat below).
 
 ## Build
 
-Prerequisites: DevEco Studio 5.0.x (Windows is fine), a HarmonyOS NEXT device
-or emulator, `hdc` (bundled with DevEco), and the repo toolchain for the webui
-(`pnpm build`).
+Two routes; both need the webui built first (`pnpm build` → `dist/webui`).
 
-1. Build the webui: `pnpm build` → `dist/webui`.
-2. Mirror it into the shell: `python packages/harmony/sync_webui.py` →
-   `packages/harmony/entry/src/main/resources/rawfile/webui/` (an exact
-   mirror; stale hashed chunks are removed; `--dry-run` only lists).
-3. Open `packages/harmony` in DevEco Studio (**File → Open**) and let it sync.
-   The skeleton has never been through a sync: accept the IDE's migration
-   assistant if it flags the `5.0.0(12)` SDK strings or the hvigor model
-   version.
-4. Attach signing under **File → Project Structure → Signing Configs**
-   (automatic signing after a Huawei account login is enough for a debug HAP).
-5. **Build → Build Hap(s)/APP(s) → Build Hap(s)**. The HAP lands in
-   `packages/harmony/entry/build/default/outputs/default/`
-   (`entry-default-signed.hap`); install with `hdc install <hap>` or press Run.
+### Command line (Windows is fine, no IDE needed)
+
+The **Command Line Tools** package from the [Download Center]
+(https://developer.huawei.com/consumer/cn/download/) bundles hvigor, ohpm,
+`hdc` and the SDK — "HarmonyOS SDK 已嵌入命令行工具中，无需额外下载配置".
+JDK 21 is required for Command Line Tools ≥ 26.0.0 (JDK 17 below). Set:
+
+```bash
+# <CLT> = the extracted command-line-tools directory
+export PATH="$CLT/command-line-tools/bin:$PATH"      # hvigorw, ohpm
+export DEVECO_SDK_HOME="$CLT/command-line-tools/sdk" # the only SDK variable the docs name
+export HDC_HOME="$CLT/command-line-tools/sdk/default/openharmony/toolchains"
+export JAVA_HOME=<jdk>
+```
+
+Then, from `packages/harmony` ([搭建流水线]
+(https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-command-line-building-app),
+[hvigorw](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-hvigor-commandline)):
+
+```bash
+python packages/harmony/sync_webui.py        # mirror dist/webui into rawfile/webui (exact; --dry-run lists)
+ohpm install --all                            # in the project root and in entry/
+hvigorw clean --no-daemon
+hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+```
+
+`buildMode` defaults to debug for Hap/Hsp/Har and release for App; the
+output lands in `packages/harmony/entry/build/default/outputs/default/`.
+With signing configured you get BOTH `entry-default-signed.hap` and
+`entry-default-unsigned.hap`; with `signingConfigs` empty (the tracked
+state) only the unsigned build exists — which `hdc install` refuses (below).
+
+### DevEco Studio
+
+1. Mirror the webui as above.
+2. Open `packages/harmony` (**File → Open**) and let it sync. The skeleton
+   has never been through a sync: accept the migration assistant if it flags
+   the `5.0.0(12)` SDK strings or the hvigor model version.
+3. Attach signing under **File → Project Structure → Signing Configs** (tick
+   *Automatically generate signature*, sign in with a Huawei account; the
+   device must be connected).
+4. **Build → Build Hap(s)/APP(s) → Build Hap(s)**, or press Run.
 
 `WEB_DEBUGGING = true` at the top of `Index.ets` enables DevTools inspection
 (`chrome://inspect` over `hdc`); page console output is mirrored into HiLog
 under the `WoWSPShell` tag.
 
+### Install and inspect
+
+```bash
+hdc list targets                                   # connect key
+hdc shell bm get --udid                            # the UDID a debug profile binds
+hdc install entry/build/default/outputs/default/entry-default-signed.hap
+hdc shell aa start -a EntryAbility -b com.langyo.wowsp
+```
+
+DevTools over USB ([hdc](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/hdc),
+[DevTools guide](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/web-debugging-with-devtools)):
+
+```bash
+hdc shell "cat /proc/net/unix | grep devtools"     # find the socket's <pid>
+hdc fport tcp:9222 localabstract:webview_devtools_remote_<pid>
+```
+
+then open `chrome://inspect/#devices`, configure `localhost:9222`. The
+`<pid>` changes on every app restart, so redo the forward after one.
+
 ## Signing
 
-HarmonyOS requires every HAP to be signed, debug builds included. The
-material comes from **AppGallery Connect**: a certificate (`.cer`) and a
-keystore (`.p12`, with its password) from *Users and Permissions →
-Certificates*, and a provisioning profile (`.p7b`) from the app's record,
-whose `bundleName` must equal the one in `AppScope/app.json5`
-(`com.langyo.wowsp`, the Tauri identifier). DevEco's automatic signing does
-all of it for debug builds after a Huawei account login. Like the Android
-keystore, **none of it is ever committed** (AGENTS.md section 7):
-`packages/harmony/.gitignore` drops `*.p12`, `*.cer`, `*.p7b`, `*.csr` and
-`*.pem`, and the machine-local paths DevEco writes into `build-profile.json5`
-must stay out of commits too.
+**An unsigned HAP cannot be installed** — not even by `hdc install`: the
+bundle manager rejects it with error 9568320 `no signature file`, and the
+pipeline doc states it outright ("推送的HAP必须是携带签名信息的"). Sideload
+or store, every build is signed.
+
+The material comes from **AppGallery Connect**: a debug certificate (`.cer`),
+a keystore (`.p12`) and a debug provisioning profile (`.p7b`) whose
+`bundleName` equals the one in `AppScope/app.json5` (`com.langyo.wowsp`, the
+Tauri identifier). DevEco's automatic signing produces all of it for debug
+builds after a Huawei account login and writes it under
+`~/.ohos/config`. Debug-profile facts that shape a sideload
+([申请调试证书](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-cert-0000002283256797),
+[申请调试Profile](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-profile-0000002248181278),
+[注册调试设备](https://developer.huawei.com/consumer/cn/doc/app/agc-help-add-device-0000001946142249)):
+
+- the profile lists device **UDIDs**; only those devices can install,
+  `hdc shell bm get --udid` reads one (error 9568423 otherwise);
+- up to 100 devices per profile, 100 device registrations per account per
+  year, at most 3 debug certificates per account;
+- validity is 1 year for verified developers, 14 days unverified.
+
+`build-profile.json5`'s `signingConfigs[].material` wants `storePassword` and
+`keyPassword` as **ciphertext written by DevEco** — a hand-written plaintext
+is rejected (hvigor errors 00303116 / 00303117), so that block is never
+hand-edited. Before DevEco 26.0.1 it lands in the tracked
+`build-profile.json5` (keep that diff out of commits); from 26.0.1 in
+`.sign/sign-config.json5` (gitignored). A CI lane that cannot drive the IDE
+signs the `-unsigned.hap` afterwards instead, with the bundled
+`hap-sign-tool.jar` ([手动签名]
+(https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-signing-manual)):
+
+```bash
+java -jar hap-sign-tool.jar sign-app -keyAlias <alias> -signAlg SHA256withECDSA \
+  -mode localSign -appCertFile debug.cer -profileFile debug.p7b \
+  -inFile entry-default-unsigned.hap -outFile entry-default-signed.hap \
+  -keystoreFile debug.p12 -keyPwd <pw> -keystorePwd <pw>
+```
+
+Like the Android keystore, **none of this is ever committed** (AGENTS.md
+section 7): `packages/harmony/.gitignore` drops `*.p12`, `*.cer`, `*.p7b`,
+`*.csr`, `*.pem` and `.sign/`, and the machine-local paths DevEco writes into
+`build-profile.json5` must stay out of commits too.
 
 ## How the page is loaded
 
