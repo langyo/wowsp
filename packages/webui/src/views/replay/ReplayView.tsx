@@ -13,6 +13,8 @@ import {
 import { Copy, Eye, EyeOff, FileUp, FolderOpen, FolderSearch, RefreshCw, X } from "@lucide/vue";
 
 import { useReplayParser } from "@/features/replay/useReplayParser";
+import { useReplayOutcomeResolver } from "@/features/replay/useReplayOutcomeResolver";
+import { outcomeHintKey, outcomeLabelKey, outcomeTone } from "@/features/replay/outcome";
 import { useReplayPositions } from "@/features/replay/useReplayPositions";
 import { useStaticReport } from "@/features/replay/useStaticReport";
 import { analyzeSpawnSymmetry, type EntitySide } from "@/features/replay/spawnSymmetry";
@@ -1894,8 +1896,20 @@ export function cardPageSlice<T>(cards: readonly T[], count: number): T[] {
   return cards.slice(0, Math.max(0, count));
 }
 
+/** The rail's row SEQUENCE — external flag + path, in display order. Paging
+ *  rewinds when this changes (see the view's watch): a filter, a sort, a
+ *  page appended, a reload all produce another sequence, while an outcome
+ *  merge replaces row objects inside the SAME sequence and must not rewind
+ *  a rail the player has scrolled deep into. Pure and exported so that
+ *  distinction is unit-testable without mounting the view. */
+export function railSequence(
+  cards: readonly { r: Pick<ReplayMetaLite, "path" | "outcome">; external: boolean }[],
+): string {
+  return cards.map(({ r, external }) => (external ? "+" : "") + r.path).join("\n");
+}
+
 /**
- * One replay info card. `external` cards are session-temporary picks from
+* One replay info card. `external` cards are session-temporary picks from
  * outside the game folder — they carry an "external" pill and a corner X
  * icon (a sibling of the card button, so no nested buttons). Their key is
  * namespaced by the caller so a pick that also exists in the scanned folder
@@ -1985,6 +1999,19 @@ export const ReplayCard = defineComponent({
                 );
               })()}
               <span class="replay-card__pills">
+                {/* How the battle ended — the FIRST pill, so the verdict
+                    leads the row. Only once the outcome is known: the lite
+                    scan carries it when the cache does, otherwise the rail's
+                    resolver fills it in (useReplayOutcomeResolver). The
+                    how-it-ended sentence rides the delegated tooltip. */}
+                {r.outcome ? (
+                  <AppTag
+                    tone={outcomeTone(r.outcome)}
+                    data-hint={t(outcomeHintKey(r.outcome))}
+                  >
+                    {t(outcomeLabelKey(r.outcome))}
+                  </AppTag>
+                ) : null}
                 {external ? (
                   <AppTag tone="primary">{t("replay.external.tag")}</AppTag>
                 ) : null}
@@ -2072,6 +2099,26 @@ export const ReplayCard = defineComponent({
 });
 
 /**
+ * The post-battle window's "this replay was cut short" badge — the title-bar
+ * caveat for the FALLBACK panel (a recording that ended before the results
+ * settled). Its tooltip is the full sentence the window used to print as a
+ * subheader band; the label reuses the replay list's truncation word so both
+ * surfaces share one vocabulary. (The two verdicts are independent: the
+ * list badge is the decoder's outcome, this one the webui's own fallback
+ * read of the loaded stream — nothing reconciles them.)
+ * Exported for a real-mount unit test, like ReplayCard. */
+export const ReplayTruncatedBadge = defineComponent({
+  name: "ReplayTruncatedBadge",
+  setup() {
+    return () => (
+      <AppTag tone="warning" data-hint={t("replay.resultsIncomplete")}>
+        {t("replay.outcome.truncated")}
+      </AppTag>
+    );
+  },
+});
+
+/**
  * Standalone review view (Mode 1). The left rail lists replays as info cards
  * indexed by match time / mode / own ship / map; picking one opens the detail
  * view: a holographic battle map, the recorder's ship as a holographic model,
@@ -2137,8 +2184,17 @@ export default defineComponent({
       canPage ? cardPageSlice(railCards.value, cardPage.value) : railCards.value,
     );
     const hasMoreCards = computed(() => shownCards.value.length < railCards.value.length);
-    // Every filter/sort/reload hands back a fresh array — rewind to one page.
-    watch(railCards, () => resetCardPage());
+    // Every filter/sort/reload hands back a fresh row sequence — rewind to one
+    // page. The trigger is the SEQUENCE (external flag + path), not array
+    // identity: outcome resolution merges fresh row objects into the same
+    // sequence (see useReplayOutcomeResolver below), and that must not
+    // rewind a rail the player has scrolled deep into.
+    watch(computed(() => railSequence(railCards.value)), () => resetCardPage());
+    // Fill the shown rows' battle outcomes in progressively: the lite scan
+    // only knows them once cached, and the decode behind the rest is budgeted
+    // per call. Fed the rows actually RENDERED (externals + the current page)
+    // so a long folder is resolved as it is scrolled into view, not up front.
+    useReplayOutcomeResolver(computed(() => shownCards.value.map(({ r }) => r)));
     /** The tail sentinel element. It exists only while a page is withheld. */
     const railEnd = ref<HTMLElement | null>(null);
     let railEndObserver: IntersectionObserver | null = null;
@@ -3475,18 +3531,19 @@ export default defineComponent({
             contentClass="replay-view__results-frame"
           >
             {{
-              /* Subheader caveat: only the FALLBACK panel (a replay
+              /* Title-bar caveat: only the FALLBACK panel (a replay
                  that ended before the results were recorded) needs
                  it — the full panel IS the final result. While the
                  decode is still pending the body owns the whole
                  pending surface (spinner + replay.loading), so no
-                 note mounts here: one surface per message, no
-                 duplicate "parsing" line under the title. */
-              header:
+                 badge mounts here: one surface per message, no
+                 duplicate "parsing" line under the title. The badge
+                 rides HkModal's headerActions slot (inline-end of the
+                 title bar) with the full sentence as its tooltip — the
+                 old subheader band no longer costs the body a row. */
+              headerActions:
                 !battleResults.value && trajectories.value.length > 0
-                  ? () => (
-                      <span class="replay-view__results-note">{t("replay.resultsIncomplete")}</span>
-                    )
+                  ? () => <ReplayTruncatedBadge />
                   : undefined,
               default: () => {
                 // Re-narrow the widened slot closure (see above).

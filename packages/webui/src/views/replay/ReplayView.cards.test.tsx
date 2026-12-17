@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { defineComponent, h, ref } from "vue";
 
-import type { ReplayMetaLite } from "@/api";
+import type { ReplayMetaLite, ReplayOutcome } from "@/api";
 
 enableAutoUnmount(afterEach);
 
@@ -45,8 +45,10 @@ vi.mock("@/features/holographic/modelLoader", async (importOriginal) => {
 import {
   REPLAY_CARD_PAGE,
   ReplayCard,
+  ReplayTruncatedBadge,
   cardPageSlice,
   nextCardPageCount,
+  railSequence,
 } from "./ReplayView";
 
 function meta(i: number): ReplayMetaLite {
@@ -139,6 +141,19 @@ describe("rail card paging", () => {
     const cards = metas(5);
     expect(cardPageSlice(cards, 3).map((r) => r.path)).toEqual(cards.slice(0, 3).map((r) => r.path));
   });
+
+  it("MUT:rail-sequence — an outcome merge keeps the row sequence, so paging does not rewind", () => {
+    const row = (i: number, external = false) => ({ r: meta(i), external });
+    const one = railSequence([row(1)]);
+    // The resolver's merge replaces the row OBJECT inside the same sequence.
+    expect(railSequence([{ r: { ...meta(1), outcome: { result: "win", reason: null } }, external: false }])).toBe(one);
+    // Everything that must rewind does change it: a reorder, a page appended,
+    // a row removed, and the same path switching between scanned/external.
+    expect(railSequence([row(2), row(1)])).not.toBe(railSequence([row(1), row(2)]));
+    expect(railSequence([row(1), row(2)])).not.toBe(one);
+    expect(railSequence([row(1, true)])).not.toBe(one);
+    expect(railSequence([])).toBe("");
+  });
 });
 
 describe("ReplayCard render bail-out", () => {
@@ -186,5 +201,64 @@ describe("ReplayCard render bail-out", () => {
     probes.shipName.mockClear();
     await wrapper.setProps({ replays: metas(3) });
     expect(probes.shipName).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("ReplayCard outcome badge", () => {
+  // [outcome, AppTag tone class, label key (the mocked t echoes keys),
+  //  tooltip key carried as data-hint].
+  const faces: [ReplayOutcome, string, string, string][] = [
+    [{ result: "win", reason: "points" }, "app-tag--success", "replay.outcome.win", "replay.outcome.hint.win.points"],
+    [{ result: "win", reason: null }, "app-tag--success", "replay.outcome.win", "replay.outcome.hint.win.generic"],
+    [{ result: "loss", reason: "base" }, "app-tag--danger", "replay.outcome.loss", "replay.outcome.hint.loss.base"],
+    [{ result: "loss", reason: null }, "app-tag--danger", "replay.outcome.loss", "replay.outcome.hint.loss.generic"],
+    [{ result: "draw", reason: "timeout" }, "app-tag--info", "replay.outcome.draw", "replay.outcome.hint.draw.timeout"],
+    [{ result: "draw", reason: null }, "app-tag--info", "replay.outcome.draw", "replay.outcome.hint.draw.generic"],
+    [{ result: "truncated", reason: null }, "app-tag--warning", "replay.outcome.truncated", "replay.outcome.hint.truncated"],
+    [{ result: "unknown", reason: null }, "app-tag--default", "replay.outcome.unknown", "replay.outcome.hint.unknown"],
+  ];
+
+  for (const [outcome, tone, label, hint] of faces) {
+    it(`renders ${outcome.result}/${outcome.reason} as the FIRST pill with its tone, label and tooltip`, () => {
+      const wrapper = mount(ReplayCard, {
+        props: { replay: { ...meta(1), matchGroup: "pvp", outcome }, external: true },
+      });
+     const pills = wrapper.find(".replay-card__pills");
+      const tags = pills.findAll(":scope > *");
+      const badge = tags[0];
+     expect(badge.classes()).toContain("app-tag");
+      expect(badge.classes()).toContain(tone);
+      expect(badge.text()).toBe(label);
+      expect(badge.attributes("data-hint")).toBe(hint);
+      // The verdict leads the row: the external and mode tags follow it.
+      expect(tags).toHaveLength(3);
+      expect(tags[1].text()).toBe("replay.external.tag");
+      // (modeLabel resolves its key through the same key-echoing t mock.)
+      expect(tags[2].text()).toBe("replay.mode._fallback");
+      // The card's own layout hooks are unchanged.
+      expect(wrapper.findAll(".replay-card__row")).toHaveLength(2);
+      expect(wrapper.find(".replay-card__foot").exists()).toBe(true);
+    });
+  }
+
+  it("renders no badge while the outcome is unknown (null or absent)", () => {
+    for (const outcome of [null, undefined]) {
+      const wrapper = mount(ReplayCard, {
+        props: { replay: { ...meta(1), matchGroup: "pvp", outcome } },
+      });
+      const pills = wrapper.find(".replay-card__pills");
+      expect(pills.find("[data-hint^='replay.outcome']").exists()).toBe(false);
+      expect(pills.text()).not.toContain("replay.outcome");
+      // The mode pill is still there — only the verdict is withheld.
+      expect(pills.findAll(":scope > *")).toHaveLength(1);
+    }
+  });
+
+  it("ReplayTruncatedBadge — a warning tag whose tooltip is the incomplete-results sentence", () => {
+    const wrapper = mount(ReplayTruncatedBadge);
+    expect(wrapper.classes()).toContain("app-tag");
+    expect(wrapper.classes()).toContain("app-tag--warning");
+    expect(wrapper.attributes("data-hint")).toBe("replay.resultsIncomplete");
+    expect(wrapper.text()).toBe("replay.outcome.truncated");
   });
 });

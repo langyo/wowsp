@@ -111,6 +111,40 @@ export interface ReplayMetaLite {
   installKind?: GameInstallKind | null;
   /** Realm of the owning install (null under an unowned root / unknown). */
   installRealm?: string | null;
+  /** How the recorded battle ended — present only when the on-disk cache
+   *  already knows it (a prior decode); absent/null otherwise, and the
+   *  list view fills it in progressively through `resolveReplayOutcomes`. */
+  outcome?: ReplayOutcome | null;
+}
+
+/** Mirrors `wowsp_tauri_shared::ReplayOutcome` — how a recorded battle
+ *  ended. `truncated` = the recording stopped before the results settled
+ *  (the client closed, the file was cut); `unknown` = the results block
+ *  carries no decidable verdict. */
+export type ReplayOutcomeResult = "win" | "loss" | "draw" | "unknown" | "truncated";
+
+/** Why the battle ended the way it did — null when the results carry no
+ *  reason (the generic hints cover that). */
+export type ReplayOutcomeReason =
+  | "points"
+  | "base"
+  | "extermination"
+  | "timeout"
+  | "missionSuccess"
+  | "missionFailed";
+
+export interface ReplayOutcome {
+  result: ReplayOutcomeResult;
+  reason: ReplayOutcomeReason | null;
+}
+
+/** Reply of `resolve_replay_outcomes`: `resolved` carries an outcome per
+ *  answered path (cache hits included — they cost no budget), `pending`
+ *  the paths this call's fresh-decode budget did not reach, original order
+ *  preserved — the caller re-asks those next round. */
+export interface ReplayOutcomeResolution {
+  resolved: { path: string; outcome: ReplayOutcome }[];
+  pending: string[];
 }
 
 /** Mirrors `wowsp_tauri_shared::ArenaInfo`. */
@@ -1524,6 +1558,14 @@ export const replayApi = {
    *  single-root behavior (`dir` or the active install's folder). */
   listReplaysMeta: (dir?: string, limit?: number, all?: boolean) =>
     transport.invoke<ReplayMetaLite[]>(RPC.list_replays_meta, { dir, limit, all }),
+  /** Resolve how the given replays' battles ended (win / loss / draw /
+   *  truncated / unknown). At most `budget` FRESH decodes per call (the
+   *  Rust side defaults to 24); paths the cache already knows are answered
+   *  for free and the ones this call did not reach come back in
+   *  `pending` — the replay list's resolver re-asks those next round (see
+   *  features/replay/useReplayOutcomeResolver.ts). */
+  resolveReplayOutcomes: (paths: string[], budget?: number) =>
+    transport.invoke<ReplayOutcomeResolution>(RPC.resolve_replay_outcomes, { paths, budget }),
   /** Reveal one replay file in the OS file manager (Explorer), pre-selected.
    *  Desktop only — the phone shell has no file manager. */
   revealReplay: (path: string) => transport.invoke<null>(RPC.replays_reveal, { path }),

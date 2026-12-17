@@ -189,6 +189,37 @@
   },
   "results": "Battle results",
   "resultsIncomplete": "Replay ended before the battle results were recorded — showing the last recorded state, not the final result.",
+  "outcome": {
+    "win": "Win",
+    "loss": "Defeat",
+    "draw": "Draw",
+    "truncated": "Replay truncated",
+    "unknown": "Outcome unknown",
+    "hint": {
+      "truncated": "The recording stopped before the battle settled, so the result cannot be determined.",
+      "unknown": "The results data carries no decidable win/loss result.",
+      "win": {
+        "points": "Won on points — the first team to the point cap (captures, kills…) wins.",
+        "base": "Won by capturing the enemy base.",
+        "extermination": "Won by destroying every enemy ship.",
+        "timeout": "Won on time — the clock ran out with our team ahead on points.",
+        "missionSuccess": "Operation succeeded — the main task was completed.",
+        "generic": "Won this battle."
+      },
+      "loss": {
+        "points": "Lost on points — the enemy reached the point cap first.",
+        "base": "Lost to an enemy base capture.",
+        "extermination": "Lost — every ship on our team was destroyed.",
+        "timeout": "Lost on time — the clock ran out with our team behind on points.",
+        "missionFailed": "Operation failed — the main task was not completed.",
+        "generic": "Lost this battle."
+      },
+      "draw": {
+        "timeout": "Draw — time ran out with the teams level on points.",
+        "generic": "This battle ended in a draw."
+      }
+    }
+  },
   "bot": "Bot",
   "botNote": "AI player — no battle history",
   "live": {

@@ -63,6 +63,10 @@ export const RPC = {
   live_temp_replay: "live_temp_replay",
   list_replays: "list_replays",
   list_replays_meta: "list_replays_meta",
+  // Budgeted battle-outcome resolution for the replay list (commands/
+  // replay/ — see api/modules/replay.ts): at most `budget` FRESH decodes
+  // per call, cache hits free, the unreached paths handed back pending.
+  resolve_replay_outcomes: "resolve_replay_outcomes",
   replays_reveal: "replays_reveal",
   list_game_maps: "list_game_maps",
   pick_replay_files: "pick_replay_files",

@@ -189,6 +189,37 @@
   },
   "results": "战后统计",
   "resultsIncomplete": "录像在结算前中断，以下为最后一次录像记录的状态，非最终结果。",
+  "outcome": {
+    "win": "胜利",
+    "loss": "失败",
+    "draw": "平局",
+    "truncated": "录像被截断",
+    "unknown": "胜负未知",
+    "hint": {
+      "truncated": "录像在结算前中断，无法判定这一把的胜负。",
+      "unknown": "结算数据里没有可判定的胜负结果。",
+      "win": {
+        "points": "点数率先达到上限获胜（占领、击杀等积累点数）。",
+        "base": "占领敌方基地获胜。",
+        "extermination": "全歼敌方所有舰船获胜。",
+        "timeout": "时间耗尽，我方点数领先获胜。",
+        "missionSuccess": "主线任务完成，行动成功。",
+        "generic": "本局获胜。"
+      },
+      "loss": {
+        "points": "对方点数率先达到上限，本局失败。",
+        "base": "敌方占领了我方基地，本局失败。",
+        "extermination": "我方舰船被全歼，本局失败。",
+        "timeout": "时间耗尽，我方点数落后，本局失败。",
+        "missionFailed": "主线任务失败，行动失败。",
+        "generic": "本局失败。"
+      },
+      "draw": {
+        "timeout": "时间耗尽，双方点数相同，平局。",
+        "generic": "本局平局。"
+      }
+    }
+  },
   "bot": "机器人",
   "botNote": "AI 玩家，无历史战绩",
   "live": {

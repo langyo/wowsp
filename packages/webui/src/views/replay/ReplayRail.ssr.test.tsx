@@ -59,6 +59,12 @@ vi.mock("@/features/replay/useReplayPositions", () => ({
 vi.mock("@/features/replay/useStaticReport", () => ({
   useStaticReport: () => ({ report: { value: null }, load: vi.fn(), clear: vi.fn() }),
 }));
+// The rail's outcome resolver is a no-op here: it fires real IPC rounds
+// for the shown rows, and this suite is about the rail's markup. The badge
+// itself is what the view renders for a row whose outcome is already known.
+vi.mock("@/features/replay/useReplayOutcomeResolver", () => ({
+  useReplayOutcomeResolver: () => {},
+}));
 vi.mock("@/features/gamedetect/useGameDetect", () => ({
   useGameDetect: () => ({
     detect: vi.fn(async () => undefined),
@@ -210,5 +216,43 @@ describe("rail refresh button", () => {
     expect(reloadBody, "the reload still rescans every client's replays").toContain(
       "parser.refreshAll()",
     );
+  });
+
+  it("MUT:rail-outcome-badge — a listed replay with a known outcome wears its badge in the real view", async () => {
+    mocks.list = [
+      {
+        path: "/replays/20260101_120000.wowsreplay",
+        dateTime: "20260101_120000",
+        matchGroup: "pvp",
+        playerName: "Recorder",
+        playerNames: ["Recorder", "Someone"],
+        playerCount: 2,
+        // Present only when the on-disk cache knows it — here it does.
+        outcome: { result: "win", reason: "points" },
+      },
+    ];
+    const html = await renderView();
+    // The tag, its how-it-ended tooltip, and its label.
+    expect(html).toContain('data-hint="replay.outcome.hint.win.points"');
+    expect(html).toContain("app-tag--success");
+    expect(html).toContain(">replay.outcome.win<");
+  });
+
+  it("MUT:results-truncated-badge — the post-battle caveat is a title-bar badge, not a subheader band", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "ReplayView.tsx"), "utf-8");
+    // The old full-width note is gone …
+    expect(source).not.toContain("replay-view__results-note");
+    const titleAt = source.indexOf('title={t("replay.results")}');
+    expect(titleAt, "the results modal exists").toBeGreaterThan(-1);
+    const modalSlots = source.slice(titleAt, source.indexOf("default: () => {", titleAt));
+    // … the modal declares no `header` (subheader) slot any more …
+    expect(modalSlots).not.toMatch(/\bheader:/);
+    // … and mounts the badge in headerActions under the fallback-panel condition.
+    expect(modalSlots).toContain("headerActions:");
+    expect(modalSlots).toContain("!battleResults.value && trajectories.value.length > 0");
+    expect(modalSlots).toContain("<ReplayTruncatedBadge />");
   });
 });

@@ -761,10 +761,25 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.2rem 0.5rem;
+    /* The verdict pill made four pills possible (outcome + external +
+       server + mode). The row WRAPS: the name takes a zero flex basis and
+       grows into whatever the pills leave (see __ship), so in every case
+       that fits the header is exactly as wide as before — the name
+       ellipsizes first and the pills stay put — and only a pill group too
+       wide for the row drops onto its own right-aligned line instead of
+       overflowing the card. */
+    flex-wrap: wrap;
   }
 
   &__ship {
+    /* Zero basis + grow: the name's CONTENT never decides the wrap (a long
+       nickname still ellipsizes beside the pills, as before); max-content
+       keeps the span as tight as its text, so the marker hint and the
+       name menu do not widen into the empty stretch beside it. */
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
     font-size: var(--text-sm);
     font-weight: 600;
     color: rgb(var(--color-text));
@@ -773,13 +788,18 @@
     white-space: nowrap;
   }
 
-  /* Right-aligned pill group for the live card's head (mode + LIVE), so
-     __top's space-between never spreads the pills apart. */
+  /* Right-aligned pill group for the card's head (outcome + server +
+     mode), so __top's space-between never spreads the pills apart. On its
+     own line (see __top) it shrinks to the row and wraps its pills
+     right-aligned; sharing the line, the name's zero basis leaves it the
+     full remaining width, so it never shrinks — and never wraps — there. */
   &__pills {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    flex-shrink: 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.3rem;
+    min-width: 0;
   }
 
   /* (the card pill family's faces moved to AppTag — 2026-11-03 tag
