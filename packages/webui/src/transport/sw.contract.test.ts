@@ -374,6 +374,21 @@ describe("the compiled worker keeps live data live and the shell offline", () =>
     expect(worker.puts).toEqual(["wowsp-__WOWSP_BUILD_ID__:https://example.test/port"]);
   });
 
+  it("keeps the cached copy when the background refresh is not OK", async () => {
+    const worker = await bootWorker();
+    worker.setCached("https://example.test/assets/app.js", new Response("cached", { status: 200 }));
+    worker.setNetworkStatus(404);
+    const { response } = await dispatch(worker, {
+      method: "GET",
+      url: "https://example.test/assets/app.js",
+      mode: "cors",
+    });
+    expect(await response?.text()).toBe("cached");
+    expect(worker.fetched).toEqual(["https://example.test/assets/app.js"]);
+    // The 404 refresh was served to nobody and must not overwrite the copy.
+    expect(worker.puts).toEqual([]);
+  });
+
   it("serves a non-OK asset response without caching it", async () => {
     const worker = await bootWorker();
     worker.setNetworkStatus(404);
