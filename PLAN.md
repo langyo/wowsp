@@ -58,7 +58,7 @@ visible only while `Tab` is held.
 - [x] three.js holographic-map skeleton + `useThreeScene` rAF composable
 - [x] Python model-conversion scripts (`scripts/model_convert/`) with README
 - [x] FastAPI mock backend (`scripts/mock/`) so the frontend can develop without the game
-- [x] Playwright e2e harness *scaffolding only* (pytest fixtures + page objects; **0 test cases**, not run in CI — see `scripts/e2e/README.md`), lagrange docs (en + zhs), GitHub CI + community files
+- [x] Playwright e2e harness — 5 test files, 13 `@pytest.mark.ui` test functions (15 collected cases with the two parametrized roster checks) driving the real webui against the FastAPI mock (`scripts/e2e/`, see its README); `ci.yml`'s `e2e` job runs the whole `-m ui` suite with `python -m pytest scripts/e2e -c scripts/pyproject.toml -m ui` — dispatch-only like every workflow under the trigger policy, not on PRs — plus lagrange docs (en + zhs), GitHub CI + community files
 - [x] Pure SySL-1.0 license (Synthetic Source License, no BSL/change-date), signed langyo
 
 ## Feature milestones
@@ -91,15 +91,19 @@ All milestones (M1–M9) are complete and merged on `master`.
 
 ### M10 — Mod Hub (plugin/mod management)
 
-Full design: `docs/en/designs/mod-hub.md`. Skin & voice packs are the
-bulk of the ecosystem and are first-class citizens; auxiliary mods and
-official mini-patches (IME fix, fonts) are the foundation.
+Full design: `docs/en/designs/mod-hub.md` — its milestone table carries the
+per-row code evidence. **The hub itself is no longer a plan**: the catalog,
+installer, stale-bin migration and layered packs ship in 0.6.x, so the rows
+below track what is left of the original M10 scope, not the whole thing.
+Skin & voice packs are the bulk of the ecosystem and are first-class
+citizens; auxiliary mods and official mini-patches (IME fix, fonts) are the
+foundation.
 
-- [ ] M10.1 — Mod manifest (`wowsp.mod.toml`: id, version, game-version range, category, file map, SHA-256 hashes, previews) + GitHub Discussions resource-post template + index JSON schema
-- [ ] M10.2 — Generic installer: archive drag-in install, Aslain-compatible `res_mods/<version>/` writes, conflict detection, restore points, install records
-- [ ] M10.3 — Discussions indexer (scheduled Actions workflow → `mod-index.json` on `gh-pages`), shared by the website catalog and the in-app browser
-- [ ] M10.4 — Version-migration engine: game-update detection, classified auto-migration / community-confirmed / unverified flow, one-click rollback
-- [ ] M10.5 — Content browser: skin/voice categories with previews & audition, batch install, resumable downloads; CC0-only index
+- [ ] M10.1 — Mod manifest (`wowsp.mod.toml`: id, version, game-version range, category, file map, SHA-256 hashes, previews) + GitHub Discussions resource-post template + index JSON schema — **partial**: the index JSON schema (see `scripts/mod_index.py`) and the front-matter conventions it parses are live; no code reads a package-level `wowsp.mod.toml` yet
+- [ ] M10.2 — Generic installer: archive drag-in install, Aslain-compatible `res_mods/<version>/` writes, conflict detection, restore points, install records — **partial**: folder install does the Aslain-compatible writes, conflict warnings, pre-overwrite snapshots (`<data>/mods/restore/`) and the ledger record; a `.zip` / `.7z` source is still refused up front ("archive payloads need M10.2 unpack support"), so drag-in install is open
+- [ ] M10.3 — Discussions indexer (scheduled Actions workflow → `mod-index.json` on `gh-pages`), shared by the website catalog and the in-app browser — **partial**: `.github/workflows/mod-hub-sync.yml` + `scripts/mod_hub_sync.py` / `scripts/mod_index.py` publish the index as the `mod-index.json` asset of the `mod-hub` release and the in-app catalog consumes it; the website side is missing (the `/mods` page is a marketing page, not a catalog) and the index lives on the release asset, not `gh-pages`
+- [ ] M10.4 — Version-migration engine: game-update detection, classified auto-migration / community-confirmed / unverified flow, one-click rollback — **partial**: detection and one-click migrate landed (`mod_hub_stale_versions`, `mod_hub_migrate_stale_bin`, `mod_hub_migration_plan` / `mod_hub_migration_execute`, MigrateWizard, tree version stamp, manual version baseline); the version guard warns rather than blocks, and the classified flow plus one-click rollback are still open
+- [ ] M10.5 — Content browser: skin/voice categories with previews & audition, batch install, resumable downloads; CC0-only index — **partial**: categorized browsing, screenshot/clip/payload previews and voice audition are live, as is the one-click update batch over pending installs; multi-select batch install across entries, the CC0-only gate and mod-package resume are open
 - [x] M10.6 — Aslain migration assistant: DONE via tiered pairing + register-and-reinstall takeover (install cuts the pack's manifest rows)
 
 > **WebView2 note:** the installers ARE shun-built now (the custom
@@ -231,7 +235,7 @@ cache-server setting and a lookup transport hook.
   entity defs, or in static scenario GameParams (scenarioConfigId).
 - Dock maps Dock_Kure / Dock_Fjords fail the batch map bake (non-battle maps).
 
-Each milestone was a focused PR against `dev`; all of them now live on `master`.
+Each milestone was a focused PR; all of them now live on `master` (the `dev` branch is retired — see AGENTS.md §4).
 
 ## Known CI gaps
 
