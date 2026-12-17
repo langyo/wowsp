@@ -269,7 +269,7 @@ function mountSection() {
       name: "NetworkSectionHost",
       setup() {
         const network = useSettingsNetworkState();
-        return () => h(NetworkSection, { ctx: { network } as unknown as SettingsBodyCtx });
+        return () => h(NetworkSection, { ctx: { network } as unknown as SettingsBodyCtx }); /* ts-escape-ok: test double — ctx holding only the slice under test */
       },
     }),
     { attachTo: document.body },

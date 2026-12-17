@@ -721,7 +721,7 @@ describe("PostBattlePanel head row, inline seals and identity hover card", () =>
             addEventListener: () => undefined,
             removeEventListener: () => undefined,
             dispatchEvent: () => false,
-          } as unknown as MediaQueryList)
+          } as unknown as MediaQueryList) /* ts-escape-ok: test double — DOM/THREE stand-in */
         : original(query)) as typeof window.matchMedia);
     try {
       const wrapper = mountPanel();
@@ -936,7 +936,7 @@ function aiReport(): StaticReport {
     ],
     timeline: [],
     moments: [],
-  } as unknown as StaticReport;
+  } as unknown as StaticReport; /* ts-escape-ok: test double — partial fixture of StaticReport */
 }
 
 describe("PostBattlePanel AI score column", () => {

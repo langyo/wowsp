@@ -384,16 +384,21 @@ Before submitting, the relevant subset of `just lint` (or scoped
    after a squash merge — never on the pull request itself — with
    concurrency dedup).
 4. CI structure (`.github/workflows/`):
-   - `ci.yml` — web (ubuntu: typecheck / unit tests / lint / website,
-     console and webui builds / rpc parity / i18n / release-notes i18n
-     self-test + live lint / docs check / in-game
-     probe / npm audit), rust (windows: fmt / clippy / anyhow policy /
-     check / portable check / workspace tests), android (windows: NDK 29
-     + aarch64-linux-android cargo check of the two app crates), deny
-     (cargo-deny native binary: advisories / licenses / sources), relay
-     (wasm32 check + relay-core tests), versions (seven-version consistency via
-     `scripts/sync_versions.py --check`). Every action is pinned to a full
-     commit SHA.
+   - `ci.yml` — type-escapes (ubuntu-latest: local hosted job running the
+     type-escape gate from a celestia-devtools clone pinned to the exact
+     commit in the job; plain core ruleset, no baseline — the shared
+     reusable workflow hardcodes `[self-hosted, linux, x64, local]`, and
+     this personal repo has zero self-hosted runners), web (ubuntu:
+     typecheck / unit tests / lint / website, console and webui builds /
+     rpc parity / i18n / release-notes i18n self-test + live lint / docs
+     check / in-game probe / npm audit), rust (windows: fmt / clippy /
+     anyhow policy / check / portable check / workspace tests), android
+     (windows: NDK 29 + aarch64-linux-android cargo check of the two app
+     crates), deny (cargo-deny native binary: advisories / licenses /
+     sources), relay (wasm32 check + relay-core tests), versions
+     (seven-version consistency via `scripts/sync_versions.py --check`),
+     e2e (dispatch-only Playwright browser run). Every action is pinned to
+     a full commit SHA.
    - `commit-msg-lint.yml` — the PR title and every commit subject
      (via `scripts/commit_msg_lint.py`, bot authors exempt). Dispatch-only
      since the 2026-11-06 trigger policy — it no longer runs on the pull

@@ -206,7 +206,9 @@ jobs:
           # E2E job masqueraded as "waiting" behind the forever-queued
           # type-escapes reusable job (org self-hosted runner congestion,
           # AGENTS.md §8.2's environmental class) and the loop spun its
-          # whole budget before dying with the generic stuck message.
+          # whole budget before dying with the generic stuck message. The
+          # type-escapes job itself now runs on a hosted runner; the
+          # classifier stays for any other check that never concludes.
           sha="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
           check_classes() {
             gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs" --jq '

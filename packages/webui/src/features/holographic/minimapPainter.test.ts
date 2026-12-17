@@ -272,7 +272,7 @@ function ship(
       spawnZ: z,
     },
     position: { x, z },
-  } as unknown as THREE.Group;
+  } as unknown as THREE.Group; /* ts-escape-ok: test double — DOM/THREE stand-in */
 }
 
 const T = 30;
@@ -677,7 +677,7 @@ describe("the recorder's own wing paints the ally ink", () => {
     // Roster relation 0 = the recorder (teamColors.roleFromRelation).
     ctx.rosterAssignments = new Map([
       [CARRIER, { relation: 0 }],
-    ]) as unknown as MapInternals["rosterAssignments"];
+    ]) as unknown as MapInternals["rosterAssignments"]; /* ts-escape-ok: test double — partial holographic map context */
     expect(markedInks(ctx)).toEqual(["rgba(74, 222, 128, 0.95)"]);
   });
 
@@ -685,7 +685,7 @@ describe("the recorder's own wing paints the ally ink", () => {
     const ctx = planeCtx(wingSamples({ attack: false, pitch: true, home: false }));
     ctx.rosterAssignments = new Map([
       [CARRIER, { relation: 2 }],
-    ]) as unknown as MapInternals["rosterAssignments"];
+    ]) as unknown as MapInternals["rosterAssignments"]; /* ts-escape-ok: test double — partial holographic map context */
     expect(markedInks(ctx)).toEqual(["rgba(232, 92, 92, 0.95)"]);
   });
 });

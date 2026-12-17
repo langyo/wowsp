@@ -95,6 +95,6 @@ export async function handleBlockRaw(request: Request, ipfsAlias?: "ipfs"): Prom
       age: String(envelopeAge(block.envelope)),
       "access-control-allow-origin": "*",
     };
-    return new Response(base64ToBytes(block.envelope.bodyB64) as unknown as BodyInit, { status: 200, headers });
+    return new Response(base64ToBytes(block.envelope.bodyB64), { status: 200, headers });
   });
 }

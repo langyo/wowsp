@@ -60,7 +60,7 @@ function fakeCtx() {
     },
   };
   return {
-    ctx: ctx as unknown as CanvasRenderingContext2D,
+    ctx: ctx as unknown as CanvasRenderingContext2D, /* ts-escape-ok: test double — DOM/THREE stand-in */
     texts,
     rects,
     roundRects: () => roundRects,
@@ -74,7 +74,7 @@ function fakeCanvas() {
     width: 0,
     height: 0,
     getContext: () => rec.ctx,
-  } as unknown as HTMLCanvasElement;
+  } as unknown as HTMLCanvasElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
   return { canvas, ...rec };
 }
 
@@ -84,7 +84,7 @@ function countingCanvasFactory() {
   const counters = { paints: 0 };
   const factory = () => {
     const rec = fakeCtx();
-    const ctx = rec.ctx as unknown as { clearRect: (...args: unknown[]) => void };
+    const ctx = rec.ctx as unknown as { clearRect: (...args: unknown[]) => void }; /* ts-escape-ok: test double — partial stand-in for the typed object */
     const clear = ctx.clearRect.bind(ctx);
     ctx.clearRect = (...args: unknown[]) => {
       counters.paints++;
@@ -94,7 +94,7 @@ function countingCanvasFactory() {
       width: 0,
       height: 0,
       getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
+    } as unknown as HTMLCanvasElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
   };
   return { factory, counters };
 }

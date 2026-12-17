@@ -87,6 +87,14 @@ export const ERP_LOCALES = [
 
 export type ErpLocale = (typeof ERP_LOCALES)[number];
 
+/** Membership set for the documented locale tags — lets an arbitrary string
+ *  (a route hand-off, a resolver result) narrow to ErpLocale without a cast. */
+const ERP_LOCALE_SET: ReadonlySet<string> = new Set(ERP_LOCALES);
+
+function isErpLocale(locale: string): locale is ErpLocale {
+  return ERP_LOCALE_SET.has(locale);
+}
+
 /** Where the locale comes from: the `?lang=` hand-off parameter, the
  *  console's stored pick, and the browser's. Separate from the resolver so
  *  a test can drive all three without a real window. */
@@ -478,8 +486,8 @@ const FALLBACKS: Record<ErpLocale, ErpAuthCopy> = {
 };
 
 /** Locale-table keys are flat JSON under `auth.*` (see erp.json). */
-export function fallbackCopy(locale: ErpLocale): ErpAuthCopy {
-  return FALLBACKS[locale] ?? EN;
+export function fallbackCopy(locale: string): ErpAuthCopy {
+  return isErpLocale(locale) ? FALLBACKS[locale] : EN;
 }
 
 /** The one RFC 6749 code wowsp words itself: `access_denied` is what a
@@ -552,10 +560,10 @@ export function bindErpAuthCopy(resolve: (locale: string) => ErpAuthCopy): void 
  *  fallbacks, then English. */
 export function copyFor(locale: string): ErpAuthCopy {
   const injected = table?.(locale);
-  if (!injected) return fallbackCopy(locale as ErpLocale);
+  if (!injected) return fallbackCopy(locale);
   // A locale file that lost a key must not blank the sentence: fill each
   // gap from that locale's own fallback, then from English.
-  const base = fallbackCopy(locale as ErpLocale);
+  const base = fallbackCopy(locale);
   const out = { ...EN } as ErpAuthCopy;
   for (const key of Object.keys(EN) as (keyof ErpAuthCopy)[]) {
     const value = injected[key] || base[key] || EN[key];

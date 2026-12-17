@@ -501,7 +501,7 @@ describe("mod inventory root ownership", () => {
       .find((b) => b.attributes("role") === "alert");
     expect(banner, "the stale banner is an alert region").toBeTruthy();
     // The params ride the mocked t() as its second argument object.
-    const calls = (t as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    const calls = vi.mocked(t).mock.calls;
     const call = calls.find((c) => c[0] === "resources.treeStale");
     expect(call, "treeStale must be rendered with params").toBeTruthy();
     expect(call![1]).toMatchObject({ count: 2, tree: "15.9.0", current: "15.10.0" });
@@ -521,7 +521,7 @@ describe("mod inventory root ownership", () => {
     });
     await mountInstalled();
     await flushPromises();
-    const calls = (t as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    const calls = vi.mocked(t).mock.calls;
     expect(
       calls.some((c) => c[0] === "resources.treeStaleNoOverrides"),
       calls.map((c) => String(c[0])).join(", "),
@@ -1926,7 +1926,7 @@ describe("phone sheet (the component's narrow form)", () => {
    *  so this is the only place the binding is visible — same read the
    *  component itself performs. */
   function closeBinding(host: VueWrapper): unknown {
-    return (host.vm.$ as unknown as { vnode: { props?: Record<string, unknown> } })
+    return (host.vm.$ as unknown as { vnode: { props?: Record<string, unknown> } }) /* ts-escape-ok: test double — partial stand-in for the typed object */
       .vnode.props?.onClose;
   }
 

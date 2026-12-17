@@ -84,7 +84,7 @@ function mountWindow() {
     clientLabelOf: (i: GameInstall) => `${i.kind}·${i.realm}`,
     entryClientStatuses: () => statuses,
     closeEntryClients: vi.fn(),
-  } as unknown as ModHubCtx;
+  } as unknown as ModHubCtx; /* ts-escape-ok: test double — ctx holding only the slice under test */
   const view = mount(EntryClientsWindow, { props: { ctx } });
   return view;
 }

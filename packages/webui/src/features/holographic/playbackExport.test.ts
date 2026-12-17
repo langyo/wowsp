@@ -269,9 +269,9 @@ describe("clampExportSettings", () => {
       view: "2d" as const,
     };
     expect(clampExportSettings({ ...base, container: "webm" }).container).toBe("webm");
-    expect(clampExportSettings({ ...base, container: "mov" as unknown as "mp4" }).container).toBe("mp4");
+    expect(clampExportSettings({ ...base, container: "mov" as unknown as "mp4" }).container).toBe("mp4"); /* ts-escape-ok: deliberately out-of-contract input for the clamp test */
     // A settings object predating the container field keeps the default.
-    expect(clampExportSettings({ ...base } as unknown as PlaybackExportSettings).container).toBe("mp4");
+    expect(clampExportSettings({ ...base } as unknown as PlaybackExportSettings).container).toBe("mp4"); /* ts-escape-ok: test double — partial settings for the clamp test */
   });
 
   it("keeps a 3D view and re-bases anything else to the 2D painting", () => {
@@ -291,10 +291,10 @@ describe("clampExportSettings", () => {
     // A stale / hand-edited value never survives: the tactical painting is
     // the safe layer (a blank map square would be a broken clip).
     expect(
-      clampExportSettings({ ...base, view: "ortho" as unknown as "2d" }).view,
+      clampExportSettings({ ...base, view: "ortho" as unknown as "2d" }).view, /* ts-escape-ok: deliberately out-of-contract input for the clamp test */
     ).toBe("2d");
     expect(
-      clampExportSettings({ ...base } as unknown as PlaybackExportSettings).view,
+      clampExportSettings({ ...base } as unknown as PlaybackExportSettings).view, /* ts-escape-ok: test double — partial settings for the clamp test */
     ).toBe("2d");
   });
 });
@@ -768,7 +768,7 @@ function recordingContext() {
     },
   };
   return {
-    ctx: ctx as unknown as CanvasRenderingContext2D,
+    ctx: ctx as unknown as CanvasRenderingContext2D, /* ts-escape-ok: test double — DOM/THREE stand-in */
     texts,
     rects,
     roundRects,
@@ -1456,7 +1456,7 @@ describe("drawRecorderPanel", () => {
     takeSources: [{ label: "#42", amount: 7000 }],
     ...over,
   });
-  const fakeIcon = { src: "ribbon.webp" } as unknown as HTMLImageElement;
+  const fakeIcon = { src: "ribbon.webp" } as unknown as HTMLImageElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
 
   it("paints the headline, the ribbon strip and both source columns", () => {
     const { ctx, texts, images, roundRects } = recordingContext();

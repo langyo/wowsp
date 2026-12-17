@@ -58,7 +58,7 @@ function meta(i: number): ReplayMetaLite {
     playerCount: 24,
     enemyCount: 24,
     ownShipId: 100 + i,
-  } as unknown as ReplayMetaLite;
+  } as unknown as ReplayMetaLite; /* ts-escape-ok: test double — partial fixture of ReplayMetaLite */
 }
 
 function metas(n: number): ReplayMetaLite[] {

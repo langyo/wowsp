@@ -496,7 +496,7 @@ describe("StaticReportPanel wiring", () => {
         element.namespaceURI === "http://www.w3.org/2000/svg"
           ? ({
               getPropertyValue: (name: string) => svgPaint[name] ?? "",
-            } as unknown as CSSStyleDeclaration)
+            } as unknown as CSSStyleDeclaration) /* ts-escape-ok: test double — DOM/THREE stand-in */
           : realGetComputedStyle(element),
       );
     try {

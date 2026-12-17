@@ -46,7 +46,7 @@ const Host = defineComponent({
   setup() {
     cs = useSettingsCacheServersState();
     return () => (
-      <CacheServersSection ctx={{ cacheServers: cs! } as unknown as SettingsBodyCtx} />
+      <CacheServersSection ctx={{ cacheServers: cs! } as unknown as SettingsBodyCtx} /> /* ts-escape-ok: test double — ctx holding only the slice under test */
     );
   },
 });

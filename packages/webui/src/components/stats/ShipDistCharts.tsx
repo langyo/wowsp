@@ -20,7 +20,12 @@
  */
 import { computed, defineComponent, ref, watch } from "vue";
 import { Star } from "@lucide/vue";
-import { HkBarChart, HkDonutChart, HkScrollContainer } from "@celestia-island/hikari";
+import {
+  HkBarChart,
+  HkDonutChart,
+  HkScrollContainer,
+  type HkDonutSlice,
+} from "@celestia-island/hikari";
 import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import NationFlag from "@/components/base/NationFlag";
@@ -189,7 +194,9 @@ const DONUT_VIEWBOX = 150;
 // predates it). Slice hints render DonutSlice.percentInt, and the DOM
 // legend rows reuse sliceHint itself as their own hint, so the two views
 // of one aggregation can never disagree.
-export function sliceHint(s: DonutSlice): string {
+export function sliceHint(
+  s: Pick<DonutSlice, "label" | "value" | "percentInt">,
+): string {
   return `${s.label} · ${t("stats.dist.battles")} ${s.value} · ${s.percentInt}%`;
 }
 
@@ -288,14 +295,14 @@ export default defineComponent({
         entries={entries}
         size={DONUT_VIEWBOX}
         legendRows={LEGEND_ROWS_PER_COLUMN}
-        hintOf={(sl) => sliceHint(sl as unknown as DonutSlice)}
+        hintOf={(sl: HkDonutSlice) => sliceHint(sl)}
         v-slots={{
           legendIcon: flags
-            ? (sl: { key: string; label: string }) => (
+            ? (sl: HkDonutSlice) => (
                 <NationFlag
                   nation={sl.key}
                   label={sl.label}
-                  hint={sliceHint(sl as never)}
+                  hint={sliceHint(sl)}
                   variant="flag"
                   size="sm"
                 />

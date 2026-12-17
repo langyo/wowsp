@@ -1046,7 +1046,8 @@ jobs:
           # is not green", so a FAILED check masquerades as "waiting"
           # behind the forever-queued type-escapes reusable job (org
           # self-hosted runner congestion -- the v0.6.10 release died
-          # exactly here on 2026-11-13 after the CI materialization step).
+          # exactly here on 2026-11-13 after the CI materialization step;
+          # that job now runs on a hosted runner, the classifier stays).
           # The same classifier + recorded-waiver pattern the Mod Hub
           # digest lane uses.
           sha="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"

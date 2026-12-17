@@ -179,7 +179,7 @@ function makeCtx(pool: THREE.Object3D[]): MapInternals {
     labelContentAt: 0,
     _capDisplaySig: "",
     osd: null,
-  } as unknown as MapInternals;
+  } as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
 }
 
 describe("rendered plane count follows the live flying strength", () => {
@@ -278,7 +278,7 @@ function withCarrierCard(
   ctx.planeFormations = new Map([
     [PLANE_ID, { count: 6, groupSize: 1, groupCount: 6, meshes: [] }],
   ]);
-  ctx.shipLabels = { value: [label] } as unknown as MapInternals["shipLabels"];
+  ctx.shipLabels = { value: [label] } as unknown as MapInternals["shipLabels"]; /* ts-escape-ok: test double — partial holographic map context */
   ctx.planeLabelCarriers = new Map([[CARD_LABEL, CARRIER]]);
   ctx.planeLabelOfPlane = new Map([[PLANE_ID, CARD_LABEL]]);
   ctx.planeCarrierOf = new Map([[PLANE_ID, CARRIER]]);

@@ -112,7 +112,7 @@ describe("recordedCameraForward / applyRecordedCamera", () => {
       fov: 0,
       updateProjectionMatrix() {},
     };
-    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose);
+    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose); /* ts-escape-ok: test double — DOM/THREE stand-in */
     expect(cam.position.toArray()).toEqual([1, 2, -3]);
     expect(cam.fov).toBeCloseTo(90);
   });
@@ -150,11 +150,11 @@ describe("recordedCameraForward / applyRecordedCamera", () => {
       fov: 0,
       updateProjectionMatrix() {},
     };
-    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose, 100);
+    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose, 100); /* ts-escape-ok: test double — DOM/THREE stand-in */
     // Identity rotation looks down scene −Z, so pulling back is +Z here.
     expect(cam.position.toArray()).toEqual([1, 2, -3 + 100]);
     // Zero dolly keeps the exact recorded pose.
-    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose, 0);
+    applyRecordedCamera(cam as unknown as THREE.PerspectiveCamera, pose, 0); /* ts-escape-ok: test double — DOM/THREE stand-in */
     expect(cam.position.toArray()).toEqual([1, 2, -3]);
   });
 });

@@ -233,7 +233,7 @@ function mountSectionWith(
   resources.decisionsChecked.value = true;
   return mount(ResourcesSection, {
     props: {
-      ctx: { updates, resources } as unknown as SettingsBodyCtx,
+      ctx: { updates, resources } as unknown as SettingsBodyCtx, /* ts-escape-ok: test double — ctx holding only the slice under test */
     },
   });
 }

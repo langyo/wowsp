@@ -237,7 +237,7 @@ describe("roster-stats progress stream (CN per-slot events)", () => {
     const arena = {
       dateTime: "2026-11-01 10:00:00",
       vehicles: [{ id: 11, name: "stream_row" }],
-    } as unknown as ArenaInfo;
+    } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
     const { stats } = useRosterStats({ realm: () => "cn", arena: () => arena });
     expect(progressStream.handler).toBeTypeOf("function");
 
@@ -255,7 +255,7 @@ describe("roster-stats progress stream (CN per-slot events)", () => {
     const arena = {
       dateTime: "2026-11-01 10:00:00",
       vehicles: [{ id: 11, name: "stream_row" }],
-    } as unknown as ArenaInfo;
+    } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
     useRosterStats({ realm: () => "cn", arena: () => arena });
 
     // A row for a name NOT on the arena: no slot write, but the module
@@ -291,7 +291,7 @@ describe("CN region refusal (issue #2016)", () => {
       const arena = {
         dateTime: "2026-11-01 11:00:00",
         vehicles: [{ id: 21, name: "refused_player" }],
-      } as unknown as ArenaInfo;
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
       const { stats } = useRosterStats({ realm: () => "cn", arena: () => arena });
 
       // Drain the scheduler (the 100 ms first kick + any queued ticks).
@@ -316,7 +316,7 @@ describe("CN region refusal (issue #2016)", () => {
       const arena = {
         dateTime: "2026-11-01 12:00:00",
         vehicles: [{ id: 22, name: "flaky_player" }],
-      } as unknown as ArenaInfo;
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
       const { stats } = useRosterStats({ realm: () => "cn", arena: () => arena });
 
       await vi.advanceTimersByTimeAsync(1000);

@@ -209,7 +209,7 @@ function makeCtx(): MapInternals {
     labelContentAt: 0,
     _capDisplaySig: "",
     osd: null,
-  } as unknown as MapInternals;
+  } as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
 }
 
 /** One formation's anchor trail: a lead plane parked at (100, y, −50) facing

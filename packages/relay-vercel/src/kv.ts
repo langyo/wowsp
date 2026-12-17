@@ -42,11 +42,11 @@ interface UpstashRestResult {
   error?: string;
 }
 
-async function upstashFetch(
+async function upstashFetchRaw(
   baseUrl: string,
   token: string,
   body: unknown[],
-): Promise<UpstashRestResult> {
+): Promise<unknown> {
   const response = await fetch(baseUrl, {
     method: "POST",
     headers: {
@@ -58,7 +58,28 @@ async function upstashFetch(
   if (!response.ok) {
     throw new Error(`upstash rest ${response.status}`);
   }
-  return (await response.json()) as UpstashRestResult;
+  return response.json();
+}
+
+/** One REST call carrying exactly one result row. */
+async function upstashFetch(
+  baseUrl: string,
+  token: string,
+  body: unknown[],
+): Promise<UpstashRestResult> {
+  return asRestResult(await upstashFetchRaw(baseUrl, token, body));
+}
+
+/** Shape check for a REST row (the pipeline form returns several). */
+function isRestResult(row: unknown): row is UpstashRestResult {
+  if (typeof row !== "object" || row === null) return false;
+  const error = Reflect.get(row, "error");
+  return error === undefined || typeof error === "string";
+}
+
+function asRestResult(row: unknown): UpstashRestResult {
+  if (!isRestResult(row)) throw new Error("upstash rest: malformed result row");
+  return row;
 }
 
 function upstashKv(baseUrl: string, token: string): Kv {
@@ -77,10 +98,12 @@ function upstashKv(baseUrl: string, token: string): Kv {
     },
     async incrWithTtl(key, ttlSeconds) {
       // Pipeline: INCR then EXPIRE NX (only arms the TTL on first hit).
-      const results = (await upstashFetch(baseUrl, token, [
+      const raw = await upstashFetchRaw(baseUrl, token, [
         ["INCR", key],
         ["EXPIRE", key, ttlSeconds, "NX"],
-      ])) as unknown as UpstashRestResult[];
+      ]);
+      if (!Array.isArray(raw)) throw new Error("upstash INCR: pipeline returned no rows");
+      const results = raw.map(asRestResult);
       const incr = results[0];
       if (!incr || incr.error) throw new Error(`upstash INCR: ${incr?.error ?? "no result"}`);
       return Number(incr.result);

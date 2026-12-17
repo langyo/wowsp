@@ -168,7 +168,7 @@ export async function setLocale(locale: Locale): Promise<void> {
 }
 
 export function t(key: string, params?: Record<string, unknown>): string {
-  return i18n.global.t(key, params as never);
+  return params ? i18n.global.t(key, params) : i18n.global.t(key);
 }
 
 /** Whether a message is registered for the key — the warning-free probe

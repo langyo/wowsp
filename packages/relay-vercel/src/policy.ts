@@ -110,8 +110,8 @@ export function canonicalRequestLine(method: string, url: string, bodySha256: st
 }
 
 /** Hex sha256 of a byte array (crypto.subtle under the hood). */
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer);
+export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -153,7 +153,7 @@ export const CID_SPELLING_RE = /^b[1-9A-HJ-NP-Za-km-z]{39,59}$/;
  */
 export async function cidOfRequest(canonicalLine: string): Promise<string> {
   const lineBytes = new TextEncoder().encode(canonicalLine);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", lineBytes as unknown as ArrayBuffer));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", lineBytes));
   // version || codec || multihash prefix (0x12 sha2-256, 0x20 32 bytes)
   const cidBytes = new Uint8Array(2 + 2 + digest.length);
   cidBytes[0] = 0x01;

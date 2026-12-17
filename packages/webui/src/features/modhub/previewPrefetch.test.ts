@@ -88,13 +88,13 @@ class FakeIntersectionObserver {
   trigger(el: Element) {
     this.callback(
       [{ target: el, isIntersecting: true } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
+      this as unknown as IntersectionObserver, /* ts-escape-ok: test double — DOM/THREE stand-in */
     );
   }
 }
 
-const createImage = () => new FakeImage() as unknown as HTMLImageElement;
-const createVideo = () => new FakeVideo() as unknown as HTMLVideoElement;
+const createImage = () => new FakeImage() as unknown as HTMLImageElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
+const createVideo = () => new FakeVideo() as unknown as HTMLVideoElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
 
 beforeEach(() => {
   FakeImage.instances = [];

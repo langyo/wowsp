@@ -163,7 +163,7 @@ export default defineComponent({
   props: {
     modelValue: { type: Boolean, required: true },
   },
-  emits: ["update:modelValue"],
+  emits: { "update:modelValue": (_v: boolean) => true },
   setup(props, { emit }) {
     const store = useChatTranslateStore();
     const close = () => emit("update:modelValue", false);

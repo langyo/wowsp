@@ -23,7 +23,7 @@ function makeCtx(entries: Array<[number, number | undefined]>): MapInternals {
   const ctx = {
     planeLabelOfPlane: new Map(entries),
     planeWedge: new Map<number, { x: number; y: number; z: number }>(),
-  } as unknown as MapInternals;
+  } as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
   return ctx;
 }
 
@@ -151,7 +151,7 @@ function withPlanes(
   ctx: MapInternals,
   sorties: Array<[number, boolean]>,
 ): MapInternals {
-  const obj = ctx as unknown as {
+  const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
     current: { value: number };
     planeTrails: { id: number; samples: SquadronPlane[] }[];
     planeCarrierOf: Map<number, number | null>;
@@ -202,7 +202,7 @@ function carrierWings(
   ctx: MapInternals,
   wings: Array<[number, number, number]>,
 ): MapInternals {
-  const obj = ctx as unknown as {
+  const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
     planeLabelCarriers: Map<number, number>;
     planeTrails: { id: number; samples: SquadronPlane[] }[];
     planeCarrierOf: Map<number, number | null>;
@@ -274,7 +274,7 @@ describe("updateLabelPositions — fighter deployment anchor", () => {
     cam.updateMatrixWorld(true);
     const canvas = { clientWidth: 800, clientHeight: 600 };
     const slots = new Map<string, HTMLDivElement | null>();
-    const slot = { style: { display: "none", transform: "" } } as unknown as HTMLDivElement;
+    const slot = { style: { display: "none", transform: "" } } as unknown as HTMLDivElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
     slots.set("l" + LABEL, slot);
     const label = {
       entityId: LABEL,
@@ -321,7 +321,7 @@ describe("updateLabelPositions — fighter deployment anchor", () => {
         ],
       ]),
       followAircraftId: null,
-    } as unknown as MapInternals;
+    } as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
     return { ctx, label, slot };
   }
 
@@ -342,7 +342,7 @@ describe("updateLabelPositions — fighter deployment anchor", () => {
     const { ctx, label } = harness();
     // On station, but the carrier's card now describes a different wing: the
     // ward anchor must NOT hold the card hostage.
-    (ctx as unknown as { current: { value: number } }).current.value = 110;
+    (ctx as unknown as { current: { value: number } }).current.value = 110; /* ts-escape-ok: test double — partial stand-in for the typed object */
     ctx.planeLabelPicks.set(LABEL, 999);
     updateLabelPositions(ctx);
     expect(label.visible).toBe(false);
@@ -400,7 +400,7 @@ describe("updateLabelPositions — sunk hulls", () => {
     const canvas = { clientWidth: 800, clientHeight: 600 };
     const slots = new Map<string, HTMLDivElement | null>();
     const makeSlot = () =>
-      ({ style: { display: "", transform: "" } }) as unknown as HTMLDivElement;
+      ({ style: { display: "", transform: "" } }) as unknown as HTMLDivElement; /* ts-escape-ok: test double — DOM/THREE stand-in */
     const labelSlot = makeSlot();
     const statusSlot = makeSlot();
     slots.set("l5", labelSlot);
@@ -436,7 +436,7 @@ describe("updateLabelPositions — sunk hulls", () => {
       planeTrails: [],
       planeWedge: new Map(),
       planeRecordedView: false,
-    } as unknown as MapInternals;
+    } as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
     return { ctx, label, labelSlot, statusSlot };
   }
 
