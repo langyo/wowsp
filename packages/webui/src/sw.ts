@@ -102,6 +102,9 @@ self.addEventListener("fetch", (event) => {
       if (cached) {
         // Build assets carry a content hash: serve the cached copy at once,
         // refresh in the background. The immutable shell files do the same.
+        // (The old .js wrote `return cached || network`, which dropped a
+        // failed refresh silently; the cached copy is returned whatever the
+        // refresh does, and its failure is swallowed deliberately.)
         fetch(req)
           .then((res) => {
             if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});

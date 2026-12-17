@@ -59,6 +59,9 @@ async function compiledWorker(): Promise<string> {
 describe("the service worker URL is pinned in all three places", () => {
   it("main.ts registers the dist-root /sw.js, only outside Tauri and in a secure context", () => {
     expect(mainSource).toContain('navigator.serviceWorker.register("/sw.js")');
+    // The call is live code, not a commented-out line: strip comments, then look.
+    const liveMain = mainSource.replace(/\/\/[^\n]*/g, "");
+    expect(liveMain).toContain('navigator.serviceWorker.register("/sw.js")');
     // The registration guard: no worker inside the desktop/APK shells, and
     // none on an insecure origin (service workers require a secure context).
     expect(mainSource).toContain('if (!isNative() && "serviceWorker" in navigator && window.isSecureContext) {');
@@ -78,10 +81,12 @@ describe("the service worker URL is pinned in all three places", () => {
     await (build.buildStart as (this: typeof context) => Promise<void>).call(context);
     expect(emitted).toHaveLength(1);
     expect(emitted[0].fileName).toBe("sw.js");
-    expect(String(emitted[0].source)).toContain("self.addEventListener");
-    expect(String(emitted[0].source), "the placeholder is not stripped by the transform").toContain(
-      "__WOWSP_BUILD_ID__",
-    );
+    const source = String(emitted[0].source);
+    expect(source).toContain("self.addEventListener");
+    expect(source, "the placeholder is not stripped by the transform").toContain("__WOWSP_BUILD_ID__");
+    // The transform really ran: the raw source's TypeScript does not survive.
+    expect(source, "no TS declarations in the emitted worker").not.toContain("interface WorkerGlobalScope");
+    expect(source, "no TS annotations in the emitted worker").not.toContain(": Response | undefined");
   });
 
   it("the dev plugin answers GET /sw.js with the compiled worker", async () => {
@@ -120,6 +125,9 @@ describe("the service worker URL is pinned in all three places", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.body).toContain("self.addEventListener");
     expect(response.body, "the placeholder survives the transform").toContain("__WOWSP_BUILD_ID__");
+    expect(response.body, "the dev answer is the transformed worker").not.toContain(
+      "interface WorkerGlobalScope",
+    );
   });
 
   it("the dev plugin only answers GET /sw.js", async () => {
@@ -369,6 +377,18 @@ describe("the compiled worker keeps live data live and the shell offline", () =>
     });
     expect(responded).toBe(true);
     expect(response, "respondWith always receives a Response").toBeInstanceOf(Response);
+  });
+
+  it("an offline asset miss is a network error too", async () => {
+    const worker = await bootWorker();
+    worker.failNetwork(true);
+    const { responded, response } = await dispatch(worker, {
+      method: "GET",
+      url: "https://example.test/assets/missing.js",
+      mode: "cors",
+    });
+    expect(responded).toBe(true);
+    expect(response, "the asset path never hands undefined to respondWith").toBeInstanceOf(Response);
   });
 
   it("does not intercept paths the shell does not own", async () => {
