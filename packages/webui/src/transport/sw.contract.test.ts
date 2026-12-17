@@ -158,6 +158,12 @@ interface WorkerHarness {
   listeners: WorkerListeners;
   fetched: string[];
   puts: string[];
+  /** Cache names the worker opened and the shell entries it asked for. */
+  opened: string[];
+  precached: string[];
+  deleted: string[];
+  readonly claimed: boolean;
+  readonly skippedWaiting: boolean;
   setCached: (url: string, value: Response) => void;
   failNetwork: (fail: boolean) => void;
 }
@@ -167,6 +173,11 @@ async function bootWorker(): Promise<WorkerHarness> {
   const listeners: WorkerListeners = {};
   const fetched: string[] = [];
   const puts: string[] = [];
+  const opened: string[] = [];
+  const precached: string[] = [];
+  const deleted: string[] = [];
+  let claimed = false;
+  let skippedWaiting = false;
   const cached = new Map<string, Response>();
   let networkFails = false;
   const keyOf = (key: unknown): string => {
@@ -181,20 +192,34 @@ async function bootWorker(): Promise<WorkerHarness> {
     console,
     self: {
       location: { origin: "https://example.test" },
-      skipWaiting: async () => undefined,
-      clients: { claim: async () => undefined },
+      skipWaiting: async () => {
+        skippedWaiting = true;
+      },
+      clients: {
+        claim: async () => {
+          claimed = true;
+        },
+      },
       addEventListener: (type: keyof WorkerListeners, fn: (event: never) => void) => {
         (listeners as Record<string, unknown>)[type] = fn;
       },
     },
     caches: {
-      open: async (name: string) => ({
-        put: async (key: unknown) => puts.push(`${name}:${keyOf(key)}`),
-        addAll: async () => undefined,
-      }),
+      open: async (name: string) => {
+        opened.push(name);
+        return {
+          put: async (key: unknown) => puts.push(`${name}:${keyOf(key)}`),
+          addAll: async (urls: string[]) => {
+            precached.push(...urls);
+          },
+        };
+      },
       match: async (key: unknown) => cached.get(keyOf(key)),
       keys: async () => ["wowsp-old", "other-app"],
-      delete: async () => true,
+      delete: async (name: string) => {
+        deleted.push(name);
+        return true;
+      },
     },
     fetch: async (req: { url?: string } | string) => {
       const url = typeof req === "string" ? req : String(req.url ?? "");
@@ -208,9 +233,18 @@ async function bootWorker(): Promise<WorkerHarness> {
     listeners,
     fetched,
     puts,
+    opened,
+    precached,
+    deleted,
     setCached: (url, value) => cached.set(url, value),
     failNetwork: (fail) => {
       networkFails = fail;
+    },
+    get claimed() {
+      return claimed;
+    },
+    get skippedWaiting() {
+      return skippedWaiting;
     },
   };
 }
@@ -234,6 +268,34 @@ async function dispatch(
   await new Promise((resolve) => setTimeout(resolve, 0));
   return { responded, response: result };
 }
+
+describe("the worker lifecycle makes the shell work", () => {
+  it("install precaches the shell and activates the new worker", async () => {
+    const worker = await bootWorker();
+    const waited: Promise<unknown>[] = [];
+    worker.listeners.install?.({ waitUntil: (p) => waited.push(p) });
+    await Promise.all(waited);
+    expect(worker.opened).toContain("wowsp-__WOWSP_BUILD_ID__");
+    expect(worker.precached).toEqual([
+      "/",
+      "/site.webmanifest",
+      "/logo.webp",
+      "/android-chrome-192x192.png",
+      "/android-chrome-512x512.png",
+      "/apple-touch-icon.png",
+    ]);
+    expect(worker.skippedWaiting).toBe(true);
+  });
+
+  it("activate deletes only this app's stale caches and claims clients", async () => {
+    const worker = await bootWorker();
+    const waited: Promise<unknown>[] = [];
+    worker.listeners.activate?.({ waitUntil: (p) => waited.push(p) });
+    await Promise.all(waited);
+    expect(worker.deleted).toEqual(["wowsp-old"]);
+    expect(worker.claimed).toBe(true);
+  });
+});
 
 describe("the compiled worker keeps live data live and the shell offline", () => {
   it("never intercepts /api, /gateway, POST or cross-origin requests", async () => {
