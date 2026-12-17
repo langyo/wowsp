@@ -5,15 +5,16 @@
  * at GET /sw.js (dev), so there is no hand-written .js in the tree.
  *
  * Strategy, deliberately conservative:
- *  - NAVIGATIONS and the hashed /assets/* build output are NETWORK-FIRST:
-    a deployed update is picked up on the next load, and the cache is
-    only a fallback when the network fails (underground, ship, bad
-    radio). A cache-first shell would pin users to a stale build and
-    break RPC the day the contract changes.
- *  - Static public files (icons, manifest, logo) are STALE-WHILE-
-    REVALIDATE: cheap and effectively immutable.
+ *  - NAVIGATIONS are NETWORK-FIRST: a deployed update is picked up on the
+ *    next load, and the cache is only a fallback when the network fails
+ *    (underground, ship, bad radio). A cache-first shell would pin users
+ *    to a stale build and break RPC the day the contract changes.
+ *  - The hashed /assets/* build output and the static public files
+ *    (icons, manifest, logo) are STALE-WHILE-REVALIDATE: cheap and
+ *    effectively immutable, served from the cache while a background
+ *    fetch refreshes them.
  *  - /api/*, /gateway*, WSS and any non-GET are NEVER touched: the
-    app's live data must always be live.
+ *    app's live data must always be live.
  * The cache name carries BUILD_ID so a new deploy retires every old entry
  * on activation (no stale cache across versions). The placeholder below is
  * stamped by whatever serves the build (a deploy script replacing

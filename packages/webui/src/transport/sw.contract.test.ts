@@ -57,8 +57,11 @@ async function compiledWorker(): Promise<string> {
 }
 
 describe("the service worker URL is pinned in all three places", () => {
-  it("main.ts registers the dist-root /sw.js", () => {
+  it("main.ts registers the dist-root /sw.js, only outside Tauri and in a secure context", () => {
     expect(mainSource).toContain('navigator.serviceWorker.register("/sw.js")');
+    // The registration guard: no worker inside the desktop/APK shells, and
+    // none on an insecure origin (service workers require a secure context).
+    expect(mainSource).toContain('if (!isNative() && "serviceWorker" in navigator && window.isSecureContext) {');
   });
 
   it("the build plugin emits the worker as the plain fileName sw.js", async () => {
