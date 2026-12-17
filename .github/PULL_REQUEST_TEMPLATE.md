@@ -16,11 +16,11 @@
 
      Field meanings / 字段含义:
      rounds    reviews run / 跑过的复核轮次
-     clean     consecutive clean reviews / 连续全绿次数
+     clean     reviews that left no unfixed S0/S1 and cleared their S2s / 未留 S0/S1 且 S2 已清零的复核次数
      s0-s3     finding counts by severity / 各严重度发现数
      gates     how many times the gates ran / 门禁跑了几次
      doc_lint  doc-lint error count, docs lane / doc-lint 错误数（文档车道）
-     c3        current clean streak — 3 to merge code / 当前连三计数，代码合并须为 3
+     c3        legacy streak counter — still required by the installed gate / 旧连三计数，当前安装的门禁仍要求
      parallel, parallel-kinds  the three-reviewer parallel batch and the kinds
                they covered (1 full-diff, 2 mutation+intent, 3 closing seam)
      head      the SHA the reviews covered, 7-64 hex / 被复核的提交 SHA -->

@@ -108,16 +108,18 @@ Every unit of work follows this pattern:
    the kinds in parallel in their own worktrees is the normal shape; one
    report of each kind per SHA is enough):
    - the reviewer is a fresh-context subagent, never the author;
-   - **a review that leaves an unfixed S0/S1, an uncleaned S2, a red gate, an
-     unrestored worktree or a missing counts line restarts the count from
-     zero** — S3 and text-only findings do not;
+   - **a kind that leaves an unfixed S0/S1, an uncleaned S2, a red gate, an
+     unrestored worktree or a missing counts line is not green** — fix it and
+     run a delta review of that kind; S3 and text-only findings do not block;
    - pure documentation changes take the short lane: `python scripts/check_docs.py`
      plus **one** review — a rule whose *meaning* changes is code;
    - the record lands in the PR body as the structured `verify:` line the
      merge gate parses (the shape and examples live in
      `.github/PULL_REQUEST_TEMPLATE.md`; the code form carries
      `parallel=3 parallel-kinds=123` for a three-reviewer batch and the
-     reviewed head SHA).
+     reviewed head SHA). The workspace's newer `lanes=123` spelling is
+     accepted by the ledger tool but not yet by the installed merge gate,
+     so the tree writes the fields that actually merge.
 3. **Commit** in gitmoji format.
 4. **Push** the branch.
 5. **Create the PR** with `gh pr create` (title follows §1) — for
