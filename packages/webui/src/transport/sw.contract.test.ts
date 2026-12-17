@@ -85,7 +85,8 @@ describe("the service worker URL is pinned in all three places", () => {
     const source = String(emitted[0].source);
     expect(source).toContain("self.addEventListener");
     expect(source, "the placeholder is not stripped by the transform").toContain("__WOWSP_BUILD_ID__");
-    // The transform really ran: the raw source's TypeScript does not survive.
+    // MUT:raw-ts-emit — emitting the raw source instead of the transform
+    // fails here: its TypeScript declarations do not survive the transform.
     expect(source, "no TS declarations in the emitted worker").not.toContain("interface WorkerGlobalScope");
     expect(source, "no TS annotations in the emitted worker").not.toContain(": Response | undefined");
   });
