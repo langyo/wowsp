@@ -31,9 +31,9 @@ asset protocol) cannot exist here and do not pretend to.
    name, `#0078c8` brand color, `#0b1220` splash matching the loading
    screen) instead of the borrowed one it shipped with.
 3. **A service worker** (`src/sw.ts`, emitted as `dist/webui/sw.js` by the
-   Vite plugin in `vite.config.ts`): network-first for navigations and the
-   hashed `/assets/*` chunks (a deploy is picked up on the next load; the
-   cache is the offline fallback), stale-while-revalidate for
+   Vite plugin in `vite.config.ts`): network-first for navigations (a deploy
+   is picked up on the next load; the cache is the offline fallback),
+   stale-while-revalidate for the hashed `/assets/*` chunks and
    icons/manifest/fonts, and `/api/*` + `/gateway*` never cached. Registered
    from `main.ts` **only outside Tauri and only in a secure context** — the
    APK and desktop shells never get one. The worker is a classic script at a
