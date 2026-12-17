@@ -215,7 +215,7 @@
         "generic": "Lost this battle."
       },
       "draw": {
-        "timeout": "Draw — time ran out with the teams level on points.",
+        "timeout": "Draw — time ran out with the teams unable to be separated.",
         "generic": "This battle ended in a draw."
       }
     }

@@ -95,15 +95,28 @@ export function sameOutcome(
 }
 
 /** The paths of the given rows still waiting for an outcome, in order —
- *  rows without a usable path (a mock entry, a torn pick) can never be
- *  resolved and are skipped rather than asked for. */
+ *  rows without a usable path (a mock entry, a torn pick) and picked files
+ *  renamed away from their container extension (replay.txt) can never be
+ *  resolved and are skipped rather than asked for — they simply never get
+ *  a badge. */
 export function pendingOutcomePaths(
   rows: readonly Pick<ReplayMetaLite, "path" | "outcome">[],
 ): string[] {
   const out: string[] = [];
   for (const r of rows) {
     if (r.outcome) continue;
-    if (typeof r.path === "string" && r.path !== "") out.push(r.path);
+    if (isReplayContainerPath(r.path)) out.push(r.path);
   }
   return out;
+}
+
+/** The replay container extensions the two clients write — `.wowsreplay`
+ *  (WG) and `.korablireplay` (Lesta). A user-picked file renamed to
+ *  anything else is no container the outcome decoder can read. */
+const REPLAY_CONTAINER_RE = /\.(wowsreplay|korablireplay)$/i;
+
+/** Is this a replay container path (case-insensitive extension)? Type
+ *  guard: a non-string never is. */
+export function isReplayContainerPath(path: unknown): path is string {
+  return typeof path === "string" && REPLAY_CONTAINER_RE.test(path);
 }

@@ -147,8 +147,9 @@ describe("rail card paging", () => {
     const one = railSequence([row(1)]);
     // The resolver's merge replaces the row OBJECT inside the same sequence.
     expect(railSequence([{ r: { ...meta(1), outcome: { result: "win", reason: null } }, external: false }])).toBe(one);
-    // Everything that must rewind does change it: a reorder, a page appended,
-    // a row removed, and the same path switching between scanned/external.
+    // Everything that must rewind does change it: a reorder, a row added or
+    // removed, and the same path switching between scanned/external. (Page
+    //  appends never touch railCards — the page count is what rewinds.)
     expect(railSequence([row(2), row(1)])).not.toBe(railSequence([row(1), row(2)]));
     expect(railSequence([row(1), row(2)])).not.toBe(one);
     expect(railSequence([row(1, true)])).not.toBe(one);

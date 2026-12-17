@@ -1897,11 +1897,13 @@ export function cardPageSlice<T>(cards: readonly T[], count: number): T[] {
 }
 
 /** The rail's row SEQUENCE — external flag + path, in display order. Paging
- *  rewinds when this changes (see the view's watch): a filter, a sort, a
- *  page appended, a reload all produce another sequence, while an outcome
- *  merge replaces row objects inside the SAME sequence and must not rewind
- *  a rail the player has scrolled deep into. Pure and exported so that
- *  distinction is unit-testable without mounting the view. */
+ *  rewinds when this changes (see the view's watch): a filter or a sort
+ *  produces another sequence, while an outcome merge replaces row objects
+ *  inside the SAME sequence and must not rewind a rail the player has
+ *  scrolled deep into. Appending a page never touches it (the page is the
+ *  thing being rewound), and neither does a reload that lands the identical
+ *  sequence — `reload()` rewinds explicitly for that case. Pure and exported
+ *  so the distinction is unit-testable without mounting the view. */
 export function railSequence(
   cards: readonly { r: Pick<ReplayMetaLite, "path" | "outcome">; external: boolean }[],
 ): string {
@@ -2363,6 +2365,11 @@ export default defineComponent({
      *  stats, live) follow — so a client that is not active is still
      *  browsable here, filtered by the rail's client dimension. */
     async function reload() {
+      // A reload is a fresh list even when its visible sequence happens to
+      // be identical: rewind to the first page like every list swap did
+      // before the paging watcher stopped keying on array identity (an
+      // outcome merge must not rewind, a reload must).
+      resetCardPage();
       try {
         await parser.refreshAll();
       } catch {

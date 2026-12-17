@@ -791,14 +791,17 @@
   /* Right-aligned pill group for the card's head (outcome + server +
      mode), so __top's space-between never spreads the pills apart. On its
      own line (see __top) it shrinks to the row and wraps its pills
-     right-aligned; sharing the line, the name's zero basis leaves it the
-     full remaining width, so it never shrinks — and never wraps — there. */
+     right-aligned — the auto inline margin keeps it at inline-end even when
+     it is the line's only item (space-between degrades there); sharing the
+     line, the name's zero basis leaves it the full remaining width, so it
+     never shrinks — and never wraps — there. */
   &__pills {
     display: inline-flex;
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 0.2rem 0.3rem;
+    margin-inline-start: auto;
     min-width: 0;
   }
 

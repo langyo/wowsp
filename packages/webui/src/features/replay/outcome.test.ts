@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ReplayMetaLite, ReplayOutcome, ReplayOutcomeReason } from "@/api";
 import {
+  isReplayContainerPath,
   outcomeHintKey,
   outcomeLabelKey,
   outcomeTone,
@@ -122,8 +123,35 @@ describe("outcome row helpers", () => {
         row(""),
         row(undefined as unknown as string),
         row("c.wowsreplay", null),
+        // A picked file renamed away from its container extension is never asked for.
+        row("replay.txt"),
+        row("D:\\picks\\battle.wowsreplay.bak"),
+        row("C:\\MockGames\\x.KORABLIREPLAY"),
       ]),
-    ).toEqual(["a.wowsreplay", "c.wowsreplay"]);
+    ).toEqual(["a.wowsreplay", "c.wowsreplay", "C:\\MockGames\\x.KORABLIREPLAY"]);
     expect(pendingOutcomePaths([])).toEqual([]);
+  });
+
+  it("isReplayContainerPath accepts both clients' containers, case-insensitively, and nothing else", () => {
+    for (const p of [
+      "20260101_120000.wowsreplay",
+      "D:\\Games\\replays\\2026.01.01_12.00.00.wowsreplay",
+      "/mockdata/replays/temp.korablireplay",
+      "fixtures/sample.KorabliReplay",
+    ]) {
+      expect(isReplayContainerPath(p), p).toBe(true);
+    }
+    for (const p of [
+      "replay.txt",
+      "battle.wowsreplay.bak",
+      "temp.wowsreplay.tmp",
+      "wowsreplay",
+      "",
+      null,
+      undefined,
+      42,
+    ]) {
+      expect(isReplayContainerPath(p), String(p)).toBe(false);
+    }
   });
 });

@@ -215,7 +215,7 @@
         "generic": "Cette bataille a été perdue."
       },
       "draw": {
-        "timeout": "Égalité — le chrono est tombé avec les deux équipes à égalité de points.",
+        "timeout": "Égalité — le temps s'est écoulé sans que les équipes puissent être départagées.",
         "generic": "Cette bataille s'est terminée sur une égalité."
       }
     }

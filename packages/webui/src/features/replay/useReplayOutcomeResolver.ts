@@ -24,15 +24,19 @@
  *    and so does a reply that CHANGED nothing (entries without an outcome,
  *    paths no longer shown) — the pending set is compared across the round,
  *    so a host that keeps answering without progress is never re-asked;
- *    and a REJECTION ends it silently and for the whole session: an older
- *    pairing host that does not serve the command would otherwise be asked
- *    again on every rail change. No toast — the list simply stays bare.
+ *  - a REJECTION ends the chain silently (one console.debug line, no toast):
+ *    a host that does not serve the command at all (HostUnsupportedError — an
+ *    older pairing host, a browser session without the route) is memoised for
+ *    the whole session so it is never re-asked on every rail change; any other
+ *    rejection (a transient IPC failure, one bad decode) only ends THIS chain,
+ *    and the next input change asks again. The list simply stays bare until then.
  */
 import { onUnmounted, watch, type Ref } from "vue";
 
 import { api, type ReplayMetaLite, type ReplayOutcomeResolution } from "@/api";
 import { pendingOutcomePaths } from "@/features/replay/outcome";
 import { useReplayStore } from "@/stores/replay";
+import { HostUnsupportedError } from "@/transport/types";
 
 /** FRESH decodes one round may cost — the command's own default. */
 export const OUTCOME_ROUND_BUDGET = 24;
@@ -41,8 +45,9 @@ export const OUTCOME_ROUND_PATH_CAP = 200;
 /** The setTimeout yield between two rounds of one generation. */
 export const OUTCOME_ROUND_YIELD_MS = 50;
 
-/** Session-wide: the host rejected the command once (not served by this host /
- *  an older pairing host) — never asked again until the app restarts. */
+/** Session-wide: this host does not serve the command (HostUnsupportedError) —
+ *  never asked again until the app restarts. Only that class is memoised; a
+ *  transient rejection is not a verdict on the host (see fail). */
 let commandFailed = false;
 
 /** Test seam: re-arm the session failure memo between cases. */
@@ -93,18 +98,21 @@ export function useReplayOutcomeResolver(rows: Ref<readonly ReplayMetaLite[]>) {
     });
   }
 
-  /** A rejection is a fact about the HOST, whatever generation saw it: memo
-   *  it for the session and leave the console a line — no toast, no throw. */
+  /** A rejected round ends its chain with one console line — no toast, no
+   *  throw. Only a host that does not serve the command at all is memoised
+   *  for the session (main.ts treats the same class as a non-event); any
+   *  other rejection is treated as transient: this chain ends, the next
+   *  input change asks again. */
   function fail(e: unknown): void {
-    commandFailed = true;
+    if (e instanceof HostUnsupportedError) commandFailed = true;
     console.debug(
       "[wowsp] replay outcome resolution unavailable:",
       e instanceof Error ? e.message : e,
     );
   }
 
-  /** Issue one round's call. Null when the host rejected it (memoised and
-   *  logged above) — never rejects. */
+  /** Issue one round's call. Null when it rejected (logged above; memoised
+   *  only for an unsupported host) — never rejects. */
   async function issue(paths: string[]): Promise<ReplayOutcomeResolution | null> {
     let call: Promise<ReplayOutcomeResolution>;
     try {
@@ -126,14 +134,14 @@ export function useReplayOutcomeResolver(rows: Ref<readonly ReplayMetaLite[]>) {
     }
   }
 
- async function run(gen: number): Promise<void> {
-   let first = true;
-   while (gen === generation && !commandFailed) {
-     // Nothing left to ask: the chain ends here, with no yield and no call.
+  async function run(gen: number): Promise<void> {
+    let first = true;
+    while (gen === generation && !commandFailed) {
       const pending = pendingOutcomePaths(rows.value);
+      // Nothing left to ask: the chain ends here, with no yield and no call.
       if (pending.length === 0) return;
       const paths = pending.slice(0, OUTCOME_ROUND_PATH_CAP);
-     if (!first) await yieldTick();
+      if (!first) await yieldTick();
       first = false;
       if (gen !== generation) return;
       if (inflight) {
@@ -142,10 +150,13 @@ export function useReplayOutcomeResolver(rows: Ref<readonly ReplayMetaLite[]>) {
         // stack a second batch beside it.
         await inflight.then(() => undefined, () => undefined);
       }
-      if (gen !== generation) return;
+      // The settled call may have retired this generation — or turned out to
+      // come from a host that does not serve the command at all (memoised by
+      // its own round): either way this waiter asks nothing.
+      if (gen !== generation || commandFailed) return;
       const reply = await issue(paths);
       if (gen !== generation) return;
-      // A rejection (memoised above): the chain ends.
+      // A rejection (handled above): the chain ends.
       if (!reply) return;
       store.applyOutcomes(Array.isArray(reply.resolved) ? reply.resolved : []);
       // The round's PROOF of progress is the pending set shrinking (a reply
@@ -171,3 +182,4 @@ export function useReplayOutcomeResolver(rows: Ref<readonly ReplayMetaLite[]>) {
     cancelYield();
   });
 }
+

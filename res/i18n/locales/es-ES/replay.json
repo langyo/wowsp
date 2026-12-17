@@ -215,7 +215,7 @@
         "generic": "Esta batalla fue una derrota."
       },
       "draw": {
-        "timeout": "Empate — se agotó el tiempo con ambos equipos igualados a puntos.",
+        "timeout": "Empate — se agotó el tiempo sin que se pudiera desempatar entre los equipos.",
         "generic": "Esta batalla terminó en empate."
       }
     }

@@ -215,7 +215,7 @@
         "generic": "Diese Schlacht wurde verloren."
       },
       "draw": {
-        "timeout": "Unentschieden — die Zeit lief ab, während beide Teams punktgleich waren.",
+        "timeout": "Unentschieden — die Zeit ist abgelaufen, ohne dass sich die Teams trennen ließen.",
         "generic": "Diese Schlacht endete unentschieden."
       }
     }
