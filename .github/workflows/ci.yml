@@ -34,15 +34,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        # Defensive (mirrors the reusable workflow): bypass runner git config
-        # rewriting github.com/celestia-island/* to local bare mirrors.
-        env:
-          GIT_CONFIG_COUNT: "0"
       - name: Scan for type escape hatches
         # H14 determinism: clone the exact devtools commit and resolve
         # FETCH_HEAD to a SHA before checkout, never trust a moving master.
-        env:
-          GIT_CONFIG_COUNT: "0"
         run: |
           set -euo pipefail
           devtools_sha=b008d2e2e12469ccb67d433c87ef70d605b71381
