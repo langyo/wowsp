@@ -12,9 +12,12 @@
 //!   inflate → walk for the BattleResults packet ONLY, no positions) —
 //!   under a per-call budget so one call never holds the blocking pool for
 //!   minutes; the paths it did not reach come back in `pending` for a
-//!   follow-up round, in their original order. A path that is not a replay
-//!   container (a renamed pick) is IGNORED — neither resolved nor pending —
-//!   so one odd path never poisons the whole call.
+//!   follow-up round, in their original order. The budget counts the decodes
+//!   that produce (or could produce) a verdict; a file whose read fails on
+//!   I/O is bounded separately and never spends it, so a run of locked
+//!   files cannot starve the readable ones behind them. A path that is not
+//!   a replay container (a renamed pick) is IGNORED — neither resolved nor
+//!   pending — so one odd path never poisons the whole call.
 //! * Every decode is cached in `replay-outcomes.json` under the AppData
 //!   root, keyed by absolute path and validated on the file's `len` +
 //!   `mtimeMs` — the same identity the local battle log's cache uses. A
@@ -54,12 +57,25 @@ use wowsp_tauri_shared::{
 const CACHE_FILE: &str = "replay-outcomes.json";
 /// Bump when a cached verdict's SEMANTICS change (the wire rules, the
 /// negative-entry meaning) — a stale cache re-decodes once.
-const CACHE_VERSION: u32 = 1;
-/// Fresh decodes allowed per call — the `budget` argument's default. A
-/// list longer than this answers what it has (`pending` = the rest) so one
-/// call never holds the blocking pool for minutes; the webui's follow-up
-/// rounds finish the list, every cached file being free from then on.
+///
+/// v2: an UNREADABLE file is pending, never a cached negative entry, and an
+/// unknown result carries no reason — a v1 file may hold a sharing
+/// violation frozen as `null`, so it is rebuilt.
+const CACHE_VERSION: u32 = 2;
+/// Decodes that produce (or could produce) a verdict allowed per call — the
+/// `budget` argument's default. A list longer than this answers what it has
+/// (`pending` = the rest) so one call never holds the blocking pool for
+/// minutes; the webui's follow-up rounds finish the list, every cached file
+/// being free from then on. A read that fails on I/O does not count here
+/// (see [`MAX_IO_FAILURES_PER_CALL`]).
 const DEFAULT_DECODE_BUDGET: u32 = 24;
+/// Per-call bound on I/O failures (a stat-able file whose READ fails — a
+/// sharing violation, a deny-read ACE). The failure is instant and spends
+/// none of the decode budget, so a run of locked files cannot starve the
+/// readable ones behind them; but a pathological list must not loop forever
+/// either: once this many happened, further paths that need a fresh decode
+/// go to `pending` — cache hits keep resolving.
+const MAX_IO_FAILURES_PER_CALL: u32 = 64;
 /// Wall-clock stop for one call: past this mark no further decode starts
 /// once at least one has run — a slow disk (a network share, a spinning
 /// HDD waking up) must not hold the command open.
@@ -317,14 +333,18 @@ fn is_replay_path(path: &Path) -> bool {
 /// (so the caller saves the cache only when something changed).
 ///
 /// * a path that is not a replay container is IGNORED — neither resolved
-///   nor pending — so one odd path never poisons the whole call;
+///   nor pending (a debug log per path) — so one odd path never poisons the
+///   whole call;
 /// * a missing / non-regular / unreadable file goes to `pending` and caches
 ///   nothing (it may be a file the game is still writing, or one another
 ///   process holds open): a stat failure here, or an I/O error out of the
-///   read itself ([`is_io_error`]);
+///   read itself ([`is_io_error`]) — such a failure spends none of the
+///   budget, up to [`MAX_IO_FAILURES_PER_CALL`] per call;
 /// * a cache hit (a negative entry included) is resolved for free;
-/// * once `budget` decode attempts ran — or the wall-clock stop passed with
-///   at least one attempt made — the rest goes to `pending`, in order;
+/// * once `budget` decodes ran (a decode that produced or could produce a
+///   verdict), or the I/O-failure bound was hit, or the wall-clock stop
+///   passed with at least one decode done — the rest goes to `pending`, in
+///   order;
 /// * any OTHER decode error on a readable file (no packet stream, the size
 ///   ceiling, a torn / corrupt / undecodable stream) resolves as
 ///   `truncated` and is cached like any verdict.
@@ -336,13 +356,16 @@ fn resolve_cached(
     let mut resolution = ReplayOutcomeResolution::default();
     let mut seen: HashSet<String> = HashSet::with_capacity(paths.len());
     let started = Instant::now();
-    // Decode attempts (what the budget and the wall-clock stop count) vs
-    // the verdicts actually produced (what gets persisted).
-    let (mut attempted, mut fresh) = (0u32, 0u32);
+    // Decodes that produced (or could produce) a verdict — what the budget,
+    // the wall-clock stop and the persistence all count — vs I/O failures,
+    // which are bounded separately and never spend the budget.
+    let (mut fresh, mut io_failures) = (0u32, 0u32);
     for path in paths {
         // Not a replay container (a renamed pick, a stray file): not this
-        // command's business — ignored, neither resolved nor pending.
+        // command's business — ignored, neither resolved nor pending. Logged
+        // so drift between the webui's filter and this rule stays diagnosable.
         if !is_replay_path(Path::new(&path)) {
+            tracing::debug!(path = %path, "replay outcome: not a replay container — ignored");
             continue;
         }
         if !seen.insert(path.clone()) {
@@ -368,18 +391,22 @@ fn resolve_cached(
                 .push(ReplayOutcomeResolved { path, outcome });
             continue;
         }
-        let out_of_budget =
-            attempted >= budget || (attempted >= 1 && started.elapsed() >= MAX_CALL_DURATION);
+        let out_of_budget = fresh >= budget
+            || io_failures >= MAX_IO_FAILURES_PER_CALL
+            || (fresh >= 1 && started.elapsed() >= MAX_CALL_DURATION);
         if out_of_budget {
             resolution.pending.push(path);
             continue;
         }
-        attempted += 1;
         let outcome = match decode_replay_outcome(file) {
             Ok(outcome) => outcome,
             // Unreadable RIGHT NOW (sharing violation, deny-read ACE,
-            // vanished mid-call): nothing is cached, the next call retries.
+            // vanished mid-call): nothing is cached and no budget is spent,
+            // the next call retries. `{:#}` keeps the cause chain — the
+            // os-error kind is the diagnosis.
             Err(error) if is_io_error(&error) => {
+                io_failures += 1;
+                let error = format!("{error:#}");
                 tracing::debug!(
                     path = %path,
                     %error,
@@ -397,6 +424,8 @@ fn resolve_cached(
                 ReplayOutcome::truncated()
             },
         };
+        // Only a decode that yielded a verdict (even a truncated one) counts
+        // against the budget — the I/O arm above returned before this.
         fresh += 1;
         // The negative entry: a truncated verdict is stored as `null`, so
         // a file without a results packet is never decoded again.
@@ -450,9 +479,11 @@ fn resolve_in_dir(dir: &Path, paths: Vec<String>, budget: u32) -> Result<ReplayO
 /// battle was decided) for the given replay paths — the replay list's
 /// per-card verdict, resolved behind the persistent outcome cache (see the
 /// module docs). Paths answered from the cache are free; at most `budget`
-/// fresh LIGHT decodes run per call (default 24); the paths not reached
-/// come back in `pending`, original order preserved, for a follow-up call.
-/// A missing / unreadable file is `pending` (nothing is cached for it); a
+/// decodes run per call (default 24) — a decode that fails on I/O does not
+/// count against it (those are bounded separately at 64 per call); the
+/// paths not reached come back in `pending`, original order preserved, for a
+/// follow-up call. A missing / unreadable file is `pending` (nothing is
+/// cached for it); a
 /// readable file that decodes without a results packet — or fails to
 /// decode — is `truncated` and cached as such. A path that is not a replay
 /// container is ignored — neither resolved nor pending — so a renamed pick
@@ -985,6 +1016,120 @@ mod tests {
             }]
         );
         assert!(resolution.pending.is_empty());
+    }
+
+    /// Locks every replay in `dir` sharing nothing and returns their paths
+    /// in order; the handles stay open until the caller drops them.
+    #[cfg(windows)]
+    fn locked_replays(dir: &Path, count: usize) -> (Vec<String>, Vec<std::fs::File>) {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let mut paths = Vec::new();
+        let mut handles = Vec::new();
+        for i in 0..count {
+            let path = dir.join(format!("20261026_{i:06}_locked.wowsreplay"));
+            write_replay(
+                &path,
+                &descriptor(),
+                &results_frame(&battle_results_json(0, 8, 1000, false)),
+            );
+            handles.push(
+                fs::OpenOptions::new()
+                    .write(true)
+                    .share_mode(0)
+                    .open(&path)
+                    .expect("lock the replay"),
+            );
+            paths.push(path.to_string_lossy().into_owned());
+        }
+        (paths, handles)
+    }
+
+    /// Starvation: an I/O failure spends none of the decode budget, so 30
+    /// locked files ahead of a readable one leave it its turn — with a
+    /// budget of 24 it still resolves in the same call, the locked ones stay
+    /// pending, and nothing is cached for them.
+    #[cfg(windows)]
+    #[test]
+    fn io_failures_do_not_consume_the_decode_budget() {
+        let dir = TempDir::new("starve");
+        let appdata = TempDir::new("starve-appdata");
+        let (locked, handles) = locked_replays(&dir.0, 30);
+        let won = dir.0.join("20261026_120000_won.wowsreplay");
+        write_replay(
+            &won,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let won_path = won.to_string_lossy().into_owned();
+        let mut paths = locked.clone();
+        paths.push(won_path.clone());
+
+        let resolution = resolve_in_dir(&appdata.0, paths, DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert_eq!(
+            resolved_paths(&resolution),
+            vec![won_path.clone()],
+            "the readable file behind 30 locked ones still gets its decode"
+        );
+        assert_eq!(resolution.resolved[0].outcome, win_by_points());
+        assert_eq!(
+            resolution.pending,
+            locked.as_slice(),
+            "the locked files stay pending"
+        );
+        let cache = load_cache_in(&appdata.0).expect("reload");
+        assert_eq!(cache.entries.len(), 1, "only the readable file is cached");
+        assert!(cache.entries.contains_key(&cache_key(&won)));
+        drop(handles);
+    }
+
+    /// The I/O failures have their own bound: past MAX_IO_FAILURES_PER_CALL
+    /// no further fresh decode starts (a stat-able locked file is pending
+    /// without even an attempt, and so is a readable one behind it), while
+    /// a cache hit behind them all still resolves for free.
+    #[cfg(windows)]
+    #[test]
+    fn io_failures_are_bounded_per_call_but_cache_hits_still_resolve() {
+        let dir = TempDir::new("io-cap");
+        let appdata = TempDir::new("io-cap-appdata");
+        let cached = dir.0.join("20261026_000000_cached.wowsreplay");
+        write_replay(
+            &cached,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let cached_path = cached.to_string_lossy().into_owned();
+        resolve_in_dir(&appdata.0, vec![cached_path.clone()], DEFAULT_DECODE_BUDGET)
+            .expect("resolve");
+
+        let cap = MAX_IO_FAILURES_PER_CALL as usize;
+        let (locked, handles) = locked_replays(&dir.0, cap + 1);
+        let fresh = dir.0.join("20261026_120000_fresh.wowsreplay");
+        write_replay(
+            &fresh,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let fresh_path = fresh.to_string_lossy().into_owned();
+        let mut paths = locked.clone();
+        paths.push(fresh_path.clone());
+        paths.push(cached_path.clone());
+
+        let resolution = resolve_in_dir(&appdata.0, paths, DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert_eq!(
+            resolved_paths(&resolution),
+            vec![cached_path],
+            "the cache hit behind every locked file still resolves"
+        );
+        let mut expected_pending = locked.clone();
+        expected_pending.push(fresh_path);
+        assert_eq!(resolution.pending, expected_pending);
+        assert_eq!(
+            load_cache_in(&appdata.0).expect("reload").entries.len(),
+            1,
+            "nothing new was cached"
+        );
+        drop(handles);
     }
 
     /// The cache is pruned at save time: when the next decode writes the
