@@ -129,6 +129,7 @@ import {
   shipTypeOf as shipClassTypeOf,
 } from "@/utils/shipClass";
 import { branchOfReplay, realmUsesShipNameOrder, type ShipDataBranch } from "@/utils/realms";
+import { REPLAY_CONTAINER_ACCEPT } from "@/utils/replayContainerPath";
 import { ipcErrorText } from "@/utils/refusalKey";
 import { isListedPlayer, splitRosterSides } from "@/utils/rosterSides";
 import { hkTagTintStyle } from "@/utils/tagTint";
@@ -3790,7 +3791,8 @@ export default defineComponent({
           </HkMasterDetail>
 
           {/* Hidden HTML file picker backing the mobile import action (the
-              styled button clicks it). Multi-select .wowsreplay only.
+              styled button clicks it). Multi-select replay containers —
+              both clients' extensions, from the one shared list.
               Rendered only on the phone build — desktop uses the native
               picker. */}
           {isMobileApp() ? (
@@ -3798,7 +3800,7 @@ export default defineComponent({
               ref={fileInput}
               type="file"
               multiple
-              accept=".wowsreplay,.korablireplay"
+              accept={REPLAY_CONTAINER_ACCEPT}
               class="replay-view__file-input"
               onChange={(e: Event) => void onFilesChosen(e)}
             />

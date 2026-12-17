@@ -467,7 +467,11 @@ export const MOCK_COMMANDS: Record<string, MockHandler> = {
 
   async import_replay_file(args) {
     const name = String(args.name ?? "");
-    // The Lesta client renames its replays to .korablireplay.
+    // The Lesta client renames its replays to .korablireplay. This literal
+    // regex MIRRORS utils/replayContainerPath's isReplayContainerPath on
+    // purpose: this mock module stays import-free by design (see the
+    // replay_player_candidates note below), so the rule is restated here —
+    // keep the two in step.
     if (!/\.(wowsreplay|korablireplay)$/i.test(name)) {
       throw rpcError("import_replay_file", "not a replay container file");
     }

@@ -6,6 +6,11 @@
  */
 import type { ReplayMetaLite, ReplayOutcome, ReplayOutcomeReason } from "@/api";
 import type { AppTagTone } from "@/components/base/AppTag";
+import { isReplayContainerPath } from "@/utils/replayContainerPath";
+
+// The container rule lives in utils/replayContainerPath.ts (one list for the
+// whole webui); re-exported here for the feature's readers and tests.
+export { isReplayContainerPath };
 
 /** The reasons each verdict can carry — exactly the hint keys the locale
  *  files define. An off-contract reason (a future wire addition the UI has
@@ -108,15 +113,4 @@ export function pendingOutcomePaths(
     if (isReplayContainerPath(r.path)) out.push(r.path);
   }
   return out;
-}
-
-/** The replay container extensions the two clients write — `.wowsreplay`
- *  (WG) and `.korablireplay` (Lesta). A user-picked file renamed to
- *  anything else is no container the outcome decoder can read. */
-const REPLAY_CONTAINER_RE = /\.(wowsreplay|korablireplay)$/i;
-
-/** Is this a replay container path (case-insensitive extension)? Type
- *  guard: a non-string never is. */
-export function isReplayContainerPath(path: unknown): path is string {
-  return typeof path === "string" && REPLAY_CONTAINER_RE.test(path);
 }

@@ -65,6 +65,9 @@ export const branchOfReplay = (
   if (kind === "lesta") return "lesta";
   if (kind.length > 0) return "wg";
   if ((installRealm ?? "").toLowerCase() === "ru") return "lesta";
+  // Branch classification, not a container check: only the Lesta extension
+  // decides, and everything else (non-containers included) degrades to WG
+  // below — so the shared isReplayContainerPath does not apply here.
   if (typeof path === "string" && path.toLowerCase().endsWith(".korablireplay")) return "lesta";
   return "wg";
 };
