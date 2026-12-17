@@ -577,7 +577,10 @@ jobs:
           ref="${{ github.ref_name }}"
           ver="${ref#v}"
           asset="WoWSP_${ver}_arm64-v8a.apk"
-          apk="$(ls packages/app/tauri/gen/android/app/build/outputs/apk/arm64/release/*.apk | head -n 1)"
+          # The signed build only; the -unsigned sibling gradle may leave
+          # behind is explicitly not the asset (runner locale decides which
+          # ls | head would win, so the name is spelled out).
+          apk="packages/app/tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk"
           mkdir -p target/android
           cp "$apk" "target/android/$asset"
           uploaded=""
