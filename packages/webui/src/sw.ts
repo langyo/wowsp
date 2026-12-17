@@ -1,4 +1,8 @@
-/* WoWSP service worker (2026-12-16) — the hosted PWA's offline shell.
+/* WoWSP service worker — the hosted PWA's offline shell.
+ *
+ * Source of the emitted /sw.js: vite.config.ts's service worker plugins
+ * transform this file and either emit it at the dist root (build) or serve it
+ * at GET /sw.js (dev), so there is no hand-written .js in the tree.
  *
  * Strategy, deliberately conservative:
  *  - NAVIGATIONS and the hashed /assets/* build output are NETWORK-FIRST:
@@ -19,10 +23,38 @@
  * is part of wiring the webui onto a host (docs/en/guides/pwa.md).
  */
 
+// `lib.webworker` types `self` as WorkerGlobalScope, but a service worker
+// runs in that class's service-worker subclass, and TypeScript ships no lib
+// for it (lib.webworker omits it exactly because it cannot both apply here
+// and to a dedicated worker). Declaring the two members and the three
+// events this file uses keeps the whole file assertion-free; the widening
+// is confined to tsconfig.sw.json, which compiles this file and nothing
+// else, and no dedicated worker is compiled by this package.
+// oxlint's no-unused-vars does not model declaration merging, so both halves
+// of the merge would read as dead declarations; they are not.
+// eslint-disable-next-line no-unused-vars
+interface WorkerGlobalScope {
+  readonly clients: Clients;
+  skipWaiting(): Promise<void>;
+}
+
+// eslint-disable-next-line no-unused-vars
+interface WorkerGlobalScopeEventMap {
+  install: ExtendableEvent;
+  activate: ExtendableEvent;
+  fetch: FetchEvent;
+}
+
 const BUILD_ID = "__WOWSP_BUILD_ID__";
 const CACHE = `wowsp-${BUILD_ID}`;
 const SHELL = ["/", "/site.webmanifest", "/logo.webp",
   "/android-chrome-192x192.png", "/android-chrome-512x512.png", "/apple-touch-icon.png"];
+
+// respondWith() takes a Response, so a cache miss has to become one: the old
+// hand-written .js handed the promise's `undefined` to the runtime, which
+// turns the request into a network error — Response.error() is that outcome,
+// stated instead of thrown.
+const asResponse = (hit: Response | undefined): Response => hit ?? Response.error();
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -55,7 +87,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("/"))),
+        .catch(() => caches.match(req).then((hit) => hit ?? caches.match("/")).then(asResponse)),
     );
     return;
   }
@@ -66,15 +98,26 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.match(req).then((cached) => {
-      const network = fetch(req)
+      if (cached) {
+        // Build assets carry a content hash: serve the cached copy at once,
+        // refresh in the background. The immutable shell files do the same.
+        fetch(req)
+          .then((res) => {
+            if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
+            return res;
+          })
+          .catch(() => undefined);
+        return cached;
+      }
+      // Nothing cached: go to the network, and fall back to an error
+      // response (not `undefined`) when it fails.
+      return fetch(req)
         .then((res) => {
           if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
           return res;
         })
-        .catch(() => cached);
-      // Build assets carry a content hash: serve the cached copy at once,
-      // refresh in the background. The immutable shell files do the same.
-      return cached || network;
+        .catch(() => undefined)
+        .then(asResponse);
     }),
   );
 });
