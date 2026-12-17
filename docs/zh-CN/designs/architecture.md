@@ -1,6 +1,6 @@
 # 架构
 
-> **版本**：0.6.0 —— M1–M9 已完成。
+> **版本**：0.6.13 —— M1–M9 已完成。
 
 ## 范围
 
@@ -23,7 +23,7 @@ flowchart TB
         webui["webui\nVue 3 + three.js"]
         shell["tauri 壳\n(Rust)"]
         shell --> Detect["game_detect.rs\n注册表 + Steam"]
-        shell --> Replay["replay.rs\n.wowsreplay 头 + JSON"]
+        shell --> Replay["commands/replay/\n.wowsreplay 头 + JSON"]
         shell --> Arena["arena_info.rs\ntempArenaInfo.json 轮询"]
         shell --> Overlay["overlay/\n截屏 + 窗口控制"]
     end
@@ -51,4 +51,4 @@ flowchart TB
 
 ## IPC 契约
 
-webui 仅通过 `packages/app/tauri/src/main.rs` 注册的命令访问 Rust。命令名位于 `packages/webui/src/rpc.ts`；DTO 位于 `packages/app/tauri_shared/src/lib.rs`。mock 后端在 `/api/<cmd>` 下以 HTTP 镜像同一命令接口，因此桌面与浏览器的前端代码路径完全一致。
+webui 仅通过 `packages/app/tauri/src/lib.rs` 中 `tauri::generate_handler!` 登记的命令访问 Rust——桌面端的 `src/main.rs` 只是那套 lib 引导的薄壳（Android 入口共用同一条路径）。命令名位于 `packages/webui/src/rpc.ts`；DTO 位于 `packages/app/tauri_shared/src/lib.rs`。mock 后端在 `/api/<cmd>` 下以 HTTP 镜像同一命令接口，因此桌面与浏览器的前端代码路径完全一致。

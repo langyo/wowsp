@@ -1,6 +1,6 @@
 # Architecture
 
-> **Version**: 0.6.0 — M1–M9 complete.
+> **Version**: 0.6.13 — M1–M9 complete.
 
 ## Scope
 
@@ -25,7 +25,7 @@ flowchart TB
         webui["webui\nVue 3 + three.js"]
         shell["tauri shell\n(Rust)"]
         shell --> Detect["game_detect.rs\nregistry + Steam"]
-        shell --> Replay["replay.rs\n.wowsreplay header + JSON"]
+        shell --> Replay["commands/replay/\n.wowsreplay header + JSON"]
         shell --> Arena["arena_info.rs\ntempArenaInfo.json poll"]
         shell --> Overlay["overlay/\ncapture + window control"]
     end
@@ -54,7 +54,9 @@ flowchart TB
 ## IPC contract
 
 The webui reaches Rust only through the commands registered in
-`packages/app/tauri/src/main.rs`. The command names live in
+`packages/app/tauri/src/lib.rs` — the `tauri::generate_handler!` list; the
+desktop `src/main.rs` is a thin wrapper around that lib bootstrap (the Android
+entry point shares it). The command names live in
 `packages/webui/src/rpc.ts`; the DTOs live in
 `packages/app/tauri_shared/src/lib.rs`. The mock backend mirrors the same
 command surface over HTTP under `/api/<cmd>` so the webui code path is identical
