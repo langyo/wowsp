@@ -101,22 +101,23 @@ Every unit of work follows this pattern:
    every unit of work — the main checkout never leaves master, and
    parallel tasks each get their own worktree so they never mutate the
    main checkout at once.
-2. **Independent adversarial review**, for every change — the loop's only
-   exit is **three consecutive clean reviews** (`c3=3`; a batch of three
-   reviewers running the three kinds of work in parallel in their own
-   worktrees counts as one full set and satisfies it just the same):
+2. **Independent adversarial review**, for every change — closure is the
+   **three-piece set on one frozen SHA**: a full-diff adversarial review, a
+   **mutation + diff-vs-intent** review, and a **closing review that covers
+   the seam/body**, each by a fresh-context subagent (three reviewers running
+   the kinds in parallel in their own worktrees is the normal shape; one
+   report of each kind per SHA is enough):
    - the reviewer is a fresh-context subagent, never the author;
-   - the work is heterogeneous, not the same read three times:
-     **full-diff** review against the invariants, **mutation +
-     diff-vs-intent** (break it and show the gates go red, and check the
-     diff matches what the PR claims), and a closing review that also
-     covers the **seam/body** — the cross-crate / cross-repo seams when one
-     exists;
    - **a review that leaves an unfixed S0/S1, an uncleaned S2, a red gate, an
      unrestored worktree or a missing counts line restarts the count from
      zero** — S3 and text-only findings do not;
    - pure documentation changes take the short lane: `python scripts/check_docs.py`
-     plus **one** review — a rule whose *meaning* changes is code.
+     plus **one** review — a rule whose *meaning* changes is code;
+   - the record lands in the PR body as the structured `verify:` line the
+     merge gate parses (the shape and examples live in
+     `.github/PULL_REQUEST_TEMPLATE.md`; the code form carries
+     `parallel=3 parallel-kinds=123` for a three-reviewer batch and the
+     reviewed head SHA).
 3. **Commit** in gitmoji format.
 4. **Push** the branch.
 5. **Create the PR** with `gh pr create` (title follows §1) — for
