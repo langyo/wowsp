@@ -92,7 +92,7 @@ function makeCtx() {
         useRunning: vi.fn(),
         browseFolder: vi.fn(),
       },
-    } as unknown as SettingsBodyCtx,
+    } as unknown as SettingsBodyCtx, /* ts-escape-ok: test double — ctx holding only the slice under test */
   };
 }
 

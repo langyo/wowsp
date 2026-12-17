@@ -109,7 +109,7 @@ describe("locale files vs the module's fallbacks", () => {
     }
     // …and it differs from English everywhere that matters (a table that
     // simply echoed English would still "be Chinese-free" per-key above).
-    const en = readCopy("en-US") as unknown as Record<string, string>;
+    const en = readCopy("en-US");
     for (const key of Object.keys(zh) as (keyof ErpAuthCopy)[]) {
       if (key === "navTitle") continue; // same loanword in zh-TW
       expect(zh[key], `zh-CN.${key}`).not.toBe(en[key]);
@@ -281,8 +281,8 @@ function workerReasons(): { literals: string[]; profileFamily: boolean } {
 /** The copy key the module words a relay literal under — the pairing is
  *  read back through `authErrorText` in the test below; this is only the
  *  lookup the expectation is built from. */
-function relayKeyOf(reason: string): string {
-  const keys: Record<string, string> = {
+function relayKeyOf(reason: string): keyof ErpAuthCopy {
+  const keys: Record<string, keyof ErpAuthCopy> = {
     state: "errorState",
     config: "errorConfig",
     code: "errorCode",
@@ -292,7 +292,7 @@ function relayKeyOf(reason: string): string {
     unconfigured: "errorUnconfigured",
     denied: "errorDenied",
   };
-  return keys[reason] ?? "";
+  return keys[reason] ?? "errorUnknown";
 }
 
 /** The installed hikari's version, read from the tarball's manifest. */
@@ -373,7 +373,7 @@ describe("the upstream RFC table is what words a provider's code", () => {
           ? copy.errorProfileNet
           : reason === "profile-shape"
             ? copy.errorProfileShape
-            : (copy as unknown as Record<string, string>)[relayKeyOf(reason)];
+            : copy[relayKeyOf(reason)];
       expect(local, `relay "${reason}"`).toBe(expected);
       // A colliding literal must NOT read as the upstream sentence.
       if (upstreamOnly.includes(reason)) {

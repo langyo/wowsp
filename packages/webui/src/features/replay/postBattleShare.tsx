@@ -430,7 +430,12 @@ export const PostBattleShareBar = defineComponent({
       default: undefined,
     },
   },
-  emits: ["toggleAll", "shot", "toggleMode", "setView"],
+  emits: {
+    toggleAll: () => true,
+    shot: () => true,
+    toggleMode: () => true,
+    setView: (_view: "roster" | "self") => true,
+  },
   setup(props, { emit }) {
     return () => {
       // Re-read per render: the view flips at toolbar level, the captured

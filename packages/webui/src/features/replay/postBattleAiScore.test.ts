@@ -53,7 +53,7 @@ const report = (roster: StaticRosterEntry[]): StaticReport =>
     roster,
     timeline: [],
     moments: [],
-  }) as unknown as StaticReport;
+  }) as unknown as StaticReport; /* ts-escape-ok: test double — partial fixture of StaticReport */
 
 describe("aiScoreMapOf", () => {
   it("joins by playerName and drops unscoreable or unnamed entries", () => {

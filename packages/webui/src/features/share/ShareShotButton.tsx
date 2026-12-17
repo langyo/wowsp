@@ -27,7 +27,7 @@ export default defineComponent({
      *  button, not a spinner. */
     disabled: { type: Boolean, default: false },
   },
-  emits: ["shot"],
+  emits: { shot: () => true },
   setup(props, { emit }) {
     return () => (
       <HkButton

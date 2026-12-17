@@ -77,12 +77,12 @@ export function serveEnvelope(envelope: Envelope, cache: "hit" | "miss" | "peer-
     age: String(envelopeAge(envelope)),
     "access-control-allow-origin": "*",
   };
-  return new Response(base64ToBytes(envelope.bodyB64) as unknown as BodyInit, { status: 200, headers });
+  return new Response(base64ToBytes(envelope.bodyB64), { status: 200, headers });
 }
 
 type UpstreamOutcome =
   | { kind: "ok"; bytes: Uint8Array; status: number; contentType: string }
-  | { kind: "overCap"; stream: ReadableStream<Uint8Array>; contentType: string };
+  | { kind: "overCap"; stream: ReadableStream<Uint8Array<ArrayBuffer>>; contentType: string };
 
 class UpstreamFailedError extends Error {}
 
@@ -98,7 +98,7 @@ class UpstreamFailedError extends Error {}
 async function fetchUpstream(
   rawUrl: string,
   method: string,
-  body: Uint8Array | null,
+  body: Uint8Array<ArrayBuffer> | null,
   contentType: string | null,
   cfg: RuntimeConfig,
 ): Promise<UpstreamOutcome> {
@@ -108,7 +108,7 @@ async function fetchUpstream(
   const originalHost = target.host; // every redirect hop must stay here (§3.2)
   const deadline = Date.now() + UPSTREAM_TIMEOUT_MS;
   let currentMethod = method;
-  let currentBody: Uint8Array | null = body;
+  let currentBody: Uint8Array<ArrayBuffer> | null = body;
   let currentContentType = contentType;
 
   for (let hop = 0; hop < 6; hop += 1) {
@@ -124,7 +124,7 @@ async function fetchUpstream(
         headers,
         redirect: "manual",
         signal: controller.signal,
-        ...(currentBody !== null ? { body: currentBody as unknown as BodyInit } : {}),
+        ...(currentBody !== null ? { body: currentBody } : {}),
       });
     } catch (err) {
       throw new UpstreamFailedError(String(err));
@@ -173,12 +173,20 @@ async function fetchUpstream(
       total += value.byteLength;
       if (total > UPSTREAM_BODY_CAP) {
         // §3.1: over-cap bodies pass through UNCACHED, streamed once.
-        const stream = spliceStream(chunks, reader);
+        const stream = arrayBufferBodyStream(spliceStream(chunks, reader));
         return { kind: "overCap", stream, contentType: responseContentType };
       }
     }
   }
   throw new UpstreamFailedError("too many redirects");
+}
+
+/** Node's lib types a fetch body as `Uint8Array<ArrayBufferLike>`, yet every
+ *  runtime chunk is `ArrayBuffer`-backed (a SharedArrayBuffer never rides a
+ *  fetch body). A pass-through `TransformStream` narrows the element type
+ *  to what `BodyInit` accepts instead of asserting it. */
+function arrayBufferBodyStream(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array<ArrayBuffer>> {
+  return stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array<ArrayBuffer>>());
 }
 
 /** Buffered prefix + the still-live reader remainder, as one stream. */
@@ -265,7 +273,7 @@ export async function handleLookup(request: Request): Promise<Response> {
     const gate = gateUpstreamUrl(rawUrl);
     if (!gate.ok) return errorResponse(gate.status, gate.code);
 
-    let body: Uint8Array | null = null;
+    let body: Uint8Array<ArrayBuffer> | null = null;
     let bodySha256: string | null = null;
     let requestContentType: string | null = null;
     if (request.method === "POST") {
@@ -310,7 +318,7 @@ export async function handleLookup(request: Request): Promise<Response> {
           age: "0",
           "access-control-allow-origin": "*",
         };
-        return new Response(outcome.stream as unknown as BodyInit, { status: 200, headers });
+        return new Response(outcome.stream, { status: 200, headers });
       }
       const host = gate.url.hostname.toLowerCase();
       const ttl = classifyTtl(host, gate.url.pathname);

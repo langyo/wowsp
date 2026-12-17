@@ -188,7 +188,7 @@ const makeCtx = (props: {
   planeRoleByTrail: new Map(),
     planeIndexById: new Map(),
     planeRoleById: new Map(),
-  }) as unknown as MapInternals;
+  }) as unknown as MapInternals; /* ts-escape-ok: test double — partial holographic map context */
 
 describe("buildPlaneTrails", () => {
   it("maps a create's paramsId to every formation slot's idx", () => {
@@ -414,7 +414,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1), trail(2), trail(3)];
     for (const tr of ctx.planeTrails) ctx.planeIndexById.set(tr.id, "PJAF408");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.size).toBe(3));
   });
@@ -430,7 +430,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1)];
     ctx.planeIndexById.set(1 * 16, "PJAF208");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.get(1)).toBeDefined());
     expect(ctx.planeFormations.get(1)?.count).toBe(4);
@@ -447,7 +447,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1)];
     ctx.planeIndexById.set(1 * 16, "PJAF408");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.get(1)).toBeDefined());
     expect(ctx.planeFormations.get(1)?.count).toBe(6);
@@ -463,7 +463,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1)];
     ctx.planeIndexById.set(1 * 16, "PJAF208");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.get(1)).toBeDefined());
     expect(ctx.planeFormations.get(1)?.count).toBe(9);
@@ -474,7 +474,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1)];
     ctx.planeIndexById.set(1 * 16, "PJAF408");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, 1);
     ctx.markerEpoch = 2; // a rebuild started while the clone was in flight
     await new Promise((r) => setTimeout(r, 0));
@@ -497,7 +497,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeRoleById.set(1, "self");
     ctx.planeRoleById.set(2, "ally");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.size).toBe(2));
     const meshOf = (planeId: number) =>
@@ -522,7 +522,7 @@ describe("buildPlaneFormations", () => {
     ctx.planeTrails = [trail(1)];
     ctx.planeIndexById.set(1 * 16, "PJAF408");
     const scene = new THREE.Scene();
-    ctx.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx, scene, ctx.markerEpoch);
     await vi.waitFor(() => expect(ctx.planeMeshes.get(1)).toBeDefined());
     const { buildPropMarker } = await import("./propMarker");
@@ -535,7 +535,7 @@ describe("buildPlaneFormations", () => {
     const ctx2 = makeCtx({ squadronCreates: [create(2, WARD_PARAMS_ID, 1)] });
     ctx2.planeTrails = [trail(2)];
     ctx2.planeIndexById.set(2 * 16, "PJAF408");
-    ctx2.api = ref({ scene }) as unknown as MapInternals["api"];
+    ctx2.api = ref({ scene }) as unknown as MapInternals["api"]; /* ts-escape-ok: test double — api ref holding only the scene */
     buildPlaneFormations(ctx2, scene, ctx2.markerEpoch);
     await vi.waitFor(() => expect(ctx2.planeMeshes.get(2)).toBeDefined());
     expect(vi.mocked(buildPropMarker)).toHaveBeenLastCalledWith(
@@ -588,7 +588,7 @@ function planeCtx(
   sorties: Array<[planeId: number, returning: boolean]>,
 ): MapInternals {
   const ctx = makeCtx({});
-  const obj = ctx as unknown as {
+  const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
     planeTrails: { id: number; samples: SquadronPlane[] }[];
     planeCarrierOf: Map<number, number | null>;
     trajById: Map<number, EntityTrajectory>;
@@ -690,7 +690,7 @@ describe("buildPlaneWardAnchors / wardCardAnchor", () => {
         { ...add(WING, WARD_PARAMS_ID), time: 82.4, ownerId: CARRIER },
       ],
     });
-    const obj = ctx as unknown as {
+    const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
       planeTrails: { id: number; samples: SquadronPlane[] }[];
       planeLabelCarriers: Map<number, number | null>;
       planeWardAnchors: Map<number, unknown>;
@@ -749,14 +749,14 @@ describe("buildPlaneWardAnchors / wardCardAnchor", () => {
 
   it("falls back to the ward's own add when no consumable precedes it", () => {
     const ctx = wardCtx();
-    (ctx.props as unknown as { consumableUses: unknown[] }).consumableUses = [];
+    (ctx.props as unknown as { consumableUses: unknown[] }).consumableUses = []; /* ts-escape-ok: test double — partial stand-in for the typed object */
     buildPlaneWardAnchors(ctx);
     expect(wardAnchorAt(ctx, LABEL_ID, 97.2)!.t0).toBeCloseTo(97.2);
   });
 
   it("ignores a stale consumable (older than the deployment lookback)", () => {
     const ctx = wardCtx();
-    (ctx.props as unknown as { consumableUses: unknown[] }).consumableUses = [
+    (ctx.props as unknown as { consumableUses: unknown[] }).consumableUses = [ /* ts-escape-ok: test double — partial stand-in for the typed object */
       { time: 10, entityId: CARRIER, usageType: 0, consumableId: 9, duration: 600 },
     ];
     buildPlaneWardAnchors(ctx);
@@ -783,7 +783,7 @@ describe("resolvePlaneCarriers scout exclusion", () => {
       squadronCreates: [create(500, paramsId)],
       minimapSquadronAdds: [{ ...add(500, paramsId), ownerId: SHIP }],
     });
-    const obj = ctx as unknown as {
+    const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
       shipMarkers: { userData: Record<string, unknown> }[];
       trajById: Map<number, EntityTrajectory>;
       planeLabelCarriers: Map<number, number | null>;
@@ -830,11 +830,11 @@ describe("resolvePlaneCarriers scout exclusion", () => {
     const ctx = carrierCtx(SHOKAKU_TORPEDO_PARAMS_ID);
     const torpedo = create(500, SHOKAKU_TORPEDO_PARAMS_ID);
     const fighter = { ...create(501, WARD_PARAMS_ID), time: 82.4 };
-    (ctx.props as unknown as { squadronCreates: unknown[] }).squadronCreates = [
+    (ctx.props as unknown as { squadronCreates: unknown[] }).squadronCreates = [ /* ts-escape-ok: test double — partial stand-in for the typed object */
       torpedo,
       fighter,
     ];
-    (ctx.props as unknown as { minimapSquadronAdds: unknown[] }).minimapSquadronAdds = [
+    (ctx.props as unknown as { minimapSquadronAdds: unknown[] }).minimapSquadronAdds = [ /* ts-escape-ok: test double — partial stand-in for the typed object */
       { ...add(500, SHOKAKU_TORPEDO_PARAMS_ID), time: 30.7, ownerId: SHIP },
       { ...add(501, WARD_PARAMS_ID), time: 82.4, ownerId: SHIP },
     ];
@@ -954,7 +954,7 @@ describe("cardWingAt / cardRideCandidates (the card's own pick)", () => {
     opts: { scout?: number[] } = {},
   ): MapInternals {
     const ctx = makeCtx({});
-    const obj = ctx as unknown as {
+    const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
       planeTrails: { id: number; samples: SquadronPlane[] }[];
       planeCarrierOf: Map<number, number | null>;
       trajById: Map<number, EntityTrajectory>;
@@ -1006,7 +1006,7 @@ describe("cardWingAt / cardRideCandidates (the card's own pick)", () => {
 
   it("never picks a homeward-bound wing", () => {
     const ctx = makeCtx({});
-    const obj = ctx as unknown as {
+    const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
       planeTrails: { id: number; samples: SquadronPlane[] }[];
       planeCarrierOf: Map<number, number | null>;
       trajById: Map<number, EntityTrajectory>;
@@ -1050,7 +1050,7 @@ describe("resolvePlaneCarriers card role (enemy wings paint hostile)", () => {
       squadronCreates: [create(500, WARD_PARAMS_ID)],
       minimapSquadronAdds: [{ ...add(500, WARD_PARAMS_ID), ownerId: SHIP }],
     });
-    const obj = ctx as unknown as {
+    const obj = ctx as unknown as { /* ts-escape-ok: test double — partial stand-in for the typed object */
       shipMarkers: { userData: Record<string, unknown> }[];
       trajById: Map<number, EntityTrajectory>;
       planeLabelCarriers: Map<number, number | null>;
@@ -1112,10 +1112,10 @@ describe("resolvePlaneCarriers card role (enemy wings paint hostile)", () => {
     // A miss must not manufacture a family (the old "attack" default) — the
     // first content tick fills it from the wing actually ridden.
     const ctx = carrierRoleCtx("enemy");
-    (ctx.props as unknown as { squadronCreates: unknown[] }).squadronCreates = [
+    (ctx.props as unknown as { squadronCreates: unknown[] }).squadronCreates = [ /* ts-escape-ok: test double — partial stand-in for the typed object */
       create(500, UNKNOWN_PARAMS_ID),
     ];
-    (ctx.props as unknown as { minimapSquadronAdds: unknown[] }).minimapSquadronAdds = [
+    (ctx.props as unknown as { minimapSquadronAdds: unknown[] }).minimapSquadronAdds = [ /* ts-escape-ok: test double — partial stand-in for the typed object */
       { ...add(500, UNKNOWN_PARAMS_ID), ownerId: SHIP },
     ];
     expect(cardFor(ctx).planeType).toBeNull();
@@ -1198,7 +1198,7 @@ describe("cardRideCandidates ASW exclusion", () => {
       trajById: new Map(),
       planeTypesById: new Map([[100 * 16, family]]),
       planeRoleByTrail: new Map([[100 * 16, "asw"]]),
-    } as unknown as Parameters<typeof cardRideCandidates>[0];
+    } as unknown as Parameters<typeof cardRideCandidates>[0]; /* ts-escape-ok: test double — partial fixture of Parameters */
     const out = cardRideCandidates(ctx, 7, 150);
     expect(out).toEqual([]);
   });

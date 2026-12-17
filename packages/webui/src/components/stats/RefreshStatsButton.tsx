@@ -16,7 +16,7 @@ export default defineComponent({
   props: {
     busy: { type: Boolean, default: false },
   },
-  emits: ["refresh"],
+  emits: { refresh: () => true },
   setup(props, { emit }) {
     return () => (
       <HkButton variant="ghost" size="xs" loading={props.busy} onClick={() => emit("refresh")}>

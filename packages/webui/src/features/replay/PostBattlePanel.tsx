@@ -311,7 +311,7 @@ export default defineComponent({
      *  HP/ranges instead of the WG bake. Absent degrades to WG. */
     branch: { type: String, default: "wg" },
   },
-  emits: ["close"],
+  emits: { close: () => true },
   setup(props, { emit }) {
     const parsed = computed(() => parsePostBattle(props.raw));
     const { dataLanguage, uiLocale } = useLanguage();

@@ -134,7 +134,7 @@ function mountHarness(
 /** expose() doesn't flow into the inferred instance type — the harness's
  *  drive-in surface is exactly these two calls. */
 function vm(wrapper: ReturnType<typeof mountHarness>): HarnessVm {
-  return wrapper.vm as unknown as HarnessVm;
+  return wrapper.vm as unknown as HarnessVm; /* ts-escape-ok: test double — partial fixture of HarnessVm */
 }
 
 function card(): HTMLElement | null {
@@ -370,7 +370,7 @@ describe("ToastCardBase", () => {
   it("reads the leave window off --duration-normal (s/ms parse)", async () => {
     const spy = vi
       .spyOn(window, "getComputedStyle")
-      .mockReturnValue({ getPropertyValue: () => "0.04s" } as unknown as CSSStyleDeclaration);
+      .mockReturnValue({ getPropertyValue: () => "0.04s" } as unknown as CSSStyleDeclaration); /* ts-escape-ok: test double — DOM/THREE stand-in */
     const wrapper = mountHarness();
     spy.mockRestore();
 

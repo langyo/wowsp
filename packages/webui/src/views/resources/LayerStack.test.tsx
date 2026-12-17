@@ -151,7 +151,7 @@ function mountLayerDetail(layerEntry: ModLayer) {
     canUninstallLayer: () => false,
     requestLayerUninstall: vi.fn(),
     layerUpdate: vi.fn(),
-  } as unknown as ResourcesCtx;
+  } as unknown as ResourcesCtx; /* ts-escape-ok: test double — ctx holding only the slice under test */
   const Host = defineComponent({
     name: "LayerDetailHost",
     render() {

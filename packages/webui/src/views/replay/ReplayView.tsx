@@ -280,7 +280,7 @@ const PostBattleFallbackPanel = defineComponent({
      *  head). The ship/solo dimensions ride the shared prefs directly. */
     statsMode: { type: String as () => ResolvedStatsMode, default: "random" },
   },
-  emits: ["close"],
+  emits: { close: () => true },
   setup(props, { emit }) {
     const { dataLanguage } = useLanguage();
     const router = useRouter();

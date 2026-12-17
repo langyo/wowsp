@@ -454,7 +454,7 @@ describe("ReportTimeline interaction", () => {
     const w = mountTimeline();
     const lane = w.find(".srp-tl__lane");
     const element = lane.element as HTMLElement;
-    (element.getBoundingClientRect as unknown as () => DOMRect) = () =>
+    (element.getBoundingClientRect as unknown as () => DOMRect) = () => /* ts-escape-ok: test double — partial stand-in for the typed object */
       ({ left: 0, top: 0, width: 1000, height: 40, right: 1000, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     await lane.trigger("pointermove", { clientX: 400, clientY: 20 });
     const readout = w.find(".srp-tl__readout");

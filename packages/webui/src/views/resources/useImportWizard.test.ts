@@ -59,7 +59,7 @@ function hubDouble(): ModHubCtx {
       refresh: mocks.refreshStack,
       layerById: vi.fn(() => LAYER),
     },
-  } as unknown as ModHubCtx;
+  } as unknown as ModHubCtx; /* ts-escape-ok: test double — ctx holding only the slice under test */
 }
 
 function probeOf(overrides: Partial<CustomImportProbe> = {}): CustomImportProbe {

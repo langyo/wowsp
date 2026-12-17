@@ -26,7 +26,7 @@ const use = (
 });
 
 function ctxWith(uses: ConsumableUseEvent[]): Pick<MapInternals, "props"> {
-  return { props: { consumableUses: uses } } as unknown as Pick<MapInternals, "props">;
+  return { props: { consumableUses: uses } } as unknown as Pick<MapInternals, "props">; /* ts-escape-ok: test double — partial fixture of Pick */
 }
 
 describe("fmtCountdown", () => {

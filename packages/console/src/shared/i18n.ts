@@ -139,7 +139,7 @@ export function createFeedbackI18n() {
  * code.
  */
 export function bindErpCopy(): void {
-  bindErpAuthCopy((locale) => ERP_TABLE[locale] ?? fallbackCopy(locale as never));
+  bindErpAuthCopy((locale) => ERP_TABLE[locale] ?? fallbackCopy(locale));
 }
 
 /** Resolve the `/erp` copy for `locale` — the SAME table `bindErpCopy`
@@ -147,7 +147,7 @@ export function bindErpCopy(): void {
  *  another one already bound a table (or that must never touch module
  *  state) resolves through this instead. */
 export function erpCopyFor(locale: string): ErpAuthCopy {
-  return ERP_TABLE[locale] ?? fallbackCopy(locale as never);
+  return ERP_TABLE[locale] ?? fallbackCopy(locale);
 }
 
 function detectLocale(): string {

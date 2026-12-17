@@ -64,7 +64,7 @@ const PhonePairingModal = defineComponent({
   props: {
     modelValue: { type: Boolean, default: false },
   },
-  emits: ["update:modelValue"],
+  emits: { "update:modelValue": (_v: boolean) => true },
   setup(props, { emit }) {
     // The VERY state/composable the settings section's toggle runs on:
     // route derivation (shown player), captcha-aware enable/disable, the

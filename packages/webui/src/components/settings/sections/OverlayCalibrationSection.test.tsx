@@ -152,7 +152,7 @@ async function mountSection(list: CalibrationClientInfo[] = []) {
           ingamePluginDiscussion: { value: false },
         },
         installs: [],
-      } as unknown as SettingsBodyCtx,
+      } as unknown as SettingsBodyCtx, /* ts-escape-ok: test double — ctx holding only the slice under test */
     },
   });
   await flushPromises();

@@ -27,7 +27,7 @@ const report = {
   roster: [],
   moments: [],
   timeline: [],
-} as unknown as StaticReport;
+} as unknown as StaticReport; /* ts-escape-ok: test double — partial fixture of StaticReport */
 
 /** The host-resolved sheet; the copy signature reads its identity faces. */
 function sheet(

@@ -133,9 +133,11 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function base64ToBytes(encoded: string): Uint8Array {
+/** Decode base64 into a fresh `ArrayBuffer`-backed byte array (the backing
+ *  buffer type `BodyInit` / `BufferSource` accept without a cast). */
+export function base64ToBytes(encoded: string): Uint8Array<ArrayBuffer> {
   const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
