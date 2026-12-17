@@ -101,11 +101,20 @@ Every unit of work follows this pattern:
    every unit of work — the main checkout never leaves master, and
    parallel tasks each get their own worktree so they never mutate the
    main checkout at once.
-2. **3-round verification loop**, for every change:
-   - Round 1: analyze → improve → verify (use a subagent for verification)
-   - Round 2: analyze again → improve → verify
-   - Round 3: final analysis → polish → verify
-   - **Any failed round restarts the count from zero.**
+2. **Independent adversarial review**, for every change — the loop's only
+   exit is **three consecutive clean reviews** (`c3=3`; a batch of three
+   reviewers running the three kinds of work in parallel in their own
+   worktrees counts as one full set and satisfies it just the same):
+   - the reviewer is a fresh-context subagent, never the author;
+   - the work is heterogeneous, not the same read three times:
+     **full-diff** review against the invariants, **mutation +
+     diff-vs-intent** (break it and show the gates go red, and check the
+     diff matches what the PR claims), and a closing review that also
+     covers the **seam/body** — the cross-crate / cross-repo seams when one
+     exists;
+   - **any failed review restarts the count from zero**;
+   - pure documentation changes take the short lane: `doc_lint` plus **one**
+     review — a rule whose *meaning* changes is code.
 3. **Commit** in gitmoji format.
 4. **Push** the branch.
 5. **Create the PR** with `gh pr create` (title follows §1) — for
@@ -291,6 +300,13 @@ Before submitting, the relevant subset of `just lint` (or scoped
   nobody-requested substantial work (refactor waves, new feature ideas);
   never open PRs without completed, verified work in them. PR economy
   (§5.3) still applies.
+- **The PR body must carry the verify record**: the workspace merge gate
+  parses a structured `verify:` line out of the body (the shape lives in
+  `.github/PULL_REQUEST_TEMPLATE.md`), so a PR without one is refused no
+  matter how green the work is. It records the review rounds and their
+  counts, the severity tallies, the gate count and the head SHA the reviews
+  covered — code and documentation lanes both have a form; write the one
+  that matches the change.
 - **PR numbers are captured from the `gh pr create` output, never guessed**:
   batched push → create → merge chains must merge the exact number the create
   returned (a concurrent session can take an adjacent number — a guessed
