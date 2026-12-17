@@ -3,9 +3,9 @@
 > **Status**: shipped — the in-app Mod Hub (catalog browser, installer,
 > stale-bin migration, layered asset packs) is part of the current 0.6.x
 > releases, and the upstream sync automation runs on a schedule. This
-> document keeps the
-> gap analysis, target architecture and delivery plan it was written as; the
-> milestone table at the bottom tracks what actually landed. The biggest
+> document keeps the gap analysis, target architecture and delivery plan it
+> was written as; the milestone table at the bottom tracks what actually
+> landed. The biggest
 > pieces still open are the package-archive install path and the
 > compatibility-graded migration flow.
 
