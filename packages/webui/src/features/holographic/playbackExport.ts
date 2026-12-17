@@ -417,14 +417,12 @@ export function gifDelayMs(fps: number): number {
   return Math.max(20, Math.round(100 / Math.max(1, fps)) * 10);
 }
 
-
 /** Animated-WebP frame duration in ms: the container stores plain
  *  milliseconds (no GIF centisecond grid), so the floor only keeps a
  *  pathological frame rate renderable. */
 export function webpDelayMs(fps: number): number {
   return Math.max(1, Math.round(1000 / Math.max(1, fps)));
 }
-
 
 /* ── 3D export camera (the 上帝俯瞰 slightly-tilted god view) ────────────
  *  The 3D export renders the replay's OWN three.js scene, framed once per

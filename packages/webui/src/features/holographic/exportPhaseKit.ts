@@ -1,7 +1,8 @@
 /**
  * The export card's phase ladder and the export-only 3D symbol scaling —
- * split out of HolographicMap so the phase model (and its unit tests) no
- * longer drag the whole map component along.
+ * split out of HolographicMap so the phase model can be reasoned about (and
+ * unit-tested) without the map component; HolographicMap re-exports the
+ * public names, so existing importers need not change.
  *
  * Everything here is pure: the phase readout is a lookup over the i18n
  * table, the wait helper races a promise against a cancel token and a cap,
