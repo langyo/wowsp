@@ -112,7 +112,9 @@ Every unit of work follows this pattern:
      diff matches what the PR claims), and a closing review that also
      covers the **seam/body** — the cross-crate / cross-repo seams when one
      exists;
-   - **any failed review restarts the count from zero**;
+   - **a review that leaves an unfixed S0/S1, an uncleaned S2, a red gate, an
+     unrestored worktree or a missing counts line restarts the count from
+     zero** — S3 and text-only findings do not;
    - pure documentation changes take the short lane: `python scripts/check_docs.py`
      plus **one** review — a rule whose *meaning* changes is code.
 3. **Commit** in gitmoji format.

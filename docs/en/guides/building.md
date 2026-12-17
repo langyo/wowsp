@@ -154,8 +154,8 @@ keyPassword=<your-password>
 The `WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
 `WOWSP_KEY_PASSWORD` environment variables override each key, which is how
 CI injects the identity from repository secrets without ever writing the
-file. When all four values resolve — from either source — `--release`
-produces a signed APK; when neither source is complete, the release
+file. When all four values resolve — from either source — the release build
+(release is the default; there is no `--release` flag) produces a signed APK; when neither source is complete, the release
 buildType keeps no signing config, gradle emits an **unsigned** APK and the
 build log says so loudly — never a "release" silently signed with the
 debug key. `key.properties` and every `*.jks` / `*.keystore` under

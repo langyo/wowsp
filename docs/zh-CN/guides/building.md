@@ -132,8 +132,8 @@ keyPassword=<your-password>
 
 `WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
 `WOWSP_KEY_PASSWORD` 这四个环境变量会逐项覆盖上面的键，CI 正是这样从仓库
-secrets 注入身份而无需写文件。只要四个值从任一来源凑齐，`--release` 就会产出
-签名的 APK；两个来源都不完整时，release buildType 不挂任何 signing config，
+secrets 注入身份而无需写文件。只要四个值从任一来源凑齐，release 构建
+（release 是默认档，没有 `--release` 标志）就会产出签名的 APK；两个来源都不完整时，release buildType 不挂任何 signing config，
 gradle 产出**未签名**的 APK 并在构建日志里大声说明——绝不会悄悄用 debug key
 签出一个 "release"。`key.properties` 以及 `gen/android` 下所有 `*.jks` /
 `*.keystore` 都被 gitignore，密码和 keystore 都不会进入仓库（AGENTS.md §7）。

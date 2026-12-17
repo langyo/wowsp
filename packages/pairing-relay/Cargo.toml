@@ -1,7 +1,7 @@
 # WoWSP pairing gateway — a Rust workspace compiled to WebAssembly for
 # Cloudflare Workers (see README.md). This is a STANDALONE workspace:
 # the repo root Cargo.toml EXCLUDES this directory, so the relay keeps
-# its own Cargo.lock (gitignored, like every other lockfile here) and its
+# its own Cargo.lock (tracked, like every other lockfile here) and its
 # wasm-only dependency tree never touches the app crates' builds.
 
 [workspace]

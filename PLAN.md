@@ -93,7 +93,8 @@ All milestones (M1–M9) are complete and merged on `master`.
 
 Full design: `docs/en/designs/mod-hub.md` — its milestone table carries the
 per-row code evidence. **The hub itself is no longer a plan**: the catalog,
-installer, stale-bin migration and layered packs ship in 0.6.x, so the rows
+installer, stale-bin migration and layered packs ship in the current 0.6.x
+releases, so the rows
 below track what is left of the original M10 scope, not the whole thing.
 Skin & voice packs are the bulk of the ecosystem and are first-class
 citizens; auxiliary mods and official mini-patches (IME fix, fonts) are the
