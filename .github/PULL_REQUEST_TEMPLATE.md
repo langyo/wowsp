@@ -10,7 +10,7 @@
      fill in your own values / 两个示例前的车道标签使注释本身不成记录，
      使用时把标签之后的内容单独成行并换成自己的数值:
 
-     code: verify: rounds=3 clean=3 S0=0 S1=0 S2=0 S3=0 gates=1 parallel=3 parallel-kinds=123 c3=3 head=<7-40 hex sha>
+     code: verify: rounds=3 clean=3 S0=0 S1=0 S2=0 S3=0 gates=1 parallel=3 parallel-kinds=123 c3=3 head=<7-64 hex sha>
      docs: verify: doc_lint=0 rounds=1 clean=1 gates=1 s0=0 s1=0 s2=0 s3=0
 
      Field meanings / 字段含义:
@@ -22,7 +22,7 @@
      c3        current clean streak — 3 to merge code / 当前连三计数，代码合并须为 3
      parallel, parallel-kinds  the three-reviewer parallel batch and the kinds
                they covered (1 full-diff, 2 mutation+intent, 3 closing seam)
-     head      the SHA the reviews covered, 7-40 hex / 被复核的提交 SHA -->
+     head      the SHA the reviews covered, 7-64 hex / 被复核的提交 SHA -->
 
 ## Title / 标题格式
 <!-- The PR title becomes the squash subject and must follow AGENTS.md §1:

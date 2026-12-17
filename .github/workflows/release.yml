@@ -552,7 +552,10 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
-          cargo tauri android build --apk --target aarch64
+          # --debug opts into the debug buildType the artifact step below
+          # uploads (apk/arm64/debug); release is the default, and an
+          # unsigned release APK would land where nothing collects it.
+          cargo tauri android build --apk --target aarch64 --debug
 
       - name: Attach the APK to the release
         # The Windows job's tag-based upload (gh release upload --clobber:

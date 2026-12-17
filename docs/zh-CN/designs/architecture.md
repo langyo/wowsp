@@ -22,10 +22,10 @@ flowchart TB
     subgraph desktop["WoWSP 桌面端 (Tauri 2)"]
         webui["webui\nVue 3 + three.js"]
         shell["tauri 壳\n(Rust)"]
-        shell --> Detect["game_detect.rs\n注册表 + Steam"]
+        shell --> Detect["commands/game_detect.rs\n注册表 + Steam"]
         shell --> Replay["commands/replay/\n.wowsreplay 头 + JSON"]
-        shell --> Arena["arena_info.rs\ntempArenaInfo.json 轮询"]
-        shell --> Overlay["overlay/\n截屏 + 窗口控制"]
+        shell --> Arena["commands/arena_info.rs\ntempArenaInfo.json 轮询"]
+        shell --> Overlay["commands/overlay/\n截屏 + 窗口控制"]
     end
 
     subgraph game["战舰世界"]

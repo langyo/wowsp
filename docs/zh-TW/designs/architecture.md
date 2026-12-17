@@ -24,10 +24,10 @@ flowchart TB
     subgraph desktop["WoWSP desktop (Tauri 2)"]
         webui["webui\nVue 3 + three.js"]
         shell["tauri shell\n(Rust)"]
-        shell --> Detect["game_detect.rs\nregistry + Steam"]
+        shell --> Detect["commands/game_detect.rs\nregistry + Steam"]
         shell --> Replay["commands/replay/\n.wowsreplay header + JSON"]
-        shell --> Arena["arena_info.rs\ntempArenaInfo.json poll"]
-        shell --> Overlay["overlay/\ncapture + window control"]
+        shell --> Arena["commands/arena_info.rs\ntempArenaInfo.json poll"]
+        shell --> Overlay["commands/overlay/\ncapture + window control"]
     end
 
     subgraph game["World of Warships"]

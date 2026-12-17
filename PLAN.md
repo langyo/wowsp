@@ -235,7 +235,7 @@ cache-server setting and a lookup transport hook.
   entity defs, or in static scenario GameParams (scenarioConfigId).
 - Dock maps Dock_Kure / Dock_Fjords fail the batch map bake (non-battle maps).
 
-Each milestone was a focused PR; all of them now live on `master` (the `dev` branch is retired — see AGENTS.md §4).
+Each milestone was a focused PR; all of them now live on `master` (the `dev` branch is retired — see the branch rules in AGENTS.md).
 
 ## Known CI gaps
 
