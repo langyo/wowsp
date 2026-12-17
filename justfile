@@ -462,7 +462,9 @@ _build-android-apk-full *FLAGS='--debug':
 _build-android-apk-release:
     # No --release flag: `tauri android build` is release by DEFAULT and
     # only --debug opts out (the CLI rejects --release; verified 2026-12-16).
-    just _build-android --apk --target aarch64
+    # --split-per-abi mirrors the release job: the APK lands under
+    # outputs/apk/arm64/release/ instead of the universal flavor.
+    just _build-android --apk --target aarch64 --split-per-abi
 
 # Chinese Maven mirrors for the Android build. Gradle resolves from
 # Maven Central / Google, which from mainland China is slow or times out

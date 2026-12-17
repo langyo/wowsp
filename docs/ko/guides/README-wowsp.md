@@ -44,11 +44,11 @@ WoWSP는 Windows용 **월드 오브 워십** 데스크톱 패널로, Android 컴
 - **전술 보드** *(개발 중)* — 번들로 제공되는 전투 맵 컬렉션 위에서 작동하는 전술 플랜 편집기: 20분 플래닝 시계, 유닛 트랙, 행동 타임라인, 공유 가능한 플랜 세트.
 - **Android 컴패니언** — 휴대폰은 계정 라우팅 게이트웨이(챌린지 기반, 페어링 코드 불필요)로 데스크톱과 연결되어 라이브 전적을 확인하고, 저장소에서 리플레이 파일을 직접 가져와 이동 중에도 리뷰할 수 있다.
 
-내부적으로도 네이티브 앱다움을 유지한다: 여러 미러를 동시에 경쟁시키는 자동 업데이트(포터블 설치 지원), 트레이 패널, 온보딩 마법사, 앱 내 공지, 로그 내보내기가 가능한 피드백 폼; 테마, 배경화면, UI 불투명도, 글자 크기, DPI 설정; 아홉 개의 UI 언어; 끌 수 있는 최소한의 익명 텔레메트리; 그리고 WebView2가 없는 환경에서도 무리 없이 대체 동작하는 번들 WebView2.
+내부적으로도 네이티브 앱다움을 유지한다: 여러 미러를 동시에 경쟁시키는 자동 업데이트(포터블 설치 지원), 트레이 패널, 온보딩 마법사, 앱 내 공지, 로그 내보내기가 가능한 피드백 폼; 테마, 배경화면, UI 불투명도, 글자 크기, DPI 설정; 여덟 개의 UI 언어; 끌 수 있는 최소한의 익명 텔레메트리; 그리고 WebView2가 없는 환경에서도 무리 없이 대체 동작하는 번들 WebView2.
 
 ## 다운로드
 
-Windows 10/11 — [GitHub Releases](https://github.com/langyo/wowsp/releases/latest)에서 최신 `WoWSP_<version>_x64-installer-webview2.exe`를 내려받는다(WebView2 포함). GitHub 접속이 느린 환경에서는 미러를 지원하는 [다운로드 페이지](https://wowsp.langyo.xyz/download)를 이용한다. Android 버전은 소스에서 직접 빌드한다 — [빌드 가이드](building.md) 참고.
+Windows 10/11 — [GitHub Releases](https://github.com/langyo/wowsp/releases/latest)에서 최신 `WoWSP_<version>_x64-installer-webview2.exe`를 내려받는다(WebView2 포함). GitHub 접속이 느린 환경에서는 미러를 지원하는 [다운로드 페이지](https://wowsp.langyo.xyz/download)를 이용한다. Android 버전은 소스에서 직접 빌드한다 — [빌드 가이드](building.md) 참고. 릴리스 서명 신원(`ANDROID_KEYSTORE_*` 시크릿)이 설정된 경우에만 릴리스에 슬림 arm64-v8a APK가 첨부된다. 설정되지 않으면 `android-apk` 작업은 debug 플레이버 빌드를 워크플로 아티팩트로 보관할 뿐 릴리스에는 올리지 않는다.
 
 모든 화면의 스크린샷은 UI 언어별로 [웹사이트 갤러리](https://wowsp.langyo.xyz/#gallery)에서 볼 수 있다.
 

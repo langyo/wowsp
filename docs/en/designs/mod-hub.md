@@ -1,8 +1,13 @@
 # Mod Hub — mod management design
 
-> **Status**: in design (M10 — the next milestone after 1.0).
-> This document is the gap analysis, target architecture and delivery plan
-> for WoWSP's mod management.
+> **Status**: shipped — the in-app Mod Hub (catalog browser, installer,
+> stale-bin migration, layered asset packs) is part of the current 0.6.x
+> releases, and the upstream sync automation runs on a schedule. This
+> document keeps the gap analysis, target architecture and delivery plan it
+> was written as; the milestone table at the bottom tracks what actually
+> landed. The biggest
+> pieces still open are the package-archive install path and the
+> compatibility-graded migration flow.
 
 ## Background & goals
 
@@ -966,19 +971,20 @@ per-license registry is a follow-up item.
 
 ## Milestones (M10)
 
-| Item | Content | Depends on |
-| --- | --- | --- |
-| M10.1 Manifest & repo conventions | manifest schema, package layout, Discussions post template, index JSON schema | — |
-| M10.2 Installer | generic unpack/write/conflict/restore-point/install-record | M10.1 |
-| M10.3 Indexer | Actions workflow emitting `mod-index.json`; website catalog page | M10.1 |
-| M10.4 Migration engine | version-drift detection, classified migration, rollback, compat UI | M10.2 |
-| M10.5 Content browser | categorized browsing, previews & audition, batch install, resumable downloads | M10.3 |
-| M10.6 Aslain migration assistant | recognize Aslain-installed entries into the install record — DONE via tiered pairing + register-and-reinstall takeover (install cuts the pack's manifest rows) | M10.2 |
+| Item | Content | Depends on | Status |
+| --- | --- | --- | --- |
+| M10.1 Manifest & repo conventions | manifest schema, package layout, Discussions post template, index JSON schema | — | **Partial** — the index JSON schema (`{"schema": 1, "mods": …}` in `scripts/mod_index.py`) and the front-matter conventions it parses (`wowsp-mod`, `wowsp:i18n`, `wowsp:presets`, `aliases`, `servers`) are live; a package-level `wowsp.mod.toml` has no reader yet (the on-disk `res_mods/wowsp.toml` is a different file — the shared manifest of managed units) |
+| M10.2 Installer | generic unpack/write/conflict/restore-point/install-record | M10.1 | **Partial** — folder install is the real path: `classify_package` → plan → journal → pre-overwrite snapshots under `<data>/mods/restore/` → atomic write → ledger record, with conflict warnings and the game-running guard. Archive drag-in install is still open: a `.zip` / `.7z` source is refused up front with "archive payloads need M10.2 unpack support — extract it to a folder first" (`commands/mod_hub/classify.rs`) |
+| M10.3 Indexer | Actions workflow emitting `mod-index.json`; website catalog page | M10.1 | **Partial** — the indexer landed: `.github/workflows/mod-hub-sync.yml` (schedule + `workflow_dispatch`) drives `scripts/mod_hub_sync.py` / `scripts/mod_index.py`, and the index ships as the `mod-index.json` asset of the `mod-hub` release, consumed in-app by the catalog. What is still open is the website side: `packages/website/src/views/ModsView.tsx` is a marketing page and reads no index — the browsable `/mods` catalog is not built |
+| M10.4 Migration engine | version-drift detection, classified migration, rollback, compat UI | M10.2 | **Partial** — detection and one-click migrate landed (`mod_hub_stale_versions`, `mod_hub_migrate_stale_bin`, `mod_hub_migration_plan` / `mod_hub_migration_execute`, the MigrateWizard, the tree version stamp and the manual version baseline); the version guard WARNS rather than blocks. The classified auto-migrate / community-confirmed / unverified flow and one-click rollback are still the planned shape in the Version migration section |
+| M10.5 Content browser | categorized browsing, previews & audition, batch install, resumable downloads | M10.3 | **Partial** — categorized browsing, previews (screenshots, the standard preview clip, staged payload previews, voice audition), the preset picker, per-client install scopes and the one-click update batch over pending installs are live. Multi-select batch install across entries and the CC0-only index gate are open, and mod package downloads do not opt into the download hub's resume |
+| M10.6 Aslain migration assistant | recognize Aslain-installed entries into the install record — DONE via tiered pairing + register-and-reinstall takeover (install cuts the pack's manifest rows) | M10.2 | **Landed** |
 
 ## Security & compliance
 
 - Only resources with a declared free license (CC0 preferred) are indexed;
-  copyrighted content (e.g. official collab voices) is excluded;
+  copyrighted content (e.g. official collab voices) is excluded — the
+  published posture, not yet an enforced gate (see M10.5);
 - SHA-256 verification is mandatory for every package; packs containing
   executable scripts (PnFMods) require explicit consent and are marked in
   the UI;

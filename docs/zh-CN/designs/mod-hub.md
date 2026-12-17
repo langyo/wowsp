@@ -1,7 +1,9 @@
 # Mod Hub —— 插件管理设计
 
-> **状态**：设计中（M10，1.0 之后的下一个里程碑）。
-> 本文给出插件管理能力的差距分析、目标架构与落地拆解。
+> **状态**：已落地——应用内的 Mod Hub（目录浏览器、安装器、跨版本迁移、分层
+> 资源包）已包含在当前的 0.6.x 版本中，上游同步自动化也已按计划运行。本文保留的是当初
+> 写下的差距分析、目标架构与落地拆解；文末的里程碑表记录了实际落地情况。最大的
+> 两块未完成项是压缩包直接安装通道与分级兼容性迁移流程。
 
 ## 背景与目标
 
@@ -533,18 +535,18 @@ job 模式。
 
 ## 里程碑拆解（M10）
 
-| 子项 | 内容 | 依赖 |
-| --- | --- | --- |
-| M10.1 清单与仓库约定 | manifest schema、包结构、Discussions 帖子模板、索引 JSON schema | — |
-| M10.2 安装器 | 通用包解包/写入/冲突/还原点/安装记录 | M10.1 |
-| M10.3 索引器 | Actions 工作流产出 `mod-index.json`，官网目录页 | M10.1 |
-| M10.4 迁移引擎 | 版本漂移检测、分级迁移、回滚、兼容性确认 UI | M10.2 |
-| M10.5 内容浏览器 | 分类浏览、预览试听、批量安装、断点续传 | M10.3 |
-| M10.6 Aslain 迁移助手 | 识别 Aslain 已装条目并纳入安装记录——已通过分层配对 + 注册重装接管落地（安装时切掉整合包清单行） | M10.2 |
+| 子项 | 内容 | 依赖 | 状态 |
+| --- | --- | --- | --- |
+| M10.1 清单与仓库约定 | manifest schema、包结构、Discussions 帖子模板、索引 JSON schema | — | **部分落地**——索引 JSON schema（`scripts/mod_index.py` 的 `{"schema": 1, "mods": …}`）及其解析的 front-matter 约定（`wowsp-mod`、`wowsp:i18n`、`wowsp:presets`、`aliases`、`servers`）已在使用；包级的 `wowsp.mod.toml` 目前没有任何读取方（磁盘上的 `res_mods/wowsp.toml` 是另一个文件——受管单元谱系的共享清单） |
+| M10.2 安装器 | 通用包解包/写入/冲突/还原点/安装记录 | M10.1 | **部分落地**——文件夹安装是真实通道：`classify_package` → 计划 → 日志 → `<data>/mods/restore/` 下的覆盖前快照 → 原子写入 → 安装记录，并带冲突告警与游戏运行中守卫。压缩包直接安装仍未实现：`.zip` / `.7z` 源会被直接拒绝并提示「archive payloads need M10.2 unpack support — extract it to a folder first」（`commands/mod_hub/classify.rs`） |
+| M10.3 索引器 | Actions 工作流产出 `mod-index.json`，官网目录页 | M10.1 | **部分落地**——索引器已落地：`.github/workflows/mod-hub-sync.yml`（定时 + `workflow_dispatch`）驱动 `scripts/mod_hub_sync.py` / `scripts/mod_index.py`，索引作为 `mod-hub` 发布页的 `mod-index.json` 资产发布，由应用内目录消费。尚未落地的是官网一侧：`packages/website/src/views/ModsView.tsx` 只是介绍页、不读取索引，可浏览的 `/mods` 目录页还没做 |
+| M10.4 迁移引擎 | 版本漂移检测、分级迁移、回滚、兼容性确认 UI | M10.2 | **部分落地**——检测与一键迁移已落地（`mod_hub_stale_versions`、`mod_hub_migrate_stale_bin`、`mod_hub_migration_plan` / `mod_hub_migration_execute`、MigrateWizard、树版本戳与手动版本基线）；版本守卫只告警不拦截。「版本迁移与兼容性确认」一节里的 auto-migrate / community-confirmed / unverified 分级流程与一键回滚仍是计划形态 |
+| M10.5 内容浏览器 | 分类浏览、预览试听、批量安装、断点续传 | M10.3 | **部分落地**——分类浏览、预览（截图、标准预览短片、暂存载荷预览、语音试听）、预设选择、按客户端安装范围以及针对待安装项的一键更新批处理均已上线。跨条目多选批量安装与 CC0 限定索引门禁仍未做，模组包下载也未启用下载中心的断点续传 |
+| M10.6 Aslain 迁移助手 | 识别 Aslain 已装条目并纳入安装记录——已通过分层配对 + 注册重装接管落地（安装时切掉整合包清单行） | M10.2 | **已落地** |
 
 ## 安全与合规
 
-- 只索引声明自由许可（CC0 优先）的资源；版权内容（如官方联动语音）不收录；
+- 只索引声明自由许可（CC0 优先）的资源；版权内容（如官方联动语音）不收录——这是公布的立场，尚未成为强制门禁（见 M10.5）；
 - 所有包强制 SHA-256 校验；含可执行脚本（PnFMods）的包安装前需显式授权并在 UI 标红；
 - 官方附带补丁（IME 修复等）随 WoWSP 安装器签名分发。
 

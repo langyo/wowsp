@@ -91,9 +91,11 @@ packages/webui/.generated/
 .wowsp-cache/
 
 # The ROOT Cargo.lock is tracked (reproducible resolution for CI and its
-# hashFiles cache key). The standalone wasm workspace keeps its own
-# gitignored lock via packages/pairing-relay/.gitignore; the vendored
-# game-assets' lock is ignored by its own .gitignore too.
+# hashFiles cache key), and so is the standalone wasm workspace's
+# packages/pairing-relay/Cargo.lock — the worker compiles to wasm from
+# whatever the resolver picks, and an unpinned tree once shipped a broken
+# build (that package's .gitignore documents the policy). The vendored
+# game-assets' lock stays ignored by its own .gitignore.
 
 # ZCode agent working dir
 .zcode/

@@ -44,11 +44,11 @@ WoWSP is a desktop panel for **World of Warships** on Windows, with an Android c
 - **Tactics board** *(in development)* — a tactical plan editor over the bundled battle-map catalog: a 20-minute planning clock, unit tracks, action timelines, and shareable plan sets.
 - **Android companion** — the phone links to your desktop through the account-routed gateway (challenge-based, no pairing code) for live battle stats, imports replay files straight from storage, and reviews them on the go.
 
-Under the hood it stays a native citizen: mirror-racing auto-updates (portable installs supported), a tray panel, an onboarding wizard, in-app announcements, and a feedback form with log export; themes, wallpapers, UI opacity, font-size, and DPI controls; nine UI languages; minimal anonymous telemetry you can switch off; and a bundled WebView2 that degrades gracefully when missing.
+Under the hood it stays a native citizen: mirror-racing auto-updates (portable installs supported), a tray panel, an onboarding wizard, in-app announcements, and a feedback form with log export; themes, wallpapers, UI opacity, font-size, and DPI controls; eight UI languages; minimal anonymous telemetry you can switch off; and a bundled WebView2 that degrades gracefully when missing.
 
 ## Download
 
-Windows 10/11 — grab the latest `WoWSP_<version>_x64-installer-webview2.exe` from [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (WebView2 is bundled), or use the mirror-aware [download page](https://wowsp.langyo.xyz/download) if GitHub is slow where you are. The Android edition is built from source — see the [building guide](building.md).
+Windows 10/11 — grab the latest `WoWSP_<version>_x64-installer-webview2.exe` from [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (WebView2 is bundled), or use the mirror-aware [download page](https://wowsp.langyo.xyz/download) if GitHub is slow where you are. The Android edition is built from source — see the [building guide](building.md). Releases only carry the slim arm64-v8a APK once the release signing identity (the `ANDROID_KEYSTORE_*` secrets) is configured; without it the `android-apk` job keeps a debug-flavored build as a workflow artifact and publishes nothing.
 
 Screenshots of every view, in every UI language, are on the [website gallery](https://wowsp.langyo.xyz/#gallery).
 

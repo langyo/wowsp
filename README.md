@@ -44,7 +44,7 @@ WoWSP is a desktop panel for **World of Warships** on Windows, with an Android c
 - **Ship encyclopedia & build planner** — the full tech tree with a Wargaming/Lesta branch switch, specs and armor views, per-ship server trends, 3D model stages for ships and planes, and a build planner that projects captain skills, commanders, signals, and upgrades into final specs with credit/XP cost math.
 - **Mod hub** — a curated marketplace of community mods across function, texture, and voice (ship skins, Wwise voice packs with previews), with install presets, one-click safe mode, conflict warnings, stale-mod migration, texture-override analysis, and batch updates.
 - **Tactics board** *(in development)* — a tactical plan editor over the bundled battle-map catalog: a 20-minute planning clock, unit tracks, action timelines, and shareable plan sets.
-- **Android companion** — pair your phone over Wi-Fi (auto-discovery) or from anywhere via a six-digit pairing code through the built-in relay, pull replays straight from your desktop, and review them on the go.
+- **Android companion** — the phone links to your desktop through the account-routed gateway (challenge-based, no pairing code) for live battle stats, imports replay files straight from storage, and reviews them on the go.
 
 Under the hood it stays a native citizen: mirror-racing auto-updates (portable installs supported), a tray panel, an onboarding wizard, in-app announcements, and a feedback form with log export; themes, wallpapers, UI opacity, font-size, and DPI controls; eight UI languages; minimal anonymous telemetry you can switch off; and a bundled WebView2 that degrades gracefully when missing.
 
@@ -52,7 +52,7 @@ Under the hood it stays a native citizen: mirror-racing auto-updates (portable i
 
 **Windows 10/11** — grab the latest `WoWSP_<version>_x64-installer-webview2.exe` from [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (WebView2 is bundled), or use the mirror-aware [download page](https://wowsp.langyo.xyz/download) if GitHub is slow where you are.
 
-**Android** — every release also ships an APK, `WoWSP_<version>_arm64-v8a.apk` (arm64-v8a, Android 7.0+), release-signed and side-loadable like any APK. It is the slim flavor: the app stays small and the resource pack downloads on demand from Settings ▸ Resources. To build your own instead, see the [building guide](./docs/en/guides/building.md#building-for-android).
+**Android** — the release workflow's `android-apk` job builds the slim arm64-v8a APK, `WoWSP_<version>_arm64-v8a.apk` (Android 7.0+), and attaches it to the release only when the release signing identity is configured (`ANDROID_KEYSTORE_*` repository secrets — none were configured at the time of writing, so no published release carries an APK yet). Without that identity the job still builds the APK, but keeps a debug-flavored copy as a workflow artifact and never publishes it. The slim flavor keeps the app small and downloads the resource pack on demand from Settings ▸ Resources. To build your own in the meantime, see the [building guide](./docs/en/guides/building.md#building-for-android).
 
 Screenshots of every view, in every UI language, are on the [website gallery](https://wowsp.langyo.xyz/#gallery).
 

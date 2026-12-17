@@ -86,8 +86,10 @@ covered in `guides/self-host-gateway.md`.
 
 The Android edition builds from source on a machine with the toolchain
 below. `ci.yml` carries an `android` cargo-check lane (manual dispatch,
-like every job in that workflow), and `release.yml` builds, signs and
-attaches the slim APK to every `v*` release — see "CI and releases" at the
+like every job in that workflow), and `release.yml` builds the slim
+APK for every `v*` release, signing and attaching it only when the
+`ANDROID_KEYSTORE_*` signing identity is configured (otherwise a
+debug-flavored APK stays a workflow artifact) — see "CI and releases" at the
 end of this section.
 
 **Prerequisites**
@@ -152,8 +154,8 @@ keyPassword=<your-password>
 The `WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
 `WOWSP_KEY_PASSWORD` environment variables override each key, which is how
 CI injects the identity from repository secrets without ever writing the
-file. When all four values resolve — from either source — `--release`
-produces a signed APK; when neither source is complete, the release
+file. When all four values resolve — from either source — the release build
+(release is the default; there is no `--release` flag) produces a signed APK; when neither source is complete, the release
 buildType keeps no signing config, gradle emits an **unsigned** APK and the
 build log says so loudly — never a "release" silently signed with the
 debug key. `key.properties` and every `*.jks` / `*.keystore` under

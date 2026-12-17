@@ -73,7 +73,8 @@ deploy` 构建（Deploy Site 工作流在合并时自动做）；Vercel 适配�
 
 Android 版在装有下述工具链的机器上从源码构建。`ci.yml` 有一条 `android`
 cargo-check 通道（与该工作流的其他作业一样仅手动触发），`release.yml` 则会
-为每个 `v*` release 构建、签名精简版 APK 并挂到 release 上——见本节末尾的
+为每个 `v*` release 构建精简版 APK，仅在配置了 `ANDROID_KEYSTORE_*` 签名身份时
+才签名并挂到 release 上（否则只留一份 debug 版 APK 作为工作流产物）——见本节末尾的
 「CI 与发布」。
 
 **前置依赖**
@@ -131,8 +132,8 @@ keyPassword=<your-password>
 
 `WOWSP_KEYSTORE_PATH` / `WOWSP_KEYSTORE_PASSWORD` / `WOWSP_KEY_ALIAS` /
 `WOWSP_KEY_PASSWORD` 这四个环境变量会逐项覆盖上面的键，CI 正是这样从仓库
-secrets 注入身份而无需写文件。只要四个值从任一来源凑齐，`--release` 就会产出
-签名的 APK；两个来源都不完整时，release buildType 不挂任何 signing config，
+secrets 注入身份而无需写文件。只要四个值从任一来源凑齐，release 构建
+（release 是默认档，没有 `--release` 标志）就会产出签名的 APK；两个来源都不完整时，release buildType 不挂任何 signing config，
 gradle 产出**未签名**的 APK 并在构建日志里大声说明——绝不会悄悄用 debug key
 签出一个 "release"。`key.properties` 以及 `gen/android` 下所有 `*.jks` /
 `*.keystore` 都被 gitignore，密码和 keystore 都不会进入仓库（AGENTS.md §7）。

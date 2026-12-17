@@ -44,11 +44,11 @@ WoWSP は Windows 向けの **World of Warships** デスクトップパネルで
 - **戦術ボード** *(開発中)* — 同梱の戦闘マップカタログを土台にした戦術プランエディター：20 分のプランニングクロック、ユニットの軌跡、アクションタイムライン、共有可能なプランセット。
 - **Android コンパニオン** — スマートフォンはアカウントルーティングのゲートウェイ（チャレンジ方式、ペアリングコード不要）でデスクトップと連携してライブ戦績を表示し、リプレイファイルをストレージから直接取り込んで外出先でも視聴できる。
 
-内部もネイティブアプリとしての作り込みを貫く：最速ミラーを選ぶ自動アップデート（ポータブルインストール対応）、トレイパネル、初回セットアップウィザード、アプリ内お知らせ、ログ書き出し付きフィードバックフォーム。テーマ、壁紙、UI 不透明度、フォントサイズ、DPI の調整。9 言語の UI。オフにできる最小限の匿名テレメトリ。そして、欠けていても適切にフォールバックする同梱 WebView2。
+内部もネイティブアプリとしての作り込みを貫く：最速ミラーを選ぶ自動アップデート（ポータブルインストール対応）、トレイパネル、初回セットアップウィザード、アプリ内お知らせ、ログ書き出し付きフィードバックフォーム。テーマ、壁紙、UI 不透明度、フォントサイズ、DPI の調整。8 言語の UI。オフにできる最小限の匿名テレメトリ。そして、欠けていても適切にフォールバックする同梱 WebView2。
 
 ## ダウンロード
 
-Windows 10/11 — [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) から最新の `WoWSP_<version>_x64-installer-webview2.exe` を入手（WebView2 同梱）。GitHub が遅い地域では、ミラー対応の[ダウンロードページ](https://wowsp.langyo.xyz/download)を利用。Android 版はソースからビルドする — [ビルドガイド](building.md)を参照。
+Windows 10/11 — [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) から最新の `WoWSP_<version>_x64-installer-webview2.exe` を入手（WebView2 同梱）。GitHub が遅い地域では、ミラー対応の[ダウンロードページ](https://wowsp.langyo.xyz/download)を利用。Android 版はソースからビルドする — [ビルドガイド](building.md)を参照。リリース署名の識別情報（`ANDROID_KEYSTORE_*` シークレット）が設定されていない限り、リリースに slim な arm64-v8a APK は添付されない。未設定の場合、`android-apk` ジョブは debug 版のビルドをワークフローの成果物として保持し、リリースには公開しない。
 
 全ビュー・全 UI 言語のスクリーンショットは[ウェブサイトのギャラリー](https://wowsp.langyo.xyz/#gallery)で公開。
 

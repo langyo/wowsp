@@ -544,7 +544,10 @@ jobs:
           export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
           # Release is the DEFAULT for `tauri android build` (only --debug
           # opts out); there is no --release flag — the CLI rejects it.
-          cargo tauri android build --apk --target aarch64
+          # --split-per-abi lands the APK under apk/arm64/<buildType>/ (the
+          # universal default would write apk/universal/ instead, where no
+          # step below collects it).
+          cargo tauri android build --apk --target aarch64 --split-per-abi
 
       - name: Build a debug-flavored APK (no signing identity)
         if: steps.signing.outputs.signed != 'true'
@@ -552,7 +555,11 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="$(python scripts/android_cargo_target.py)"
-          cargo tauri android build --apk --target aarch64
+          # --debug opts into the debug buildType and --split-per-abi into
+          # the arm64 flavor directory the artifact step below uploads
+          # (apk/arm64/debug); release is the default, and the universal
+          # default would land in apk/universal/ where nothing collects it.
+          cargo tauri android build --apk --target aarch64 --debug --split-per-abi
 
       - name: Attach the APK to the release
         # The Windows job's tag-based upload (gh release upload --clobber:
@@ -570,7 +577,10 @@ jobs:
           ref="${{ github.ref_name }}"
           ver="${ref#v}"
           asset="WoWSP_${ver}_arm64-v8a.apk"
-          apk="$(ls packages/app/tauri/gen/android/app/build/outputs/apk/arm64/release/*.apk | head -n 1)"
+          # The signed build only; the -unsigned sibling gradle may leave
+          # behind is explicitly not the asset (runner locale decides which
+          # ls | head would win, so the name is spelled out).
+          apk="packages/app/tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk"
           mkdir -p target/android
           cp "$apk" "target/android/$asset"
           uploaded=""

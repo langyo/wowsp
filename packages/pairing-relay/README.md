@@ -756,7 +756,7 @@ this section is the package-side map.
 ## Repository integration
 
 - `packages/pairing-relay` is its OWN Cargo workspace (the repo root
-  `Cargo.toml` `exclude`s it) with its own gitignored `Cargo.lock`, so
+  `Cargo.toml` `exclude`s it) with its own tracked `Cargo.lock`, so
   the wasm/worker dependency tree never touches the app crates' builds.
 - `just check-relay` (repo root) runs both the host tests and the
   wasm32 check.
