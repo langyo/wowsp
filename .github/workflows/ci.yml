@@ -20,9 +20,40 @@ jobs:
 
   type-escapes:
     name: Type escape hatches
-    uses: celestia-island/celestia-devtools/.github/workflows/type-escapes.yml@26011fe6efd9b8f76df7a0456c69b48868ef364c
-    with:
-      devtools-ref: 26011fe6efd9b8f76df7a0456c69b48868ef364c
+    # Local hosted job instead of celestia-devtools' reusable type-escapes.yml:
+    # that workflow hardcodes `runs-on: [self-hosted, linux, x64, local]`, and
+    # wowsp is the personal repo langyo/wowsp with zero self-hosted runners, so
+    # the reused job sits queued forever (no runner ever picks it up). This
+    # local job runs the gate on ubuntu-latest with an explicitly pinned
+    # devtools clone. The gate is enforced (plain core ruleset; no baseline:
+    # the baseline ratchet covers only the counted tier, so it cannot gate the
+    # core findings enforced here).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        # Defensive (mirrors the reusable workflow): bypass runner git config
+        # rewriting github.com/celestia-island/* to local bare mirrors.
+        env:
+          GIT_CONFIG_COUNT: "0"
+      - name: Scan for type escape hatches
+        # H14 determinism: clone the exact devtools commit and resolve
+        # FETCH_HEAD to a SHA before checkout, never trust a moving master.
+        env:
+          GIT_CONFIG_COUNT: "0"
+        run: |
+          set -euo pipefail
+          devtools_sha=b008d2e2e12469ccb67d433c87ef70d605b71381
+          rm -rf /tmp/celestia-devtools
+          git init -q /tmp/celestia-devtools
+          git -C /tmp/celestia-devtools remote add origin https://github.com/celestia-island/celestia-devtools.git
+          git -C /tmp/celestia-devtools fetch -q --depth 1 origin "$devtools_sha"
+          sha="$(git -C /tmp/celestia-devtools rev-parse FETCH_HEAD)"
+          git -C /tmp/celestia-devtools checkout -q "$sha"
+          cd /tmp/celestia-devtools
+          PYTHONPATH=src python3 -m celestia_devtools type-escapes "$GITHUB_WORKSPACE"
   web:
     name: Frontend (ubuntu)
     runs-on: ubuntu-latest
