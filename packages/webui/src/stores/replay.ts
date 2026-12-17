@@ -1,7 +1,8 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
-import { api, type ReplayMeta, type ReplayMetaLite } from "@/api";
+import { api, type ReplayMeta, type ReplayMetaLite, type ReplayOutcome } from "@/api";
+import { sameOutcome } from "@/features/replay/outcome";
 import { ipcErrorText } from "@/utils/refusalKey";
 import { isListedPlayer } from "@/utils/rosterSides";
 
@@ -121,6 +122,38 @@ export const useReplayStore = defineStore("replay", () => {
     if (current.value?.path === path || selectedPath.value === path) clear();
   }
 
+  /** Merge resolved battle outcomes into the scanned list and the
+   *  session's external entries, keyed by path (a resolver round's reply —
+   *  see features/replay/useReplayOutcomeResolver.ts). Rows are replaced
+   *  immutably so the rail's computeds and the cards' prop comparison see
+   *  the change; a row that already carries the same verdict keeps its
+   *  object (only the cards that changed re-render), and a block with
+   *  nothing to change keeps its array (no reactive traffic at all). */
+  function applyOutcomes(entries: { path: string; outcome: ReplayOutcome }[]) {
+    const byPath = new Map<string, ReplayOutcome>();
+    for (const e of entries) {
+      // Defensive against a malformed reply entry (no outcome, no usable
+      // path): nothing to merge for it — the resolver's progress guard then
+      // ends the chain instead of re-asking for it.
+      if (e && e.outcome && typeof e.path === "string" && e.path !== "") {
+        byPath.set(e.path, e.outcome);
+      }
+    }
+    if (byPath.size === 0) return;
+    const merge = (rows: ReplayMetaLite[]): ReplayMetaLite[] => {
+      let changed = false;
+      const next = rows.map((r) => {
+        const outcome = byPath.get(r.path);
+        if (!outcome || sameOutcome(r.outcome, outcome)) return r;
+        changed = true;
+        return { ...r, outcome };
+      });
+      return changed ? next : rows;
+    };
+    list.value = merge(list.value);
+    external.value = merge(external.value);
+  }
+
   function clear() {
     ++openGeneration;
     selectedPath.value = null;
@@ -140,6 +173,7 @@ export const useReplayStore = defineStore("replay", () => {
     open,
     addExternal,
     removeExternal,
+    applyOutcomes,
     clear,
   };
 });

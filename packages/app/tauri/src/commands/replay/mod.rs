@@ -60,12 +60,15 @@
 // `wire`     — the header-read Tauri command over the lib's meta path.
 // `streams`  — packet-stream decoding: positions, live snapshots, HP anchoring.
 // `listing`  — replay directory walks + the list/pick commands.
+// `outcome`  — the per-replay battle verdict: persistent cache, the light
+//              BattleResults decode and the budgeted resolver command.
 // `reveal`   — the show-in-file-manager command (one validated path).
 // `caps`     — (lib) capture-zone geometry; consumed by `cap_layouts`.
 
 mod cap_layouts;
 mod hash;
 mod listing;
+mod outcome;
 mod reveal;
 mod streams;
 mod wire;
@@ -99,6 +102,10 @@ pub use listing::{
     __cmd__list_replays, __cmd__list_replays_meta, __cmd__pick_replay_files,
     __tauri_command_name_list_replays, __tauri_command_name_list_replays_meta,
     __tauri_command_name_pick_replay_files, list_replays, list_replays_meta, pick_replay_files,
+};
+pub use outcome::{
+    __cmd__resolve_replay_outcomes, __tauri_command_name_resolve_replay_outcomes,
+    resolve_replay_outcomes,
 };
 pub use reveal::{__cmd__replays_reveal, __tauri_command_name_replays_reveal, replays_reveal};
 pub use streams::{

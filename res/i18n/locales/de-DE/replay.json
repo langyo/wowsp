@@ -189,6 +189,37 @@
   },
   "results": "Battle results",
   "resultsIncomplete": "Replay ended before the battle results were recorded — showing the last recorded state, not the final result.",
+  "outcome": {
+    "win": "Sieg",
+    "loss": "Niederlage",
+    "draw": "Unentschieden",
+    "truncated": "Replay abgeschnitten",
+    "unknown": "Ergebnis unbekannt",
+    "hint": {
+      "truncated": "Die Aufnahme endete, bevor die Schlacht entschieden war — das Ergebnis lässt sich nicht bestimmen.",
+      "unknown": "Die Ergebnisdaten enthalten kein auswertbares Sieg-/Niederlage-Urteil.",
+      "win": {
+        "points": "Sieg durch Punkte — das erste Team am Punktelimit (Eroberungen, Versenkungen …) gewinnt.",
+        "base": "Sieg durch Eroberung der feindlichen Basis.",
+        "extermination": "Sieg durch Versenkung aller feindlichen Schiffe.",
+        "timeout": "Sieg nach Zeit — die Uhr lief ab, während unser Team bei den Punkten vorne lag.",
+        "missionSuccess": "Operation erfolgreich — die Hauptaufgabe wurde erfüllt.",
+        "generic": "Diese Schlacht wurde gewonnen."
+      },
+      "loss": {
+        "points": "Niederlage durch Punkte — der Gegner erreichte das Punktelimit zuerst.",
+        "base": "Niederlage — der Gegner eroberte unsere Basis.",
+        "extermination": "Niederlage — alle Schiffe unseres Teams wurden versenkt.",
+        "timeout": "Niederlage nach Zeit — die Uhr lief ab, während unser Team bei den Punkten hinten lag.",
+        "missionFailed": "Operation gescheitert — die Hauptaufgabe wurde nicht erfüllt.",
+        "generic": "Diese Schlacht wurde verloren."
+      },
+      "draw": {
+        "timeout": "Unentschieden — die Zeit ist abgelaufen, ohne dass sich die Teams trennen ließen.",
+        "generic": "Diese Schlacht endete unentschieden."
+      }
+    }
+  },
   "bot": "Bot",
   "botNote": "AI player — no battle history",
   "live": {

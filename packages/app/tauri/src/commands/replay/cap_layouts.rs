@@ -357,6 +357,7 @@ mod tests {
             install_path: None,
             install_kind: None,
             install_realm: None,
+            outcome: None,
         };
         assert_eq!(
             group_of(&meta),

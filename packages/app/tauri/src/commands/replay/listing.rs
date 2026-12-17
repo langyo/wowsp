@@ -97,6 +97,11 @@ pub async fn list_replays(dir: Option<String>, limit: Option<usize>) -> CommandR
 /// whose header can't be parsed still appear, with whatever fields were
 /// recoverable.
 ///
+/// Each row also carries the battle outcome the on-disk outcome cache
+/// (`commands/replay/outcome.rs`) already knows for its file (`outcome`,
+/// `None` until `resolve_replay_outcomes` has decoded it) — the scan itself
+/// never opens a packet stream, only the one cache file.
+///
 /// `all` widens the scan from ONE root to every detected client
 /// ([`super::game_context::replay_roots`]): the rail then lists each
 /// client's replays side by side, every entry stamped with its owning
@@ -147,6 +152,19 @@ pub(super) fn scan_roots_meta(
     roots: &[(PathBuf, Option<GameInstall>)],
     limit: Option<usize>,
 ) -> Vec<ReplayMetaLite> {
+    // One outcome-cache read per scan: the walk stays header-only (no
+    // packet stream is touched for a verdict) — each row just picks up the
+    // outcome the resolver already cached for its file.
+    scan_roots_meta_with(roots, limit, &super::outcome::load_cache_for_listing())
+}
+
+/// [`scan_roots_meta`] with the outcome cache as a parameter — the form the
+/// tests seed; see there for the walk / sort / de-duplication rules.
+pub(super) fn scan_roots_meta_with(
+    roots: &[(PathBuf, Option<GameInstall>)],
+    limit: Option<usize>,
+    outcomes: &super::outcome::OutcomeCache,
+) -> Vec<ReplayMetaLite> {
     let mut walked: Vec<(WalkedReplay, Option<GameInstall>)> = Vec::new();
     for (root, owner) in roots {
         let mut files = Vec::new();
@@ -169,6 +187,7 @@ pub(super) fn scan_roots_meta(
             continue;
         }
         let mut lite = lite_from_path(&file.path);
+        lite.outcome = super::outcome::cached_outcome(outcomes, &file.path, file.len, file.mtime);
         if let Some(install) = owner {
             lite.install_path = Some(install.path.clone());
             lite.install_kind = Some(install.kind);
@@ -188,6 +207,17 @@ pub(crate) fn scan_replays_meta(
     dir: Option<String>,
     limit: Option<usize>,
 ) -> Result<(PathBuf, Vec<ReplayMetaLite>)> {
+    // One outcome-cache read per scan, as `scan_roots_meta` does.
+    scan_replays_meta_with(dir, limit, &super::outcome::load_cache_for_listing())
+}
+
+/// [`scan_replays_meta`] with the outcome cache as a parameter — the form
+/// the tests seed.
+pub(super) fn scan_replays_meta_with(
+    dir: Option<String>,
+    limit: Option<usize>,
+    outcomes: &super::outcome::OutcomeCache,
+) -> Result<(PathBuf, Vec<ReplayMetaLite>)> {
     let dir = resolve_replay_dir(dir)?;
     let mut entries: Vec<WalkedReplay> = Vec::new();
     walk_replays(&dir, &mut entries);
@@ -203,7 +233,11 @@ pub(crate) fn scan_replays_meta(
         entries
             .into_iter()
             .take(limit)
-            .map(|e| lite_from_path(&e.path))
+            .map(|e| {
+                let mut lite = lite_from_path(&e.path);
+                lite.outcome = super::outcome::cached_outcome(outcomes, &e.path, e.len, e.mtime);
+                lite
+            })
             .collect(),
     ))
 }
@@ -363,5 +397,99 @@ mod tests {
         assert!(out[0].path.ends_with("a.wowsreplay"));
 
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// A scan attaches each row's CACHED verdict — a negative entry as
+    /// truncated — and leaves a miss / stale identity at `None`; the scan
+    /// itself stays header-only (these fixtures carry no packet stream at
+    /// all, so any decode attempt would fail it).
+    #[test]
+    fn scan_attaches_cached_outcomes_to_listed_rows() {
+        use std::path::Path;
+        use std::time::UNIX_EPOCH;
+        use wowsp_tauri_shared::{BattleOutcome, ReplayOutcome, WinReason};
+
+        let tmp = std::env::temp_dir().join(format!(
+            "wowsp-test-outcome-{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let write = |name: &str, body: &[u8]| {
+            let path = tmp.join(name);
+            std::fs::write(&path, body).unwrap();
+            path
+        };
+        let won = write("20261026_120000_won.wowsreplay", b"x");
+        let torn = write("20261026_120001_torn.wowsreplay", b"xx");
+        let unknown = write("20261026_120002_unknown.wowsreplay", b"xxx");
+
+        let identity = |path: &PathBuf| {
+            let meta = std::fs::metadata(path).unwrap();
+            (
+                meta.len(),
+                meta.modified()
+                    .unwrap()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis() as u64,
+            )
+        };
+        let verdict = ReplayOutcome {
+            result: BattleOutcome::Win,
+            reason: Some(WinReason::Points),
+        };
+        let mut cache = super::super::outcome::OutcomeCache::default();
+        let (len, mtime_ms) = identity(&won);
+        cache.store(&won, len, mtime_ms, Some(verdict.clone()));
+        // A negative entry: resolved as truncated.
+        let (len, mtime_ms) = identity(&torn);
+        cache.store(&torn, len, mtime_ms, None);
+        // A stale identity: the file changed since its decode.
+        let (len, mtime_ms) = identity(&unknown);
+        cache.store(&unknown, len + 1, mtime_ms, Some(verdict.clone()));
+
+        let outcome_of = |entries: &[ReplayMetaLite], path: &PathBuf| {
+            entries
+                .iter()
+                .find(|entry| Path::new(&entry.path) == path.as_path())
+                .map(|entry| entry.outcome.clone())
+        };
+        let dir = Some(tmp.to_string_lossy().into_owned());
+        let (_, entries) = scan_replays_meta_with(dir.clone(), None, &cache).expect("scan");
+        assert_eq!(entries.len(), 3);
+        assert_eq!(outcome_of(&entries, &won), Some(Some(verdict.clone())));
+        assert_eq!(
+            outcome_of(&entries, &torn),
+            Some(Some(ReplayOutcome::truncated())),
+            "a negative entry attaches the truncated verdict"
+        );
+        assert_eq!(
+            outcome_of(&entries, &unknown),
+            Some(None),
+            "a stale identity is a miss"
+        );
+
+        // The all-clients core attaches through the same lookup.
+        let roots = vec![(tmp.clone(), None)];
+        let entries = scan_roots_meta_with(&roots, None, &cache);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(outcome_of(&entries, &won), Some(Some(verdict.clone())));
+        assert_eq!(
+            outcome_of(&entries, &torn),
+            Some(Some(ReplayOutcome::truncated()))
+        );
+        assert_eq!(outcome_of(&entries, &unknown), Some(None));
+
+        // No cache (nothing resolved yet): every row stays at None.
+        let (_, entries) =
+            scan_replays_meta_with(dir, None, &super::super::outcome::OutcomeCache::default())
+                .expect("scan");
+        assert!(entries.iter().all(|entry| entry.outcome.is_none()));
+
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

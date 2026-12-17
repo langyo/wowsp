@@ -189,6 +189,37 @@
   },
   "results": "戰後統計",
   "resultsIncomplete": "錄影在結算前中斷，以下為最後一次錄影記錄的狀態，非最終結果。",
+  "outcome": {
+    "win": "勝利",
+    "loss": "失敗",
+    "draw": "平局",
+    "truncated": "錄影被截斷",
+    "unknown": "勝負未知",
+    "hint": {
+      "truncated": "錄影在結算前中斷，無法判定這一局的勝負。",
+      "unknown": "結算資料裡沒有可判定的勝負結果。",
+      "win": {
+        "points": "點數率先達到上限獲勝（佔領、擊殺等累積點數）。",
+        "base": "佔領敵方基地獲勝。",
+        "extermination": "殲滅敵方所有艦艇獲勝。",
+        "timeout": "時間耗盡，我方點數領先獲勝。",
+        "missionSuccess": "主線任務完成，行動成功。",
+        "generic": "本局獲勝。"
+      },
+      "loss": {
+        "points": "對方點數率先達到上限，本局失敗。",
+        "base": "敵方佔領了我方基地，本局失敗。",
+        "extermination": "我方艦艇被全數殲滅，本局失敗。",
+        "timeout": "時間耗盡，我方點數落後，本局失敗。",
+        "missionFailed": "主線任務失敗，行動失敗。",
+        "generic": "本局失敗。"
+      },
+      "draw": {
+        "timeout": "時間耗盡，雙方未能分出勝負，平局。",
+        "generic": "本局平局。"
+      }
+    }
+  },
   "bot": "機器人",
   "botNote": "AI 玩家，無歷史戰績",
   "live": {

@@ -725,6 +725,10 @@ pub fn run() {
             commands::replay::live_temp_replay,
             commands::replay::list_replays,
             commands::replay::list_replays_meta,
+            // Per-replay battle outcomes (win / loss / draw + how the
+            // battle was decided) for the replay list, resolved behind the
+            // persistent outcome cache under a per-call decode budget.
+            commands::replay::resolve_replay_outcomes,
             commands::replay::pick_replay_files,
             commands::replay::replays_reveal,
             commands::arena_info::read_temp_arena_info,

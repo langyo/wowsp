@@ -898,6 +898,9 @@ fn walk_replays_lists_both_containers_and_skips_temps() {
 /// root files + 1 archived = 206; the retired implicit 200-cap would
 /// have dropped six of these entries after its mtime-desc truncation,
 /// which is exactly how archived history used to vanish.
+///
+/// Runs against an in-memory outcome cache (`scan_replays_meta_with`),
+/// never the real AppData one: a test must not read the user's profile.
 #[test]
 fn scan_replays_meta_without_limit_keeps_version_archives() {
     let dir = std::env::temp_dir().join(format!(
@@ -917,8 +920,12 @@ fn scan_replays_meta_without_limit_keeps_version_archives() {
         b"x",
     )
     .unwrap();
-    let (root, entries) = scan_replays_meta(Some(dir.to_string_lossy().into_owned()), None)
-        .unwrap_or_else(|e| panic!("scan failed: {e}"));
+    let (root, entries) = scan_replays_meta_with(
+        Some(dir.to_string_lossy().into_owned()),
+        None,
+        &super::outcome::OutcomeCache::default(),
+    )
+    .unwrap_or_else(|e| panic!("scan failed: {e}"));
     assert_eq!(root, dir);
     assert_eq!(entries.len(), 206);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -1004,6 +1011,9 @@ fn lite_from_raw_prefers_descriptor_player_name_with_roster_fallback() {
 /// files under an unowned root stay untagged (they belong to no client
 /// to label or filter by). The newest-first mtime order and the
 /// explicit limit apply across the whole set, not per root.
+///
+/// Runs against an in-memory outcome cache (`scan_roots_meta_with`), never
+/// the real AppData one.
 #[test]
 fn scan_roots_meta_tags_entries_with_their_owning_install() {
     let dir = std::env::temp_dir().join(format!(
@@ -1057,7 +1067,8 @@ fn scan_roots_meta_tags_entries_with_their_owning_install() {
         ),
         (loose.clone(), None),
     ];
-    let entries = scan_roots_meta(&roots, None);
+    let cache = super::outcome::OutcomeCache::default();
+    let entries = scan_roots_meta_with(&roots, None, &cache);
     assert_eq!(entries.len(), 3, "every root contributes its files");
     let by_name = |needle: &str| {
         entries
@@ -1084,19 +1095,19 @@ fn scan_roots_meta_tags_entries_with_their_owning_install() {
     // capped scan keeps the freshest files (the archived-history trap the
     // single-root scan's contract calls out) — and 0 answers nothing,
     // exactly like the single-root scan's `.take(0)`.
-    let capped = scan_roots_meta(&roots, Some(1));
+    let capped = scan_roots_meta_with(&roots, Some(1), &cache);
     assert_eq!(capped.len(), 1);
     assert!(
         capped[0].path.contains("20261003_100000_c"),
         "the newest file survived the cap: {}",
         capped[0].path
     );
-    assert!(scan_roots_meta(&roots, Some(0)).is_empty());
+    assert!(scan_roots_meta_with(&roots, Some(0), &cache).is_empty());
     // Identical roots listed twice must not duplicate entries.
     let doubled = {
         let mut both = roots.clone();
         both.push(roots[0].clone());
-        scan_roots_meta(&both, None)
+        scan_roots_meta_with(&both, None, &cache)
     };
     assert_eq!(doubled.len(), 3, "one file, one entry");
     std::fs::remove_dir_all(&dir).unwrap();

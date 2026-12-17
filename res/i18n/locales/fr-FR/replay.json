@@ -189,6 +189,37 @@
   },
   "results": "Résultats de la bataille",
   "resultsIncomplete": "Le replay s'est terminé avant l'enregistrement des résultats de la bataille — affichage du dernier état enregistré, pas du résultat final.",
+  "outcome": {
+    "win": "Victoire",
+    "loss": "Défaite",
+    "draw": "Égalité",
+    "truncated": "Replay tronqué",
+    "unknown": "Résultat inconnu",
+    "hint": {
+      "truncated": "L'enregistrement s'est arrêté avant que la bataille ne soit décidée — le résultat ne peut pas être déterminé.",
+      "unknown": "Les données de résultats ne contiennent aucun verdict de victoire ou de défaite exploitable.",
+      "win": {
+        "points": "Victoire aux points — la première équipe à atteindre le plafond de points (captures, navires coulés…) l'emporte.",
+        "base": "Victoire par la capture de la base ennemie.",
+        "extermination": "Victoire par la destruction de tous les navires ennemis.",
+        "timeout": "Victoire au temps — le chrono est tombé alors que notre équipe menait aux points.",
+        "missionSuccess": "Opération réussie — l'objectif principal a été accompli.",
+        "generic": "Cette bataille a été gagnée."
+      },
+      "loss": {
+        "points": "Défaite aux points — l'ennemi a atteint le plafond de points en premier.",
+        "base": "Défaite — l'ennemi a capturé notre base.",
+        "extermination": "Défaite — tous les navires de notre équipe ont été coulés.",
+        "timeout": "Défaite au temps — le chrono est tombé alors que notre équipe était menée aux points.",
+        "missionFailed": "Opération échouée — l'objectif principal n'a pas été accompli.",
+        "generic": "Cette bataille a été perdue."
+      },
+      "draw": {
+        "timeout": "Égalité — le temps s'est écoulé sans que les équipes puissent être départagées.",
+        "generic": "Cette bataille s'est terminée sur une égalité."
+      }
+    }
+  },
   "bot": "Bot",
   "botNote": "Joueur IA — aucun historique de bataille",
   "live": {

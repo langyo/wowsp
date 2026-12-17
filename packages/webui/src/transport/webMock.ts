@@ -15,6 +15,11 @@
  * - the PIN-pairing family (server, code exchange, remote browsing and
  *   pulls, LAN discovery, relay config) was retired with the PIN pairing
  *   mode on 2026-11-13 and has no mock surface anymore.
+ * - resolve_replay_outcomes answers every asked path with a deterministic
+ *   verdict (a path hash over win / loss / draw / truncated / unknown) and
+ *   an empty `pending` — the mock has no decoder, so each path is a cache
+ *   hit — so the replay rail's outcome badges are developable in `just dev
+ *   mock`.
  *
  * Gateway push (docs/en/designs/gateway-push.md §9; browser dev ?mobileApp=1):
  * - gateway_get/set_config keep the route entry in memory (official root
@@ -283,7 +288,33 @@ function liteForName(path: string): Record<string, unknown> {
     installPath: null,
     installKind: null,
     installRealm: null,
+    // Unknown until the rail's resolver asks (the scanned rows above carry
+    // no outcome key either — the web mock's resolve answers both shapes).
+    outcome: null,
   };
+}
+
+/** Deterministic battle outcomes for the replay rail's mock, picked by a
+ *  path hash so every badge face the rail can wear shows up in `just dev
+ *  mock` and a given file keeps its verdict across reloads. The order mixes
+ *  verdicts so neighbouring rows rarely repeat. */
+const MOCK_OUTCOMES: ReadonlyArray<{ result: string; reason: string | null }> = [
+  { result: "win", reason: "points" },
+  { result: "loss", reason: "points" },
+  { result: "truncated", reason: null },
+  { result: "win", reason: "base" },
+  { result: "loss", reason: "timeout" },
+  { result: "draw", reason: "timeout" },
+  { result: "unknown", reason: null },
+  { result: "win", reason: "extermination" },
+  { result: "loss", reason: "base" },
+  { result: "win", reason: "timeout" },
+];
+
+function mockOutcomeFor(path: string): { result: string; reason: string | null } {
+  let hash = 0;
+  for (let i = 0; i < path.length; i++) hash = (hash * 31 + path.charCodeAt(i)) >>> 0;
+  return MOCK_OUTCOMES[hash % MOCK_OUTCOMES.length];
 }
 
 /** Extra entries the web mock appends to a fetched list_replays_meta
@@ -436,7 +467,11 @@ export const MOCK_COMMANDS: Record<string, MockHandler> = {
 
   async import_replay_file(args) {
     const name = String(args.name ?? "");
-    // The Lesta client renames its replays to .korablireplay.
+    // The Lesta client renames its replays to .korablireplay. This literal
+    // regex MIRRORS utils/replayContainerPath's isReplayContainerPath on
+    // purpose: this mock module stays import-free by design (see the
+    // replay_player_candidates note below), so the rule is restated here —
+    // keep the two in step.
     if (!/\.(wowsreplay|korablireplay)$/i.test(name)) {
       throw rpcError("import_replay_file", "not a replay container file");
     }
@@ -444,6 +479,22 @@ export const MOCK_COMMANDS: Record<string, MockHandler> = {
     const path = `/mockdata/replays/${name}`;
     importedFiles.push({ path, bytes });
     return { path };
+  },
+
+  // ── Battle outcomes for the replay rail. The browser mock has no decoder,
+  //    so every asked path is a "cache hit": all of them resolve and
+  //    `pending` stays empty (the contract — cache answers cost no budget,
+  //    so the `budget` argument is accepted and ignored). The short delay
+  //    lets the rail's progressive fill-in be seen in `just dev mock`.
+  async resolve_replay_outcomes(args) {
+    await delay(80);
+    const paths = (Array.isArray(args.paths) ? args.paths : []).filter(
+      (p): p is string => typeof p === "string" && p !== "",
+    );
+    return {
+      resolved: paths.map((path) => ({ path, outcome: mockOutcomeFor(path) })),
+      pending: [],
+    };
   },
 
   // ── Gateway push (§9). Health/session simulate the exchange; the

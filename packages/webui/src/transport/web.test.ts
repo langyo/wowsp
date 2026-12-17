@@ -4,8 +4,10 @@
  *  per call on startup — 2026-11-07 report). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RPC } from "@/rpc";
 import { RpcError } from "./types";
 import { WebTransport, noBackendDevSession } from "./web";
+import { mockImportedListing } from "./webMock";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,5 +39,62 @@ describe("web transport dev-session gate", () => {
     const transport = new WebTransport();
     await expect(transport.invoke("is_portable")).resolves.toBe(7);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("web mock: replay outcomes", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("serves resolve_replay_outcomes client-side — no fetch — with a deterministic verdict per path and nothing pending", async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const transport = new WebTransport();
+    const paths = [
+      "/mockdata/replays/20260101_120000.wowsreplay",
+      "/mockdata/replays/20260102_120000.wowsreplay",
+      "fixtures/sample.korablireplay",
+    ];
+    const ask = async (budget?: number) => {
+      const call = transport.invoke<{
+        resolved: { path: string; outcome: { result: string; reason: string | null } }[];
+        pending: string[];
+      }>(RPC.resolve_replay_outcomes, { paths, budget });
+      await vi.advanceTimersByTimeAsync(500);
+      return call;
+    };
+    const reply = await ask(24);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // A cache-only mock: every path resolves and nothing is left pending.
+    expect(reply.pending).toEqual([]);
+    expect(reply.resolved.map((r) => r.path)).toEqual(paths);
+    for (const r of reply.resolved) {
+      expect(["win", "loss", "draw", "truncated", "unknown"]).toContain(r.outcome.result);
+    }
+    // Deterministic: the same path keeps its verdict across calls.
+    expect(await ask()).toEqual(reply);
+  });
+
+  it("lists session-imported files with an unknown outcome for the resolver to fill in", () => {
+    vi.useFakeTimers();
+    const transport = new WebTransport();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => [] })),
+    );
+    return transport
+      .invoke<Record<string, unknown>[]>("import_replay_file", {
+        name: "20260103_120000.wowsreplay",
+        bytes: [1, 2, 3],
+      })
+      .then(() => transport.invoke<Record<string, unknown>[]>("list_replays_meta", { all: true }))
+      .then((rows) => {
+        expect(rows).toHaveLength(1);
+        expect(rows[0].path).toBe("/mockdata/replays/20260103_120000.wowsreplay");
+        expect(rows[0].outcome).toBeNull();
+        expect(mockImportedListing()[0].outcome).toBeNull();
+      });
   });
 });

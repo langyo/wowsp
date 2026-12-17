@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toRaw } from "vue";
 
-import { api, type ReplayMeta } from "@/api";
+import { api, type ReplayMeta, type ReplayMetaLite, type ReplayOutcome } from "@/api";
 import { useReplayStore } from "./replay";
 import { useReplayParser } from "@/features/replay/useReplayParser";
 
@@ -120,5 +121,56 @@ describe("replay selection", () => {
     expect(await store.addExternal(["bad.wowsreplay"])).toEqual({
       added: [], failed: [{ path: "bad.wowsreplay", error: "invalid replay header" }],
     });
+  });
+});
+
+describe("replay outcome merge", () => {
+  const WIN: ReplayOutcome = { result: "win", reason: "points" };
+  const LOSS: ReplayOutcome = { result: "loss", reason: null };
+  const DRAW: ReplayOutcome = { result: "draw", reason: "timeout" };
+  const lite = (path: string): ReplayMetaLite => ({ path, playerCount: 1, outcome: null });
+
+  it("merges resolved outcomes into the scanned list and the external picks by path", () => {
+    const store = useReplayStore();
+    const a = lite("a.wowsreplay");
+    const b = lite("b.wowsreplay");
+    const x = lite("shared.wowsreplay");
+    store.list = [a, b];
+    store.external = [x];
+    store.applyOutcomes([
+      { path: "a.wowsreplay", outcome: WIN },
+      { path: "shared.wowsreplay", outcome: LOSS },
+      { path: "ghost.wowsreplay", outcome: DRAW },
+    ]);
+    expect(store.list.map((r) => r.outcome)).toEqual([WIN, null]);
+    expect(store.external.map((r) => r.outcome)).toEqual([LOSS]);
+    // Immutable: the row objects handed in are left untouched, and a row
+    // the merge did not change keeps its very object (cards bail out on it).
+    expect(a.outcome).toBeNull();
+    expect(toRaw(store.list[1])).toBe(b);
+  });
+
+  it("keeps a row that already carries the same verdict, and its array", () => {
+    const store = useReplayStore();
+    store.list = [{ ...lite("a.wowsreplay"), outcome: WIN }];
+    const before = store.list;
+    store.applyOutcomes([
+      { path: "a.wowsreplay", outcome: { result: "win", reason: "points" } },
+    ]);
+    expect(store.list).toBe(before);
+    // A different reason for the same verdict IS a change.
+    store.applyOutcomes([{ path: "a.wowsreplay", outcome: { result: "win", reason: "base" } }]);
+    expect(store.list).not.toBe(before);
+    expect(store.list[0].outcome).toEqual({ result: "win", reason: "base" });
+  });
+
+  it("is a no-op for an empty reply or a reply without outcomes", () => {
+    const store = useReplayStore();
+    store.list = [lite("a.wowsreplay")];
+    const before = store.list;
+    store.applyOutcomes([]);
+    store.applyOutcomes([{ path: "a.wowsreplay", outcome: undefined as unknown as ReplayOutcome }]);
+    expect(store.list).toBe(before);
+    expect(store.list[0].outcome).toBeNull();
   });
 });

@@ -189,6 +189,37 @@
   },
   "results": "Resultados de la batalla",
   "resultsIncomplete": "La repetición terminó antes de que se registraran los resultados de la batalla — se muestra el último estado registrado, no el resultado final.",
+  "outcome": {
+    "win": "Victoria",
+    "loss": "Derrota",
+    "draw": "Empate",
+    "truncated": "Repetición truncada",
+    "unknown": "Resultado desconocido",
+    "hint": {
+      "truncated": "La grabación se detuvo antes de que la batalla se decidiera, así que no se puede determinar el resultado.",
+      "unknown": "Los datos de resultados no contienen ningún veredicto de victoria o derrota que se pueda evaluar.",
+      "win": {
+        "points": "Victoria por puntos — gana el primer equipo que alcanza el límite de puntos (capturas, hundimientos…).",
+        "base": "Victoria por capturar la base enemiga.",
+        "extermination": "Victoria por destruir todos los barcos enemigos.",
+        "timeout": "Victoria por tiempo — se agotó el reloj con nuestro equipo por delante en puntos.",
+        "missionSuccess": "Operación completada — la tarea principal se llevó a cabo.",
+        "generic": "Esta batalla fue una victoria."
+      },
+      "loss": {
+        "points": "Derrota por puntos — el enemigo alcanzó antes el límite de puntos.",
+        "base": "Derrota — el enemigo capturó nuestra base.",
+        "extermination": "Derrota — todos los barcos de nuestro equipo fueron destruidos.",
+        "timeout": "Derrota por tiempo — se agotó el reloj con nuestro equipo por detrás en puntos.",
+        "missionFailed": "Operación fallida — la tarea principal no se completó.",
+        "generic": "Esta batalla fue una derrota."
+      },
+      "draw": {
+        "timeout": "Empate — se agotó el tiempo sin que se pudiera desempatar entre los equipos.",
+        "generic": "Esta batalla terminó en empate."
+      }
+    }
+  },
   "bot": "Bot",
   "botNote": "Jugador de IA — sin historial de batallas",
   "live": {
