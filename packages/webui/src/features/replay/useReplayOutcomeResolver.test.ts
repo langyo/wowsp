@@ -206,7 +206,7 @@ describe("useReplayOutcomeResolver", () => {
     store.list = [lite("a"), lite("b")];
     // A malformed host answer: every call "resolves" a with nothing in it.
     resolve().mockResolvedValue({
-      resolved: [{ path: P("a"), outcome: null as unknown as ReplayOutcome }],
+      resolved: [{ path: P("a"), outcome: null as unknown as ReplayOutcome }], // ts-escape-ok: test double — a malformed host answer with no outcome
       pending: [],
     });
     mountHost();

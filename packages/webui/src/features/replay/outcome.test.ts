@@ -121,7 +121,7 @@ describe("outcome row helpers", () => {
         row("a.wowsreplay"),
         row("b.wowsreplay", o("win")),
         row(""),
-        row(undefined as unknown as string),
+        row(undefined as unknown as string), // ts-escape-ok: test double — a row whose path is missing
         row("c.wowsreplay", null),
         // A picked file renamed away from its container extension is never asked for.
         row("replay.txt"),

@@ -169,7 +169,7 @@ describe("replay outcome merge", () => {
     store.list = [lite("a.wowsreplay")];
     const before = store.list;
     store.applyOutcomes([]);
-    store.applyOutcomes([{ path: "a.wowsreplay", outcome: undefined as unknown as ReplayOutcome }]);
+    store.applyOutcomes([{ path: "a.wowsreplay", outcome: undefined as unknown as ReplayOutcome }]); // ts-escape-ok: test double — a malformed entry without an outcome
     expect(store.list).toBe(before);
     expect(store.list[0].outcome).toBeNull();
   });
