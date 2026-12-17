@@ -20,7 +20,8 @@
      s0-s3     finding counts by severity / 各严重度发现数
      gates     how many times the gates ran / 门禁跑了几次
      doc_lint  doc-lint error count, docs lane / doc-lint 错误数（文档车道）
-     c3        legacy streak counter — still required by the installed gate / 旧连三计数，当前安装的门禁仍要求
+     c3        legacy streak counter, still accepted / 旧连三计数，门禁仍接受
+     lanes     the work kinds a closure covers (e.g. 123 = adv+mut+seam) / 收口覆盖的三类活
      parallel, parallel-kinds  the three-reviewer parallel batch and the kinds
                they covered (1 full-diff, 2 mutation+intent, 3 closing seam)
      head      the SHA the reviews covered, 7-64 hex / 被复核的提交 SHA -->

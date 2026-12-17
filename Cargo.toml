@@ -19,7 +19,7 @@ members = [
 exclude = [
     "packages/webui",
     # Standalone Rust workspace compiled to wasm for Cloudflare Workers —
-    # keeps its own Cargo.lock (gitignored) and its worker/wasm-bindgen
+    # keeps its own tracked Cargo.lock and its worker/wasm-bindgen
     # dependency tree out of the app crates' builds. Entry points:
     # `just check-relay`, or `cargo check --target wasm32-unknown-unknown`
     # / `cargo test -p relay-core` inside packages/pairing-relay.

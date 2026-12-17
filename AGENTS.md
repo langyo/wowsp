@@ -117,9 +117,9 @@ Every unit of work follows this pattern:
      merge gate parses (the shape and examples live in
      `.github/PULL_REQUEST_TEMPLATE.md`; the code form carries
      `parallel=3 parallel-kinds=123` for a three-reviewer batch and the
-     reviewed head SHA). The workspace's newer `lanes=123` spelling is
-     accepted by the ledger tool but not yet by the installed merge gate,
-     so the tree writes the fields that actually merge.
+     reviewed head SHA). The workspace's `lanes=123` spelling is accepted
+     alongside `c3` by the installed merge gate (the devtools change that
+     added it is celestia-devtools #408); both shapes merge.
 3. **Commit** in gitmoji format.
 4. **Push** the branch.
 5. **Create the PR** with `gh pr create` (title follows §1) — for
