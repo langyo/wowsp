@@ -100,7 +100,7 @@ Consequences for hosting:
 - 5 contract tests in `transport/web.pwa.contract.test.ts`: 404 →
   `HostUnsupportedError`; HTML 200 → the same; a malformed JSON API body →
   plain `RpcError`; the swallow precedes `reportUiError` in `main.ts`.
-- Full webui suite green after the change (394 files / 4406 tests).
+- Full webui suite green after the change (396 files / 4420 tests).
 
 ## Not verified
 
