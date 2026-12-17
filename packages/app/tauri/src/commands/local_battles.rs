@@ -369,6 +369,10 @@ fn extract_battle(raw: &str, candidate: &Candidate) -> Option<CachedBattle> {
     // `commonList[3]` is the winning team id; a win is only decidable when
     // both sides are a real team slot (0/1) — a draw / spectator / missing
     // list answers null, never a guessed boolean.
+    // (The replay list's per-replay verdict reads the same slot together
+    // with the finish type through the shared
+    // `wowsp_tauri_shared::replay_outcome_from_battle_results`; this narrow
+    // water-table rule deliberately stays as it is.)
     let won = match (
         object
             .get("commonList")

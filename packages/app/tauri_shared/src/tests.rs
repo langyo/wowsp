@@ -186,6 +186,7 @@ fn replay_meta_lite_renames_player_and_install_fields() {
         install_path: Some(r"C:\Games\World of Warships".into()),
         install_kind: Some(GameInstallKind::Steam),
         install_realm: Some("asia".into()),
+        outcome: None,
     };
     let v = round_trips(lite);
     for key in [
@@ -200,6 +201,7 @@ fn replay_meta_lite_renames_player_and_install_fields() {
         "installPath",
         "installKind",
         "installRealm",
+        "outcome",
     ] {
         assert!(v.as_object().unwrap().contains_key(key), "missing {key}");
     }
@@ -208,6 +210,12 @@ fn replay_meta_lite_renames_player_and_install_fields() {
     assert_eq!(v["playerNames"][0], "langyo");
     assert_eq!(v["playerNames"][1], "teammate");
     assert_eq!(v["installKind"], "steam");
+    // An unresolved replay still carries the key (never skipped): the TS
+    // mirror's `outcome?: ReplayOutcome | null` reads it as "not known yet".
+    assert!(
+        v["outcome"].is_null(),
+        "an unresolved replay carries a null outcome"
+    );
     // The install tags are serde-defaulted: a payload from before they
     // existed parses instead of failing the whole list.
     let legacy = serde_json::json!({
@@ -279,6 +287,10 @@ fn replay_meta_lite_pins_the_exact_wire_key_set() {
         install_path: Some(r"C:\Games\World of Warships".into()),
         install_kind: Some(GameInstallKind::Cn360),
         install_realm: Some("cn".into()),
+        outcome: Some(ReplayOutcome {
+            result: BattleOutcome::Win,
+            reason: Some(WinReason::Points),
+        }),
     });
     assert_exact_keys(
         &v,
@@ -300,7 +312,393 @@ fn replay_meta_lite_pins_the_exact_wire_key_set() {
             "installPath",
             "installKind",
             "installRealm",
+            "outcome",
         ],
+    );
+    assert_eq!(
+        v["outcome"],
+        serde_json::json!({ "result": "win", "reason": "points" })
+    );
+}
+// ── replay outcome (the list cards' win / loss verdict) ───────────────────
+
+/// The recording account the synthetic BattleResults payloads below name.
+const OUTCOME_RECORDER: i64 = 42;
+
+/// A BattleResults payload: `commonList` carrying the winner ([3]), finish
+/// type ([4]) and elapsed-seconds ([8]) slots, plus one positional
+/// `playersPublicInfo` row per `(account, team, survived)` — the early
+/// slots ([0] id, [6] team, [21] survived) the verdict reads.
+fn battle_results_payload(
+    winner: i64,
+    finish: i64,
+    elapsed: i64,
+    rows: &[(i64, i64, bool)],
+) -> String {
+    let players: serde_json::Map<String, serde_json::Value> = rows
+        .iter()
+        .map(|(account, team, survived)| {
+            let mut row = vec![serde_json::Value::from(0); 22];
+            row[0] = (*account).into();
+            row[1] = "player".into();
+            row[6] = (*team).into();
+            row[7] = 4_182_828_960_i64.into();
+            row[21] = (*survived).into();
+            (account.to_string(), serde_json::Value::Array(row))
+        })
+        .collect();
+    let mut common = vec![serde_json::Value::from(0); 9];
+    common[3] = winner.into();
+    common[4] = finish.into();
+    common[8] = elapsed.into();
+    serde_json::json!({
+        "accountDBID": OUTCOME_RECORDER,
+        "commonList": common,
+        "playersPublicInfo": players,
+    })
+    .to_string()
+}
+
+/// Every variant spells the TS union members (replay.ts: `BattleOutcome` /
+/// `WinReason`), and the verdict object pins its exact two-key shape with
+/// an explicit `null` reason (never a skipped key).
+#[test]
+fn replay_outcome_variants_spell_the_wire_names() {
+    for (outcome, name) in [
+        (BattleOutcome::Win, "win"),
+        (BattleOutcome::Loss, "loss"),
+        (BattleOutcome::Draw, "draw"),
+        (BattleOutcome::Unknown, "unknown"),
+        (BattleOutcome::Truncated, "truncated"),
+    ] {
+        assert_eq!(round_trips(outcome), name);
+    }
+    for (reason, name) in [
+        (WinReason::Points, "points"),
+        (WinReason::Base, "base"),
+        (WinReason::Extermination, "extermination"),
+        (WinReason::Timeout, "timeout"),
+        (WinReason::MissionSuccess, "missionSuccess"),
+        (WinReason::MissionFailed, "missionFailed"),
+    ] {
+        assert_eq!(round_trips(reason), name);
+    }
+    let v = round_trips(ReplayOutcome {
+        result: BattleOutcome::Loss,
+        reason: Some(WinReason::Base),
+    });
+    assert_exact_keys(&v, &["result", "reason"]);
+    assert_eq!(v["result"], "loss");
+    assert_eq!(v["reason"], "base");
+    let v = round_trips(ReplayOutcome::unknown());
+    assert_exact_keys(&v, &["result", "reason"]);
+    assert!(
+        v["reason"].is_null(),
+        "an unknown verdict keeps an explicit null reason"
+    );
+}
+
+/// The resolver's answer DTO: `resolved` rows carry `path` + `outcome`,
+/// `pending` the paths a later round finishes.
+#[test]
+fn replay_outcome_resolution_round_trips() {
+    let v = round_trips(ReplayOutcomeResolution {
+        resolved: vec![ReplayOutcomeResolved {
+            path: "replays/20260926_101113.wowsreplay".into(),
+            outcome: ReplayOutcome {
+                result: BattleOutcome::Win,
+                reason: Some(WinReason::Extermination),
+            },
+        }],
+        pending: vec!["replays/20260926_101114.wowsreplay".into()],
+    });
+    assert_exact_keys(&v, &["resolved", "pending"]);
+    assert_exact_keys(&v["resolved"][0], &["path", "outcome"]);
+    assert_eq!(v["resolved"][0]["outcome"]["result"], "win");
+    assert_eq!(v["pending"][0], "replays/20260926_101114.wowsreplay");
+    let empty = round_trips(ReplayOutcomeResolution::default());
+    assert!(empty["resolved"].as_array().unwrap().is_empty());
+    assert!(empty["pending"].as_array().unwrap().is_empty());
+}
+
+/// Win / loss follows the recorder's team against the winning team, for
+/// every finish type the reason mapping knows: points (13 and the 12 cap
+/// forms), extermination, score-on-timeout (9) and base capture (2).
+#[test]
+fn replay_outcome_from_results_decides_win_and_loss_by_reason() {
+    // Both sides list a survivor, so the fallback reason never interferes.
+    let rows = [(42, 0, true), (43, 1, true)];
+    for (finish, reason) in [
+        (13, WinReason::Points),
+        (12, WinReason::Points),
+        (8, WinReason::Points),
+        (1, WinReason::Extermination),
+        (9, WinReason::Timeout),
+        (2, WinReason::Base),
+    ] {
+        let win = replay_outcome_from_battle_results(
+            &battle_results_payload(0, finish, 1000, &rows),
+            None,
+        )
+        .expect("a results payload decides");
+        assert_eq!(
+            win,
+            ReplayOutcome {
+                result: BattleOutcome::Win,
+                reason: Some(reason)
+            },
+            "finish {finish}"
+        );
+        let loss = replay_outcome_from_battle_results(
+            &battle_results_payload(1, finish, 1000, &rows),
+            None,
+        )
+        .expect("a results payload decides");
+        assert_eq!(
+            loss,
+            ReplayOutcome {
+                result: BattleOutcome::Loss,
+                reason: Some(reason)
+            },
+            "finish {finish}"
+        );
+    }
+}
+
+/// Operations report the recorder's team as the winner whatever happened,
+/// so their verdict comes from the finish type alone: 10 succeeds, 11
+/// fails — whichever team the recorder row names.
+#[test]
+fn replay_outcome_from_results_reads_operations_from_the_finish_type() {
+    for team in [0, 1] {
+        let rows = [(42, team, true)];
+        let won =
+            replay_outcome_from_battle_results(&battle_results_payload(team, 10, 900, &rows), None)
+                .unwrap();
+        assert_eq!(
+            won,
+            ReplayOutcome {
+                result: BattleOutcome::Win,
+                reason: Some(WinReason::MissionSuccess)
+            }
+        );
+        let lost =
+            replay_outcome_from_battle_results(&battle_results_payload(team, 11, 900, &rows), None)
+                .unwrap();
+        assert_eq!(
+            lost,
+            ReplayOutcome {
+                result: BattleOutcome::Loss,
+                reason: Some(WinReason::MissionFailed)
+            }
+        );
+    }
+}
+
+/// A timeout with no score decision and the client's draw marker answer a
+/// draw; a winner / team outside the two real slots, or a payload without
+/// the recorder's row, answers unknown.
+#[test]
+fn replay_outcome_from_results_draws_and_unknowns() {
+    // FINISH_TYPE 3 with the BATTLE_RESULT draw marker (winner 2).
+    let draw = replay_outcome_from_battle_results(
+        &battle_results_payload(2, 3, 1200, &[(42, 0, true)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        draw,
+        ReplayOutcome {
+            result: BattleOutcome::Draw,
+            reason: Some(WinReason::Timeout)
+        }
+    );
+    // The draw marker alone, on an unknown finish, is still a draw.
+    let draw = replay_outcome_from_battle_results(
+        &battle_results_payload(2, 0, 600, &[(42, 0, true)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        draw,
+        ReplayOutcome {
+            result: BattleOutcome::Draw,
+            reason: None
+        }
+    );
+    // Rule order: a decidable winning team outranks the timeout's draw
+    // reading.
+    let win = replay_outcome_from_battle_results(
+        &battle_results_payload(0, 3, 1200, &[(42, 0, true)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        win,
+        ReplayOutcome {
+            result: BattleOutcome::Win,
+            reason: Some(WinReason::Timeout)
+        }
+    );
+    // The winning team slot outside 0/1 (spectator / unset): the score
+    // finish is still reported, the result is not decidable.
+    let unknown = replay_outcome_from_battle_results(
+        &battle_results_payload(7, 8, 600, &[(42, 0, true)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        unknown,
+        ReplayOutcome {
+            result: BattleOutcome::Unknown,
+            reason: Some(WinReason::Points)
+        }
+    );
+    // No recorder row at all: playersPublicInfo lists another account only.
+    let unknown = replay_outcome_from_battle_results(
+        &battle_results_payload(0, 0, 600, &[(77, 1, false)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(unknown, ReplayOutcome::unknown());
+    // The recorder on a spectator slot (2) is not a side of the battle.
+    let unknown = replay_outcome_from_battle_results(
+        &battle_results_payload(0, 0, 600, &[(42, 2, true)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(unknown, ReplayOutcome::unknown());
+}
+
+/// Garbage and results without a `commonList` answer `None` — nothing is
+/// guessed.
+#[test]
+fn replay_outcome_from_results_rejects_garbage() {
+    assert_eq!(replay_outcome_from_battle_results("not json", None), None);
+    assert_eq!(replay_outcome_from_battle_results("[]", None), None);
+    assert_eq!(
+        replay_outcome_from_battle_results(r#"{"accountDBID":42,"playersPublicInfo":{}}"#, None),
+        None
+    );
+    assert_eq!(
+        replay_outcome_from_battle_results(r#"{"commonList":5}"#, None),
+        None
+    );
+    // An EMPTY commonList is still a payload: nothing decidable, no reason.
+    assert_eq!(
+        replay_outcome_from_battle_results(
+            r#"{"accountDBID":42,"commonList":[],"playersPublicInfo":{"42":[42]}}"#,
+            None
+        ),
+        Some(ReplayOutcome::unknown())
+    );
+}
+
+/// An unknown finish type falls back to extermination when every listed
+/// losing row is a non-survivor, else to timeout when the battle ran to
+/// the clock, else to no reason.
+#[test]
+fn replay_outcome_from_results_falls_back_on_an_unknown_finish() {
+    // Finish 0 (UNKNOWN): the losing team's rows are all non-survivors.
+    let wiped = [(42, 0, true), (43, 0, true), (51, 1, false), (52, 1, false)];
+    let outcome =
+        replay_outcome_from_battle_results(&battle_results_payload(0, 0, 900, &wiped), None)
+            .unwrap();
+    assert_eq!(
+        outcome,
+        ReplayOutcome {
+            result: BattleOutcome::Win,
+            reason: Some(WinReason::Extermination)
+        }
+    );
+    // From the other side the same battle is a loss by extermination.
+    let rows = [(42, 1, false), (51, 0, true)];
+    let outcome =
+        replay_outcome_from_battle_results(&battle_results_payload(0, 0, 900, &rows), None)
+            .unwrap();
+    assert_eq!(
+        outcome,
+        ReplayOutcome {
+            result: BattleOutcome::Loss,
+            reason: Some(WinReason::Extermination)
+        }
+    );
+    // One surviving loser rules the extermination out; the clock decides
+    // (commonList[8] elapsed against the descriptor's battleDuration).
+    let survivors = [(42, 0, true), (51, 1, true)];
+    let reason_at = |elapsed: i64, duration: Option<i64>| {
+        replay_outcome_from_battle_results(
+            &battle_results_payload(0, 0, elapsed, &survivors),
+            duration,
+        )
+        .unwrap()
+        .reason
+    };
+    assert_eq!(reason_at(1200, Some(1200)), Some(WinReason::Timeout));
+    assert_eq!(
+        reason_at(1196, Some(1200)),
+        Some(WinReason::Timeout),
+        "within the 5 s slack"
+    );
+    assert_eq!(reason_at(1194, Some(1200)), None);
+    assert_eq!(
+        reason_at(1200, None),
+        None,
+        "no descriptor duration -> no timeout inference"
+    );
+    // No listed row for the losing team is not an extermination by vacuous
+    // truth.
+    let no_losers = [(42, 0, true)];
+    let outcome =
+        replay_outcome_from_battle_results(&battle_results_payload(0, 0, 600, &no_losers), None)
+            .unwrap();
+    assert_eq!(outcome.reason, None);
+    // A draw keeps no reason, whatever its losing rows say.
+    let outcome = replay_outcome_from_battle_results(
+        &battle_results_payload(2, 0, 600, &[(42, 0, true), (51, 1, false)]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        outcome,
+        ReplayOutcome {
+            result: BattleOutcome::Draw,
+            reason: None
+        }
+    );
+}
+
+/// The recorder's row is found by its account key or by the row whose
+/// index 0 repeats the account id (string-encoded ids included).
+#[test]
+fn replay_outcome_from_results_resolves_the_recorder_row() {
+    // Keyed under another account: index 0 names the recorder (team 1).
+    let raw = serde_json::json!({
+        "accountDBID": 42,
+        "commonList": [0, 0, 0, 1, 8, 0, 0, 0, 600],
+        "playersPublicInfo": { "999": [42, "recorder", 0, 0, 0, 0, 1, 4182828960_i64] },
+    })
+    .to_string();
+    assert_eq!(
+        replay_outcome_from_battle_results(&raw, None),
+        Some(ReplayOutcome {
+            result: BattleOutcome::Win,
+            reason: Some(WinReason::Points)
+        })
+    );
+    // A string-encoded accountDBID resolves the same way.
+    let raw = serde_json::json!({
+        "accountDBID": "42",
+        "commonList": [0, 0, 0, 0, 13],
+        "playersPublicInfo": { "42": [42, "recorder", 0, 0, 0, 0, 1, 4182828960_i64] },
+    })
+    .to_string();
+    assert_eq!(
+        replay_outcome_from_battle_results(&raw, None),
+        Some(ReplayOutcome {
+            result: BattleOutcome::Loss,
+            reason: Some(WinReason::Points)
+        })
     );
 }
 

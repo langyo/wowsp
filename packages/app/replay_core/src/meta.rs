@@ -125,6 +125,7 @@ pub fn lite_and_client_version(path: &std::path::Path) -> (ReplayMetaLite, Optio
             install_path: None,
             install_kind: None,
             install_realm: None,
+            outcome: None,
         },
     };
     (lite, client_version)
@@ -271,6 +272,9 @@ pub fn lite_from_raw(
         install_path: None,
         install_kind: None,
         install_realm: None,
+        // Filled by the scan from the on-disk outcome cache (the header
+        // path never decodes the packet stream).
+        outcome: None,
     }
 }
 /// Pull the descriptor JSON out of a replay byte slice. Handles both the

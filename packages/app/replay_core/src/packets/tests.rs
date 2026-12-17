@@ -4213,6 +4213,233 @@ fn partial_decode_keeps_prefix_behind_zero_fill() {
     );
 }
 
+// ── light BattleResults scan (the replay list's outcome) ──────────────────
+
+/// A BattleResults (0x22) wire payload: u32 length + UTF-8 JSON body.
+fn battle_results_wire_payload(json: &str) -> Vec<u8> {
+    let mut payload = (json.len() as u32).to_le_bytes().to_vec();
+    payload.extend_from_slice(json.as_bytes());
+    payload
+}
+
+/// zlib-deflate + encrypt a raw frame stream exactly like the game writes
+/// it — the generic form of `synthetic_packet_stream`.
+fn encrypted_stream(frames: &[u8]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut plain = Vec::new();
+    let mut encoder = flate2::write::ZlibEncoder::new(&mut plain, flate2::Compression::default());
+    encoder.write_all(frames).expect("deflate frames");
+    encoder.finish().expect("finish zlib stream");
+    encrypt_stream_for_test(&plain)
+}
+
+/// A synthetic BattleResults JSON the scan must hand back verbatim.
+const SYNTH_BATTLE_RESULTS_JSON: &str = r#"{"accountDBID":42,"commonList":[0,0,0,0,8,0,0,0,1200],"playersPublicInfo":{"42":[42,"langyo",0,0,0,0,0,4182828960]}}"#;
+
+/// Filler position frames around the results packet: the scan must skip
+/// them by size without parsing (and without a ship-id candidate set).
+fn filler_frames(count: usize) -> Vec<u8> {
+    (0..count)
+        .flat_map(|i| {
+            wire_frame(
+                PACKET_POSITION,
+                i as f32,
+                &synthetic_position_payload(SYNTH_SHIP_A, i as f32, 20.0, 0.0),
+            )
+        })
+        .collect()
+}
+
+/// The scan finds the results JSON behind other frames and answers exactly
+/// what the full decode's `battle_results` carries — same decrypt, same
+/// inflate, same first-packet rule — at a fraction of the work.
+#[test]
+fn scan_battle_results_finds_the_results_json() {
+    let mut frames = filler_frames(3);
+    frames.extend_from_slice(&wire_frame(
+        PACKET_BATTLE_RESULTS,
+        735.0,
+        &battle_results_wire_payload(SYNTH_BATTLE_RESULTS_JSON),
+    ));
+    frames.extend_from_slice(&filler_frames(2));
+    let stream = encrypted_stream(&frames);
+    let scanned = scan_battle_results(&stream, Some(SYNTH_CLIENT_VERSION)).expect("scan");
+    assert_eq!(scanned.as_deref(), Some(SYNTH_BATTLE_RESULTS_JSON));
+    // Parity with the full decode's own results slot.
+    let full = decode_replay(
+        &stream,
+        &Default::default(),
+        Some(SYNTH_CLIENT_VERSION),
+        false,
+    )
+    .unwrap();
+    assert_eq!(scanned.as_deref(), full.battle_results.as_deref());
+    // The version only selects the id layout: None assumes the modern one.
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON)
+    );
+}
+
+/// A stream without a results packet — other frames only, or nothing at
+/// all behind the marker block (a header-only container) — answers
+/// `Ok(None)`, never an error; undecodable garbage keeps the hard error.
+#[test]
+fn scan_battle_results_answers_none_without_a_results_packet() {
+    let stream = encrypted_stream(&filler_frames(5));
+    assert_eq!(scan_battle_results(&stream, None).unwrap(), None);
+    assert_eq!(
+        scan_battle_results(&encrypt_stream_for_test(&[]), None).unwrap(),
+        None
+    );
+    assert_eq!(scan_battle_results(&[], None).unwrap(), None);
+    assert!(
+        scan_battle_results(&encrypt_stream_for_test(&[0xff; 512]), None).is_err(),
+        "garbage (no zlib stream at all) stays an error"
+    );
+}
+
+/// First one wins, like the full walk: a second results packet later in
+/// the stream never replaces the first, and a malformed first payload (too
+/// short for its length prefix) leaves the slot open for a later one.
+#[test]
+fn scan_battle_results_keeps_the_first_results_packet() {
+    let first = battle_results_wire_payload(r#"{"first":true}"#);
+    let second = battle_results_wire_payload(SYNTH_BATTLE_RESULTS_JSON);
+    let frames = [
+        wire_frame(PACKET_BATTLE_RESULTS, 700.0, &first),
+        wire_frame(
+            PACKET_POSITION,
+            710.0,
+            &synthetic_position_payload(SYNTH_SHIP_A, 1.0, 2.0, 0.0),
+        ),
+        wire_frame(PACKET_BATTLE_RESULTS, 735.0, &second),
+    ]
+    .concat();
+    let stream = encrypted_stream(&frames);
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(r#"{"first":true}"#)
+    );
+    let frames = [
+        wire_frame(PACKET_BATTLE_RESULTS, 700.0, &[0x01, 0x02]),
+        wire_frame(PACKET_BATTLE_RESULTS, 735.0, &second),
+    ]
+    .concat();
+    let stream = encrypted_stream(&frames);
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON),
+        "a malformed first payload is skipped"
+    );
+}
+
+/// Legacy (<12.6.0) replays carry no BattleResults: their raw 0x22 is a
+/// NestedPropertyUpdate, so the remap must keep even a results-shaped
+/// payload at that id from being read. The floor itself (12.6.0) and an
+/// unparseable version assume the modern layout, like the full decode.
+#[test]
+fn scan_battle_results_ignores_raw_0x22_on_legacy_streams() {
+    let frames = wire_frame(
+        PACKET_BATTLE_RESULTS,
+        735.0,
+        &battle_results_wire_payload(SYNTH_BATTLE_RESULTS_JSON),
+    );
+    let stream = encrypted_stream(&frames);
+    for legacy in ["12,5,0,12345", "11,11,0,999", "0,10,0,1"] {
+        assert_eq!(
+            scan_battle_results(&stream, Some(legacy)).unwrap(),
+            None,
+            "{legacy} is a legacy layout"
+        );
+    }
+    for modern in ["12,6,0,12345", SYNTH_CLIENT_VERSION, "not a version"] {
+        assert_eq!(
+            scan_battle_results(&stream, Some(modern))
+                .unwrap()
+                .as_deref(),
+            Some(SYNTH_BATTLE_RESULTS_JSON),
+            "{modern} uses the modern layout"
+        );
+    }
+}
+
+/// A stream cut mid-write never panics the scan and answers the prefix's
+/// verdict: every cut point yields `Ok`, a cut behind the results packet
+/// keeps its JSON, a cut before it (or a bare marker block) yields `None`.
+#[test]
+fn scan_battle_results_tolerates_a_torn_tail() {
+    let mut frames = filler_frames(64);
+    frames.extend_from_slice(&wire_frame(
+        PACKET_BATTLE_RESULTS,
+        735.0,
+        &battle_results_wire_payload(SYNTH_BATTLE_RESULTS_JSON),
+    ));
+    frames.extend_from_slice(&filler_frames(512));
+    let stream = encrypted_stream(&frames);
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON)
+    );
+    let torn = &stream[..stream.len() - 13];
+    assert_eq!(
+        scan_battle_results(torn, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON),
+        "the prefix behind a torn tail keeps its results packet"
+    );
+    for cut in [0, 8, 9, 16, 20, 24, 40, 64, 128, 256] {
+        let scanned = scan_battle_results(&stream[..cut], None);
+        assert!(
+            matches!(scanned, Ok(None) | Ok(Some(_))),
+            "cut at {cut}: {scanned:?}"
+        );
+    }
+    assert_eq!(
+        scan_battle_results(&stream[..8], None).unwrap(),
+        None,
+        "the bare marker block holds no frame"
+    );
+}
+
+/// The walk stops cleanly at an oversized or truncated frame header — the
+/// trailing padding of a real capture never panics the scan, and whatever
+/// landed before it is kept.
+#[test]
+fn scan_battle_results_stops_at_oversized_or_truncated_frames() {
+    // A declared size past the frame ceiling (a desynced header).
+    let mut oversized = Vec::new();
+    oversized.extend_from_slice(&u32::MAX.to_le_bytes());
+    oversized.extend_from_slice(&PACKET_BATTLE_RESULTS.to_le_bytes());
+    oversized.extend_from_slice(&0.0f32.to_le_bytes());
+    let stream = encrypted_stream(&oversized);
+    assert_eq!(scan_battle_results(&stream, None).unwrap(), None);
+
+    // A results frame, then a header declaring 100 payload bytes of which
+    // only 10 are on the wire, then a partial header.
+    let mut frames = wire_frame(
+        PACKET_BATTLE_RESULTS,
+        735.0,
+        &battle_results_wire_payload(SYNTH_BATTLE_RESULTS_JSON),
+    );
+    frames.extend_from_slice(&100u32.to_le_bytes());
+    frames.extend_from_slice(&PACKET_POSITION.to_le_bytes());
+    frames.extend_from_slice(&1.0f32.to_le_bytes());
+    frames.extend_from_slice(&[0u8; 10]);
+    let stream = encrypted_stream(&frames);
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON),
+        "a truncated payload behind the results frame keeps the verdict"
+    );
+    frames.truncate(frames.len() - 7);
+    let stream = encrypted_stream(&frames);
+    assert_eq!(
+        scan_battle_results(&stream, None).unwrap().as_deref(),
+        Some(SYNTH_BATTLE_RESULTS_JSON),
+        "a partial frame header ends the walk cleanly"
+    );
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Recorder-ship anchor (live calibration, 2026-10-08 Lesta battle)
 // ─────────────────────────────────────────────────────────────────────────

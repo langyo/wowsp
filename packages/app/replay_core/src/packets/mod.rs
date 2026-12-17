@@ -819,6 +819,7 @@ fn read_bytes<const N: usize>(data: &[u8], off: usize) -> Option<[u8; N]> {
 mod build;
 mod events;
 mod frames;
+mod outcome;
 mod payloads;
 mod pickle;
 mod property_tables;
@@ -827,6 +828,7 @@ mod tasks;
 pub use build::{
     ShipConfigRaw, VehicleBuildRaw, decode_ship_config_blob, decode_ship_config_blob_auto,
 };
+pub use outcome::scan_battle_results;
 
 #[cfg(test)]
 mod tests;
