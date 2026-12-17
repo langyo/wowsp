@@ -56,3 +56,94 @@ body,
 #app {
   height: 100%;
 }
+
+// ── Host anatomy overrides (mirror of webui's hikari-anatomy.scss) ──
+// Glyph-vs-label optical centering + compact padding rungs + the
+// menu-item optical retune. Keep in sync with
+// packages/webui/src/styles/hikari-anatomy.scss (its header documents
+// the measured rationale; the contract test lives on the webui side).
+:root {
+  /* Glyph optical shifts (translate 0 y). Measured, not tuned by eye:
+     see the header. */
+  --app-btn-glyph-optical: 0.5px;
+  --app-tag-glyph-optical: 0.25px;
+  --app-status-dot-optical: 0.5px;
+}
+
+// ── 1. Buttons ─────────────────────────────────────────────────────
+
+/* Glyph seats ride half a pixel down to meet the label ink. The raw
+   slot svg (the lucide <Icon size={13}/> child pattern), the loading
+   ring and both fixed seats are covered; icon-only squares and the
+   label-collapse faces are excluded — a lone glyph stays box-centered. */
+.hk-btn:not(.hk-btn-icon-only):not(.hk-btn-label-collapse-sm):not(.hk-btn-label-collapse-md):not(.hk-btn-label-collapse-lg):not(.hk-btn-label-collapse-xl) > svg,
+.hk-btn:not(.hk-btn-icon-only):not(.hk-btn-label-collapse-sm):not(.hk-btn-label-collapse-md):not(.hk-btn-label-collapse-lg):not(.hk-btn-label-collapse-xl) .hk-btn-icon,
+.hk-btn:not(.hk-btn-icon-only):not(.hk-btn-label-collapse-sm):not(.hk-btn-label-collapse-md):not(.hk-btn-label-collapse-lg):not(.hk-btn-label-collapse-xl) .hk-btn-suffix {
+  translate: 0 var(--app-btn-glyph-optical);
+}
+
+/* The xs pill's inline breathing room: 8px read cramped against 12px CJK
+   labels (0.67 ratio vs sm's 1.0); one notch to --space-12 evens the
+   ladder. Block padding and the other rungs keep hikari's values. */
+.hk-btn-xs:not(.hk-btn-icon-only) {
+  padding-inline: var(--space-12);
+}
+
+// ── 2. Tags ────────────────────────────────────────────────────────
+
+/* Same optical pairing at the tag scale (10-12px labels hang +0.29px);
+   the icon seat and the raw slot svg both shift. */
+.hk-tag .hk-tag-icon,
+.hk-tag > svg {
+  translate: 0 var(--app-tag-glyph-optical);
+}
+
+/* Inline breathing room, one notch per rung (6→8 / 8→10px); block
+   padding stays hikari's. body prefix: HkTag.scss ships the same
+   (0,1,0) shorthand and loads later via the view chunks. */
+body .hk-tag {
+  padding-inline: var(--space-10);
+}
+
+body .hk-tag-sm {
+  padding-inline: var(--space-8);
+}
+
+// ── 3. Status pill ─────────────────────────────────────────────────
+
+/* The status LED meets its label ink (the 10px label hangs +0.43px). */
+.hk-status-pill .hk-status-pill-dot {
+  translate: 0 var(--app-status-dot-optical);
+}
+
+// ── 4. Menu-item grammar rows ──────────────────────────────────────
+
+/* hikari's row spec shifts the label by --hk-menu-item-optical; its
+   +0.5px default assumes ink hanging HIGH, this stack hangs LOW, and
+   the two stack to +0.90px on every menu/nav/select row. Retune to
+   the measured value. body prefix lifts (0,1,1) over each row's own
+   (0,1,0) declaration from the item-tokens mixin regardless of sheet
+   order; the sheet-context media lists re-declare only the size
+   tokens, never this one. Registered rows mirror the installed
+   _menu-item.scss lists (+ .hk-nav-item); the divider is not a label
+   row. */
+body .hk-menu-row,
+body .hk-menu-sidebar-row,
+body .hk-menu-action-item,
+body .hk-select-option,
+body .hk-popup-select-item,
+body .hk-filter-add-item,
+body .s-theme-item-row,
+body .s-theme-item-btn,
+body .s-popup-menu-item,
+body .hk-popup-menu-item,
+body .hk-breadcrumb-dropdown-item,
+body .hk-tag-dot-row,
+body .hk-tag-dot,
+body .hk-affix-row,
+body .hk-tag-input-row,
+body .hk-tpl-row,
+body .hk-user-picker-row,
+body .hk-nav-item {
+  --hk-menu-item-optical: -0.5px;
+}

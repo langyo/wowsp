@@ -8,6 +8,11 @@
 // scss) can win the cascade.
 @use "@celestia-island/hikari/styles/index.scss";
 
+// Host anatomy overrides (glyph-vs-label optical centering, compact padding
+// rungs, the menu-item optical retune) — see hikari-anatomy.scss; contract-
+// pinned by hikariAnatomy.styles.test.ts.
+@use "./hikari-anatomy.scss";
+
 // Live alias kept for app-local scss written against wowsp's older token
 // set: hikari's theme system emits --color-background, wowsp components
 // read --color-bg. A var() reference tracks every theme/mode switch.
