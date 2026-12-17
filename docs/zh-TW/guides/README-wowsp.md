@@ -44,11 +44,11 @@ WoWSP 是 Windows 上的《戰艦世界》桌面面板，並提供 Android 隨�
 - **戰術板**（開發中）— 基於內建戰鬥地圖目錄的戰術規劃編輯器：20 分鐘規劃時鐘、單位軌跡、行動時間軸，以及可分享的方案集。
 - **Android 隨行版** — 手機經由按帳戶路由的閘道（基於挑戰握手，無需配對碼）與電腦端連線觀看即時戰績，可直接匯入手機上的重播檔，隨時隨地回顧戰局。
 
-在底層，它始終保持原生應用的本色：鏡像競速自動更新（支援可攜式安裝）、系統匣面板、新手引導精靈、應用程式內公告，以及可匯出記錄檔的回饋表單；佈景主題、桌布、UI 不透明度、字型大小與 DPI 調整；九種 UI 語言；可關閉的最少量匿名遙測；以及內建的 WebView2（缺少時也能優雅降級）。
+在底層，它始終保持原生應用的本色：鏡像競速自動更新（支援可攜式安裝）、系統匣面板、新手引導精靈、應用程式內公告，以及可匯出記錄檔的回饋表單；佈景主題、桌布、UI 不透明度、字型大小與 DPI 調整；八種 UI 語言；可關閉的最少量匿名遙測；以及內建的 WebView2（缺少時也能優雅降級）。
 
 ## 下載
 
-Windows 10/11 — 前往 [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) 取得最新的 `WoWSP_<version>_x64-installer-webview2.exe`（已內建 WebView2）；若您所在地連往 GitHub 速度緩慢，可改用可自動選擇鏡像的[下載頁面](https://wowsp.langyo.xyz/download)。Android 版由原始碼建置 — 詳見[建置指南](building.md)。
+Windows 10/11 — 前往 [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) 取得最新的 `WoWSP_<version>_x64-installer-webview2.exe`（已內建 WebView2）；若您所在地連往 GitHub 速度緩慢，可改用可自動選擇鏡像的[下載頁面](https://wowsp.langyo.xyz/download)。Android 版由原始碼建置 — 詳見[建置指南](building.md)。只有在設定好發佈簽章身分（`ANDROID_KEYSTORE_*` secrets）之後，release 才會附上精簡版 arm64-v8a APK；未設定時 `android-apk` 作業仍會建置，但只把 debug 風味的產物保存為 workflow artifact，絕不會發佈到 release。
 
 各檢視畫面、各 UI 語言的截圖均收錄於[網站圖庫](https://wowsp.langyo.xyz/#gallery)。
 

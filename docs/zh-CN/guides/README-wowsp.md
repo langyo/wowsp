@@ -44,11 +44,11 @@ WoWSP 是 Windows 上的《战舰世界》桌面面板，并配有 Android 伴�
 - **战术板**（开发中）—— 基于内置对战地图目录的战术方案编辑器：20 分钟规划时钟、单位航迹、行动时间轴与可分享的方案集。
 - **Android 伴侣端** —— 手机经按账户路由的网关（基于质询握手，无需配对码）关联桌面端观看实时战绩，可直接导入手机上的录像文件，随时随地复盘。
 
-在这套功能的底层，它始终保持原生应用的本色：镜像竞速自动更新（支持便携版安装）、托盘面板、新手引导向导、应用内公告与可导出日志的反馈表单；主题、壁纸、界面不透明度、字号与 DPI 调节；九种界面语言；可随时关闭的极少量匿名遥测；并自带 WebView2，缺失时优雅降级。
+在这套功能的底层，它始终保持原生应用的本色：镜像竞速自动更新（支持便携版安装）、托盘面板、新手引导向导、应用内公告与可导出日志的反馈表单；主题、壁纸、界面不透明度、字号与 DPI 调节；八种界面语言；可随时关闭的极少量匿名遥测；并自带 WebView2，缺失时优雅降级。
 
 ## 下载
 
-Windows 10/11 —— 从 [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) 下载最新的 `WoWSP_<version>_x64-installer-webview2.exe`（安装器自带 WebView2）；GitHub 访问缓慢时可改用官网的 [下载页](https://wowsp.langyo.xyz/download)（内置加速镜像）。Android 版需从源码构建，见[构建指南](building.md)。
+Windows 10/11 —— 从 [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) 下载最新的 `WoWSP_<version>_x64-installer-webview2.exe`（安装器自带 WebView2）；GitHub 访问缓慢时可改用官网的 [下载页](https://wowsp.langyo.xyz/download)（内置加速镜像）。Android 版需从源码构建，见[构建指南](building.md)。只有在配置好发布签名身份（`ANDROID_KEYSTORE_*` secrets）后，release 才会附带精简版 arm64-v8a APK；未配置时 `android-apk` 作业照常构建，但只把 debug 风味的产物保存为 workflow artifact，绝不发布到 release。
 
 所有界面、所有语言下的截图都在[官网画廊](https://wowsp.langyo.xyz/#gallery)。
 
