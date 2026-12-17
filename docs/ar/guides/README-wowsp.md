@@ -48,7 +48,7 @@ WoWSP هو لوحة سطح مكتب للعبة **World of Warships** على نظ
 
 ## التحميل
 
-لأنظمة Windows 10/11 — حمّل أحدث إصدار من الملف `WoWSP_<version>_x64-installer-webview2.exe` من [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (مع تضمين WebView2)، أو استخدم [صفحة التحميل](https://wowsp.langyo.xyz/download) الداعمة للمرايا إذا كان الوصول إلى GitHub بطيئًا في منطقتك. أما نسخة Android فتُبنى من المصدر — راجع [دليل البناء](building.md). ولا تحمل الإصدارات ملف APK النحيف arm64-v8a إلا بعد تهيئة هوية توقيع الإصدار (أسرار `ANDROID_KEYSTORE_*`)؛ وبدونها يحتفظ وظيفة `android-apk` بنسخة بنكهة التصحيح كأثر سير عمل ولا تنشر شيئًا.
+لأنظمة Windows 10/11 — حمّل أحدث إصدار من الملف `WoWSP_<version>_x64-installer-webview2.exe` من [GitHub Releases](https://github.com/langyo/wowsp/releases/latest) (مع تضمين WebView2)، أو استخدم [صفحة التحميل](https://wowsp.langyo.xyz/download) الداعمة للمرايا إذا كان الوصول إلى GitHub بطيئًا في منطقتك. أما نسخة Android فتُبنى من المصدر — راجع [دليل البناء](building.md). ولا تحمل الإصدارات ملف APK النحيف arm64-v8a إلا بعد تهيئة هوية توقيع الإصدار (أسرار `ANDROID_KEYSTORE_*`)؛ وبدونها تحتفظ وظيفة `android-apk` بنسخة بنكهة التصحيح كأثر لسير العمل ولا تنشر شيئًا.
 
 لقطات شاشة لجميع الواجهات، وبكل لغات واجهة المستخدم، متاحة في [معرض الموقع](https://wowsp.langyo.xyz/#gallery).
 
