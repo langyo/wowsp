@@ -17,3 +17,11 @@ jiff.workspace = true
 # Workspace internal crates
 wowsp_replay_core.workspace = true
 wowsp_tauri_shared.workspace = true
+
+[dev-dependencies]
+# Synthetic replay containers for the decode-path tests: the fixture has to
+# encrypt exactly like the game (Blowfish ECB + XOR chain + zlib), so the
+# regression test exercises decode_battle's real wire path.
+blowfish.workspace = true
+byteorder.workspace = true
+flate2.workspace = true

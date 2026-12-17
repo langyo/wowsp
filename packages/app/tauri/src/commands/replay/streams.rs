@@ -65,10 +65,10 @@ pub(crate) fn decode_replay_file_decoded(
     let mut roster: Vec<VehicleEntry> = Vec::new();
     if let Some(json) = extract_descriptor_json(&bytes) {
         if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&json) {
-            client_version = raw
-                .get("clientVersionFromExe")
-                .and_then(|x| x.as_str())
-                .map(str::to_string);
+            // The raw comma form, the only projection the decoder's version
+            // tables parse (see client_version_for_decode).
+            client_version =
+                super::meta::client_version_for_decode(raw.get("clientVersionFromExe"));
             roster = roster_from_raw(path, &raw);
             for v in &roster {
                 // 0 is the degenerate "no shipId in the entry" default —
@@ -287,10 +287,10 @@ pub(crate) fn read_smoke_screens_sync(
     let mut client_version: Option<String> = None;
     if let Some(json) = extract_descriptor_json(&bytes) {
         if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&json) {
-            client_version = raw
-                .get("clientVersionFromExe")
-                .and_then(|x| x.as_str())
-                .map(str::to_string);
+            // The raw comma form, the only projection the decoder's version
+            // tables parse (see client_version_for_decode).
+            client_version =
+                super::meta::client_version_for_decode(raw.get("clientVersionFromExe"));
             for v in roster_from_raw(std::path::Path::new(path), &raw) {
                 if v.ship_id > 0 {
                     candidates.insert(v.ship_id as u32);
@@ -514,10 +514,10 @@ pub(super) fn live_snapshot_from_bytes(
     let mut roster: Vec<VehicleEntry> = Vec::new();
     if let Some(json) = extract_descriptor_json(bytes) {
         if let Ok(raw) = serde_json::from_str::<serde_json::Value>(&json) {
-            client_version = raw
-                .get("clientVersionFromExe")
-                .and_then(|x| x.as_str())
-                .map(str::to_string);
+            // The raw comma form, the only projection the decoder's version
+            // tables parse (see client_version_for_decode).
+            client_version =
+                super::meta::client_version_for_decode(raw.get("clientVersionFromExe"));
             roster = roster_from_raw(std::path::Path::new(path), &raw);
             if roster.is_empty() {
                 // The Lesta LIVE descriptor carries no roster at all (the

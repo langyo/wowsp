@@ -341,10 +341,8 @@ fn decode_snapshot(bytes: &[u8], path: &Path, fallback_key: &str) -> Option<Chat
     // fall through to the newest method table (the selector cannot parse
     // dots), which the 15.10 row exposed when the synthetic 15.8 fixture's
     // chat id stopped matching the newest-table assumption.
-    let client_version = raw
-        .get("clientVersionFromExe")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let client_version =
+        wowsp_replay_core::meta::client_version_for_decode(raw.get("clientVersionFromExe"));
     let roster = wowsp_replay_core::meta::roster_from_raw(path, &raw);
     let battle_key = raw
         .get("dateTime")
