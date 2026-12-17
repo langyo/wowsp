@@ -169,6 +169,7 @@ _lint-full:
     cargo fmt -p wowsp_tauri -p wowsp_tauri_shared -- --check
     cargo clippy -p wowsp_tauri -p wowsp_tauri_shared --lib --bins --no-deps -- -D warnings
     @python scripts/check_anyhow.py
+    @python scripts/check_rpc_parity.py
     {{PM}} -r lint
     @python scripts/check_i18n.py
     @python scripts/check_licenses.py

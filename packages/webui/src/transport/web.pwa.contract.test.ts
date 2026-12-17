@@ -16,13 +16,13 @@ describe("WebTransport: 404 is the host, not a failure", () => {
   it("classifies a 404 as HostUnsupportedError (an RpcError subclass)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"detail":"Not Found"}', { status: 404 })));
     try {
-      await new WebTransport().invoke("some_desktop_only_command", {});
+      await new WebTransport().invoke("quit_app", {});
       throw new Error("expected a rejection");
     } catch (e) {
       expect(e).toBeInstanceOf(HostUnsupportedError);
       expect(e).toBeInstanceOf(RpcError);
       expect((e as HostUnsupportedError).hostUnsupported).toBe(true);
-      expect((e as HostUnsupportedError).cmd).toBe("some_desktop_only_command");
+      expect((e as HostUnsupportedError).cmd).toBe("quit_app");
     }
   });
 
@@ -39,7 +39,7 @@ describe("WebTransport: 404 is the host, not a failure", () => {
         headers: { "content-type": "text/html; charset=utf-8" },
       }),
     ));
-    await expect(new WebTransport().invoke("some_desktop_only_command", {})).rejects.toBeInstanceOf(HostUnsupportedError);
+    await expect(new WebTransport().invoke("quit_app", {})).rejects.toBeInstanceOf(HostUnsupportedError);
   });
 
   it("a 200 with a genuinely malformed JSON API body stays a plain RpcError", async () => {
