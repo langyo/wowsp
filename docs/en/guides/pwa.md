@@ -100,7 +100,14 @@ Consequences for hosting:
 - 5 contract tests in `transport/web.pwa.contract.test.ts`: 404 →
   `HostUnsupportedError`; HTML 200 → the same; a malformed JSON API body →
   plain `RpcError`; the swallow precedes `reportUiError` in `main.ts`.
-- Full webui suite green after the change (396 files / 4420 tests).
+- 10 contract tests in `transport/sw.contract.test.ts`: the config is loaded
+  through Vite's own loader and both service-worker plugins are driven for
+  real (the build's `emitFile` name and bytes; the dev middleware's GET
+  `/sw.js` status, content type, `no-store` and pass-through), and a `vm`
+  harness over the compiled worker proves `/api`/`/gateway`/POST/cross-origin
+  are never intercepted, a cached asset revalidates in the background, and an
+  offline navigation falls back to the shell.
+- Full webui suite green after the change (396 files / 4423 tests).
 
 ## Not verified
 

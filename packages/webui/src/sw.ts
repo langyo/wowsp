@@ -23,13 +23,13 @@
  * is part of wiring the webui onto a host (docs/en/guides/pwa.md).
  */
 
-// `lib.webworker` types `self` as WorkerGlobalScope, but a service worker
-// runs in that class's service-worker subclass, and TypeScript ships no lib
-// for it (lib.webworker omits it exactly because it cannot both apply here
-// and to a dedicated worker). Declaring the two members and the three
-// events this file uses keeps the whole file assertion-free; the widening
-// is confined to tsconfig.sw.json, which compiles this file and nothing
-// else, and no dedicated worker is compiled by this package.
+// `lib.webworker` ships `ServiceWorkerGlobalScope` and its event map, but it
+// binds the global `self` to plain `WorkerGlobalScope`, so this file widens
+// the two classes with the service-worker members it actually calls (the
+// lib cannot swap `self` for one file). Declaring them keeps the whole file
+// assertion-free; the widening is confined to tsconfig.sw.json, which
+// compiles this file and nothing else, and no dedicated worker is compiled
+// by this package.
 // oxlint's no-unused-vars does not model declaration merging, so both halves
 // of the merge would read as dead declarations; they are not.
 // eslint-disable-next-line no-unused-vars

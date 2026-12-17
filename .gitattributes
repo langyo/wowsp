@@ -15,5 +15,3 @@
 # Environment type declarations (Vite auto-generated)
 **/env.d.ts          linguist-generated
 
-# Static template loaded by index.html (CSP forbids inline scripts)
-/packages/webui/src/res/*.js  linguist-generated
