@@ -6,7 +6,8 @@
 <!-- Every PR body must carry EXACTLY ONE structured `verify:` line in prose
      — the workspace merge gate parses it and refuses a body without one.
      The two shapes below carry a lane label so the comment itself never
-     reads as a record: copy the text AFTER the label onto its own line and
+     reads as a record: copy the text AFTER the label onto its own line,
+     unindented at column 0 (an indented record reads as a code block), and
      fill in your own values / 两个示例前的车道标签使注释本身不成记录，
      使用时把标签之后的内容单独成行并换成自己的数值:
 

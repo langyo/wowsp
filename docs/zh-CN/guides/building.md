@@ -73,7 +73,8 @@ deploy` 构建（Deploy Site 工作流在合并时自动做）；Vercel 适配�
 
 Android 版在装有下述工具链的机器上从源码构建。`ci.yml` 有一条 `android`
 cargo-check 通道（与该工作流的其他作业一样仅手动触发），`release.yml` 则会
-为每个 `v*` release 构建、签名精简版 APK 并挂到 release 上——见本节末尾的
+为每个 `v*` release 构建精简版 APK，仅在配置了 `ANDROID_KEYSTORE_*` 签名身份时
+才签名并挂到 release 上（否则只留一份 debug 版 APK 作为工作流产物）——见本节末尾的
 「CI 与发布」。
 
 **前置依赖**

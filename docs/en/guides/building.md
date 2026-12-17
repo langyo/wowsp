@@ -86,8 +86,10 @@ covered in `guides/self-host-gateway.md`.
 
 The Android edition builds from source on a machine with the toolchain
 below. `ci.yml` carries an `android` cargo-check lane (manual dispatch,
-like every job in that workflow), and `release.yml` builds, signs and
-attaches the slim APK to every `v*` release — see "CI and releases" at the
+like every job in that workflow), and `release.yml` builds the slim
+APK for every `v*` release, signing and attaching it only when the
+`ANDROID_KEYSTORE_*` signing identity is configured (otherwise a
+debug-flavored APK stays a workflow artifact) — see "CI and releases" at the
 end of this section.
 
 **Prerequisites**

@@ -113,8 +113,8 @@ Every unit of work follows this pattern:
      covers the **seam/body** — the cross-crate / cross-repo seams when one
      exists;
    - **any failed review restarts the count from zero**;
-   - pure documentation changes take the short lane: `doc_lint` plus **one**
-     review — a rule whose *meaning* changes is code.
+   - pure documentation changes take the short lane: `python scripts/check_docs.py`
+     plus **one** review — a rule whose *meaning* changes is code.
 3. **Commit** in gitmoji format.
 4. **Push** the branch.
 5. **Create the PR** with `gh pr create` (title follows §1) — for
@@ -304,8 +304,8 @@ Before submitting, the relevant subset of `just lint` (or scoped
   parses a structured `verify:` line out of the body (the shape lives in
   `.github/PULL_REQUEST_TEMPLATE.md`), so a PR without one is refused no
   matter how green the work is. It records the review rounds and their
-  counts, the severity tallies, the gate count and the head SHA the reviews
-  covered — code and documentation lanes both have a form; write the one
+  counts, the severity tallies, the gate count and (code lane) the head SHA
+  the reviews covered — code and documentation lanes each have a form; write the one
   that matches the change.
 - **PR numbers are captured from the `gh pr create` output, never guessed**:
   batched push → create → merge chains must merge the exact number the create
