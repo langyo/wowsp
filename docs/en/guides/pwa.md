@@ -95,20 +95,22 @@ Consequences for hosting:
 
 ## Verification done
 
-- `pnpm build` emits `dist/webui/sw.js` (2504 B, type-stripped from `src/sw.ts`)
+- `pnpm build` emits `dist/webui/sw.js` (2709 B, type-stripped from `src/sw.ts`; the oxc transform keeps comments, so the count moves with the header)
   and the rewritten manifest.
 - 5 contract tests in `transport/web.pwa.contract.test.ts`: 404 →
   `HostUnsupportedError`; HTML 200 → the same; a malformed JSON API body →
   plain `RpcError`; the swallow precedes `reportUiError` in `main.ts`.
-- 13 contract tests in `transport/sw.contract.test.ts`: the config is loaded
+- 15 contract tests in `transport/sw.contract.test.ts`: the config is loaded
   through Vite's own loader and both service-worker plugins are driven for
   real (the build's `emitFile` name and bytes; the dev middleware's GET
   `/sw.js` status, content type, `no-store` and pass-through), and a `vm`
   harness over the compiled worker proves `/api`/`/gateway`/POST/cross-origin
   are never intercepted, a cached asset revalidates in the background, an
-  offline navigation falls back to the shell, and install/activate precache
-  the shell list and retire only this app's stale caches.
-- Full webui suite green after the change (396 files / 4426 tests).
+  offline navigation falls back to the shell, a navigation with the network
+  up is answered from the network and cached, a non-OK asset response is
+  never cached, and install/activate precache the shell list and retire only
+  this app's stale caches.
+- Full webui suite green after the change (396 files / 4428 tests).
 
 ## Not verified
 

@@ -11,7 +11,7 @@
  * The config is loaded through Vite's own loader (it cannot be imported into
  * the app program — it belongs to the tsconfig.node.json project), and both
  * plugins are driven for real: the build plugin's emitFile is captured, the
- * dev middleware is handed a fake req/res. Without this file the @/api
+ * dev middleware is handed a fake req/res. Without this file the /api
  * exclusion, the dev route and the emitted path all had mutations the suite
  * did not notice.
  */
@@ -59,12 +59,13 @@ async function compiledWorker(): Promise<string> {
 describe("the service worker URL is pinned in all three places", () => {
   it("main.ts registers the dist-root /sw.js, only outside Tauri and in a secure context", () => {
     expect(mainSource).toContain('navigator.serviceWorker.register("/sw.js")');
-    // The call is live code, not a commented-out line: strip comments, then look.
-    const liveMain = mainSource.replace(/\/\/[^\n]*/g, "");
+    // The call and its guard are live code, not commented-out lines: strip
+    // line and block comments, then look.
+    const liveMain = mainSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
     expect(liveMain).toContain('navigator.serviceWorker.register("/sw.js")');
     // The registration guard: no worker inside the desktop/APK shells, and
     // none on an insecure origin (service workers require a secure context).
-    expect(mainSource).toContain('if (!isNative() && "serviceWorker" in navigator && window.isSecureContext) {');
+    expect(liveMain).toContain('if (!isNative() && "serviceWorker" in navigator && window.isSecureContext) {');
   });
 
   it("the build plugin emits the worker as the plain fileName sw.js", async () => {
@@ -177,6 +178,7 @@ interface WorkerHarness {
   readonly skippedWaiting: boolean;
   setCached: (url: string, value: Response) => void;
   failNetwork: (fail: boolean) => void;
+  setNetworkStatus: (status: number) => void;
 }
 
 async function bootWorker(): Promise<WorkerHarness> {
@@ -191,6 +193,7 @@ async function bootWorker(): Promise<WorkerHarness> {
   let skippedWaiting = false;
   const cached = new Map<string, Response>();
   let networkFails = false;
+  let networkStatus = 200;
   const keyOf = (key: unknown): string => {
     if (typeof key === "string") return key;
     if (key && typeof key === "object" && "url" in key) return String((key as { url: unknown }).url);
@@ -236,7 +239,7 @@ async function bootWorker(): Promise<WorkerHarness> {
       const url = typeof req === "string" ? req : String(req.url ?? "");
       fetched.push(url);
       if (networkFails) throw new TypeError("network down");
-      return new Response("network", { status: 200 });
+      return new Response("network", { status: networkStatus });
     },
   };
   vm.runInNewContext(code, sandbox);
@@ -250,6 +253,9 @@ async function bootWorker(): Promise<WorkerHarness> {
     setCached: (url, value) => cached.set(url, value),
     failNetwork: (fail) => {
       networkFails = fail;
+    },
+    setNetworkStatus: (status: number) => {
+      networkStatus = status;
     },
     get claimed() {
       return claimed;
@@ -352,6 +358,32 @@ describe("the compiled worker keeps live data live and the shell offline", () =>
     expect(response?.status).toBe(200);
     expect(worker.fetched).toEqual(["https://example.test/logo.webp"]);
     expect(worker.puts).toEqual(["wowsp-__WOWSP_BUILD_ID__:https://example.test/logo.webp"]);
+  });
+
+  it("answers a navigation from the network first and caches what it got", async () => {
+    const worker = await bootWorker();
+    worker.setCached("/", new Response("stale shell", { status: 200 }));
+    const { responded, response } = await dispatch(worker, {
+      method: "GET",
+      url: "https://example.test/port",
+      mode: "navigate",
+    });
+    expect(responded).toBe(true);
+    expect(await response?.text()).toBe("network");
+    expect(worker.fetched).toEqual(["https://example.test/port"]);
+    expect(worker.puts).toEqual(["wowsp-__WOWSP_BUILD_ID__:https://example.test/port"]);
+  });
+
+  it("serves a non-OK asset response without caching it", async () => {
+    const worker = await bootWorker();
+    worker.setNetworkStatus(404);
+    const { response } = await dispatch(worker, {
+      method: "GET",
+      url: "https://example.test/assets/missing.js",
+      mode: "cors",
+    });
+    expect(response?.status).toBe(404);
+    expect(worker.puts).toEqual([]);
   });
 
   it("falls back to the cached shell for an offline navigation", async () => {
