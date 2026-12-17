@@ -324,8 +324,10 @@ fn decode_battle(file: &ArchiveFile) -> anyhow::Result<BattleInsight> {
         .clone()
         .context("descriptor carries no matchGroup")?;
     // The RAW comma form: the decoder's version tables cannot parse the
-    // dot-numeric share-contract projection (client_version_from_raw), and a
-    // dot form silently switched off every version-gated decode here.
+    // dot-numeric share-contract projection (client_version_from_raw); with no
+    // version key the version-gated layouts fell back to their no-version
+    // defaults (newest method table; builds, arena state and state streams
+    // switched off).
     let client_version = client_version_for_decode(raw.get("clientVersionFromExe"));
     let stream = packet_stream_after_blocks(&bytes).context("locating the packet stream")?;
     // Roster shipIds join EntityCreate states to players; the candidate set
@@ -1385,5 +1387,147 @@ mod tests {
         assert!(parse_args(&unknown_flag).is_err());
         let missing_value: Vec<String> = vec!["scan".into(), "--archive".into()];
         assert!(parse_args(&missing_value).is_err());
+    }
+
+    // ── decode_battle: the client-version projection at the call site ────
+
+    /// WoWS's hardcoded replay Blowfish key (a public format constant, not a
+    /// credential) — the fixture encrypts exactly like the game so
+    /// decode_battle's real wire path is exercised.
+    const WOWS_BLOWFISH_KEY: [u8; 16] = [
+        0x29, 0xB7, 0xC9, 0x09, 0x38, 0x3F, 0x84, 0x88, 0xFA, 0x98, 0xEC, 0x4E, 0x13, 0x19, 0x79,
+        0xFB,
+    ];
+
+    fn wire_frame(ptype: u32, time: f32, payload: &[u8]) -> Vec<u8> {
+        let mut f = Vec::with_capacity(12 + payload.len());
+        f.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        f.extend_from_slice(&ptype.to_le_bytes());
+        f.extend_from_slice(&time.to_le_bytes());
+        f.extend_from_slice(payload);
+        f
+    }
+
+    fn hex_bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("valid hex"))
+            .collect()
+    }
+
+    /// Encrypt+compress a frame stream exactly like the game writes it
+    /// (zlib, then the inverse Blowfish/XOR chain behind the 8-byte marker).
+    /// Returns the packet stream that follows the descriptor block.
+    fn encrypt_stream(frames: &[u8]) -> Vec<u8> {
+        use blowfish::cipher::{Block, BlockCipherEncrypt, KeyInit};
+        use std::io::Write as _;
+
+        let mut plain = Vec::new();
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(&mut plain, flate2::Compression::default());
+        encoder.write_all(frames).expect("deflate synthetic frames");
+        encoder.finish().expect("finish synthetic zlib stream");
+
+        type WowsBlowfish = blowfish::Blowfish<byteorder::BigEndian>;
+        let cipher = WowsBlowfish::new_from_slice(&WOWS_BLOWFISH_KEY).unwrap();
+        let mut out = vec![0u8; 8];
+        let mut previous_plain = 0i64;
+        for chunk in plain.chunks(8) {
+            let mut block = [0u8; 8];
+            block[..chunk.len()].copy_from_slice(chunk);
+            let plain_value = i64::from_le_bytes(block);
+            let mixed = (plain_value ^ previous_plain).to_le_bytes();
+            let mut cipher_block: Block<WowsBlowfish> = mixed.into();
+            cipher.encrypt_block(&mut cipher_block);
+            let bytes: [u8; 8] = cipher_block.into();
+            out.extend_from_slice(&bytes);
+            previous_plain = plain_value;
+        }
+        out
+    }
+
+    /// One InteractiveZone (type 13, pre-14.5.0 layout) create payload: the
+    /// 38-byte fixed header plus a state carrying radius 180, team and cap
+    /// index 0 or 1 (the bytes the decoder's zone scans match).
+    fn zone_create(entity_id: i32, z: f32, team: i8, index: u8) -> Vec<u8> {
+        let mut p = Vec::new();
+        p.extend_from_slice(&entity_id.to_le_bytes());
+        p.extend_from_slice(&13i16.to_le_bytes()); // InteractiveZone, pre-14.5.0
+        p.extend_from_slice(&0i32.to_le_bytes()); // vehicle_id
+        p.extend_from_slice(&0i32.to_le_bytes()); // space_id
+        p.extend_from_slice(&100.0f32.to_le_bytes()); // x
+        p.extend_from_slice(&0.0f32.to_le_bytes()); // y
+        p.extend_from_slice(&z.to_le_bytes());
+        p.extend_from_slice(&[0u8; 12]); // direction
+        // componentsState packing: control-point signature + zero-length
+        // timer name + the point index; the team byte sits at offset 6.
+        let mut state = hex_bytes("650000000a00");
+        state.push(team as u8);
+        state.extend_from_slice(&hex_bytes(
+            "010902000300000004000034430500000000060000000000000000072346363546303242342e34413136444541442e37383146374139322e36453534313637380801b0c7e5ffffffffff0500000100000000ff00000101000034430000803f090100",
+        ));
+        let sig_at = state
+            .windows(9)
+            .position(|w| w == [0x01, 0xb0, 0xc7, 0xe5, 0xff, 0xff, 0xff, 0xff, 0xff])
+            .expect("fixture carries the control-point signature");
+        state[sig_at + 11] = index;
+        p.extend_from_slice(&state);
+        p
+    }
+
+    /// The bug this pins: decode_battle must hand decode_replay the RAW comma
+    /// form of clientVersionFromExe. A 14.4.0 replay's zone type is 13 — only
+    /// a parsed version selects that row; the dot form parses to no version
+    /// key and leaves the modern default (14), so the caps vanish. Reverting
+    /// the call site to client_version_from_raw makes this test fail.
+    #[test]
+    fn decode_battle_uses_the_raw_client_version_projection() {
+        let frames = [
+            zone_create(573670, 375.0, 0, 0),
+            zone_create(573669, -375.0, 1, 1),
+        ]
+        .iter()
+        .fold(Vec::new(), |mut acc, payload| {
+            acc.extend(wire_frame(0x05, 0.0, payload));
+            acc
+        });
+        let encrypted = encrypt_stream(&frames);
+        let descriptor = serde_json::json!({
+            "clientVersionFromExe": "14,4,0,12000000",
+            "mapDisplayName": "Synthetic Basin",
+            "matchGroup": "pvp",
+            "vehicles": [],
+        })
+        .to_string();
+        let mut container = Vec::new();
+        container.extend_from_slice(&wowsp_replay_core::meta::REPLAY_MAGIC);
+        container.extend_from_slice(&1u32.to_le_bytes());
+        container.extend_from_slice(&(descriptor.len() as u32).to_le_bytes());
+        container.extend_from_slice(descriptor.as_bytes());
+        container.extend_from_slice(&encrypted);
+
+        let dir =
+            std::env::temp_dir().join(format!("wowsp-corpus-decode-battle-{}", std::process::id()));
+        let raw = dir.join("raw");
+        std::fs::create_dir_all(&raw).expect("temp dir");
+        let path = raw.join("deadbeef.wowsreplay");
+        std::fs::write(&path, &container).expect("write fixture");
+        let file = ArchiveFile {
+            path: path.clone(),
+            sha: "deadbeef".into(),
+            ext: "wowsreplay".into(),
+        };
+        let insight = decode_battle(&file).expect("synthetic replay decodes");
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(insight.map, "Synthetic Basin");
+        assert_eq!(insight.mode, "pvp");
+        let caps = &insight.caps;
+        assert_eq!(caps.len(), 2, "pre-14.5.0 zones: {caps:?}");
+        assert_eq!(caps[0].index, 0);
+        assert_eq!(caps[0].team, Some(0));
+        assert_eq!(caps[0].radius, Some(180.0));
+        assert_eq!(caps[1].index, 1);
+        assert_eq!(caps[1].team, Some(1));
     }
 }

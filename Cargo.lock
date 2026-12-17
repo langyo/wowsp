@@ -5062,6 +5062,9 @@ name = "replay-corpus"
 version = "0.6.13"
 dependencies = [
  "anyhow",
+ "blowfish",
+ "byteorder",
+ "flate2",
  "jiff 0.2.46",
  "serde",
  "serde_json",

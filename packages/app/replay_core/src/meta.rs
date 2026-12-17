@@ -157,11 +157,12 @@ pub fn client_version_from_raw(value: Option<&serde_json::Value>) -> Option<Stri
 /// [`client_version_from_raw`] is a different projection — the dot-numeric
 /// form the replay-share contract compares — and must never reach the decoder:
 /// its selector splits on commas only, so a dot form parses to no version key
-/// and silently switches off every version-gated layout (the arena roster,
-/// the vehicle builds, the per-era method tables). That exact mix-up reached
-/// the replay-corpus tool and, before it, the live chat path; a value the
-/// decoder cannot parse is still passed through so the decoder's own
-/// "unparseable clientVersionFromExe" warning keeps firing.
+/// and every version-gated choice falls back to the no-version default (the
+/// newest method table; the arena roster, vehicle builds, gun/heat and state
+/// streams switched off). That exact mix-up reached the replay-corpus tool and,
+/// before it, the live chat path; a value the decoder cannot parse is still
+/// passed through so the decoder's own "unparseable clientVersionFromExe"
+/// warning keeps firing.
 pub fn client_version_for_decode(value: Option<&serde_json::Value>) -> Option<String> {
     value?.as_str().map(str::to_string)
 }
@@ -707,14 +708,20 @@ mod tests {
     fn client_version_projections_keep_their_wire_forms() {
         let raw = serde_json::json!({ "clientVersionFromExe": "15,10,0,13533378" });
         let value = raw.get("clientVersionFromExe");
-        assert_eq!(client_version_for_decode(value).as_deref(), Some("15,10,0,13533378"));
+        assert_eq!(
+            client_version_for_decode(value).as_deref(),
+            Some("15,10,0,13533378")
+        );
         assert_eq!(client_version_from_raw(value).as_deref(), Some("15.10.0"));
 
         // The decode projection must parse under the decoder's comma key.
         let key = client_version_for_decode(value).unwrap();
         let mut parts = key.split(',');
         let num = |p: Option<&str>| p.and_then(|s| s.trim().parse::<u32>().ok());
-        assert_eq!((num(parts.next()), num(parts.next()), num(parts.next())), (Some(15), Some(10), Some(0)));
+        assert_eq!(
+            (num(parts.next()), num(parts.next()), num(parts.next())),
+            (Some(15), Some(10), Some(0))
+        );
         // ...and the share-contract form is not mistakable for it.
         assert!(!client_version_from_raw(value).unwrap().contains(','));
     }
@@ -722,11 +729,20 @@ mod tests {
     #[test]
     fn client_version_projections_handle_missing_and_malformed_values() {
         assert_eq!(client_version_for_decode(None), None);
-        assert_eq!(client_version_for_decode(Some(&serde_json::json!(null))), None);
+        assert_eq!(
+            client_version_for_decode(Some(&serde_json::json!(null))),
+            None
+        );
         assert_eq!(client_version_from_raw(None), None);
         // An unparseable value still reaches the decoder so ITS warning fires.
         let raw = serde_json::json!({ "clientVersionFromExe": "not-a-version" });
-        assert_eq!(client_version_for_decode(raw.get("clientVersionFromExe")).as_deref(), Some("not-a-version"));
-        assert_eq!(client_version_from_raw(raw.get("clientVersionFromExe")), None);
+        assert_eq!(
+            client_version_for_decode(raw.get("clientVersionFromExe")).as_deref(),
+            Some("not-a-version")
+        );
+        assert_eq!(
+            client_version_from_raw(raw.get("clientVersionFromExe")),
+            None
+        );
     }
 }
