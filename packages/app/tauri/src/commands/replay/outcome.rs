@@ -12,13 +12,19 @@
 //!   inflate → walk for the BattleResults packet ONLY, no positions) —
 //!   under a per-call budget so one call never holds the blocking pool for
 //!   minutes; the paths it did not reach come back in `pending` for a
-//!   follow-up round, in their original order.
+//!   follow-up round, in their original order. A path that is not a replay
+//!   container (a renamed pick) is IGNORED — neither resolved nor pending —
+//!   so one odd path never poisons the whole call.
 //! * Every decode is cached in `replay-outcomes.json` under the AppData
 //!   root, keyed by absolute path and validated on the file's `len` +
 //!   `mtimeMs` — the same identity the local battle log's cache uses. A
 //!   file with NO results packet is cached as `null` (a NEGATIVE entry: a
 //!   replay whose recording stopped before settlement, or a torn / corrupt
-//!   container, is never decoded again) and answered as `truncated`.
+//!   container, is never decoded again) and answered as `truncated`. A
+//!   file that cannot be READ right now (a sharing violation, a deny-read
+//!   ACE) is `pending` and caches nothing — a transient lock must never
+//!   freeze into a verdict. Entries whose file vanished are pruned when
+//!   the cache is next written.
 //! * The listing loads the cache once per scan and attaches every hit to
 //!   its row ([`cached_outcome`]). The cache is DERIVED data (a replay's
 //!   payload is the truth): a damaged / foreign / stale-version file
@@ -30,7 +36,7 @@
 //! `wowsp_tauri_shared::replay_outcome_from_battle_results` — the single
 //! source every consumer reads.
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -125,6 +131,17 @@ impl OutcomeCache {
             },
         );
     }
+
+    /// Drop the entries whose file no longer exists. The cache is not a
+    /// history and every listing parses the whole file, so vanished replays
+    /// must not accumulate: one `metadata` per entry (local, cheap), run at
+    /// save time only. A merely unreadable file still stats, so it keeps
+    /// its entry; a temporarily unmounted folder loses its entries and
+    /// re-decodes once when it is back — derived data, never correctness.
+    pub(crate) fn prune_missing(&mut self) {
+        self.entries
+            .retain(|key, _| fs::metadata(Path::new(key)).is_ok());
+    }
 }
 
 /// The cache's path key — the replay's path exactly as the listing
@@ -217,12 +234,18 @@ pub(super) fn load_cache_for_listing() -> OutcomeCache {
 /// Decode one replay's outcome: bounded read → packet stream → the LIGHT
 /// BattleResults scan → the shared verdict rule. The descriptor supplies
 /// the raw client version (the legacy packet-id remap) and `battleDuration`
-/// (the timeout fallback's clock). No results packet → `truncated`.
-/// Errors only on an unreadable / oversized / undecodable container — the
-/// resolver caches those as truncated too, so a corrupt file is decoded
-/// once, not on every call.
+/// (the timeout fallback's clock). No results packet — or one whose body is
+/// not UTF-8 — is `truncated`; an unparseable results JSON is `unknown`.
+///
+/// Two error classes, which the resolver tells apart through
+/// [`is_io_error`]: an I/O failure on the file itself (a `std::io::Error`
+/// in the chain — a sharing violation, a deny-read ACE, the file vanishing
+/// mid-call) means "not readable right now" and is retried on a later
+/// call; every other error (no packet stream, the size ceiling, an
+/// undecodable stream) is a property of the file and is cached as
+/// truncated, so a corrupt file is decoded once, not on every call.
 fn decode_replay_outcome(path: &Path) -> Result<ReplayOutcome> {
-    let meta = fs::metadata(path).map_err(|e| anyhow!("read {}: {e}", path.display()))?;
+    let meta = fs::metadata(path).with_context(|| format!("read {}", path.display()))?;
     if meta.len() > MAX_DECODE_FILE_BYTES {
         return Err(anyhow!(
             "{}: {} bytes exceeds the {} MiB replay decode ceiling",
@@ -231,7 +254,7 @@ fn decode_replay_outcome(path: &Path) -> Result<ReplayOutcome> {
             MAX_DECODE_FILE_BYTES / (1024 * 1024)
         ));
     }
-    let bytes = fs::read(path).map_err(|e| anyhow!("read {}: {e}", path.display()))?;
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let stream = super::streams::packet_stream_after_blocks(&bytes).ok_or_else(|| {
         anyhow!(
             "{}: not a valid wowsreplay (no packet stream)",
@@ -246,6 +269,15 @@ fn decode_replay_outcome(path: &Path) -> Result<ReplayOutcome> {
             None => ReplayOutcome::truncated(),
         },
     )
+}
+
+/// Whether `error` is an I/O failure on the file itself — a
+/// `std::io::Error` anywhere in its chain — rather than a verdict about the
+/// container. The resolver keeps such a file pending instead of caching it.
+fn is_io_error(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.downcast_ref::<std::io::Error>().is_some())
 }
 
 /// The descriptor fields the scan and the verdict rule need: the raw
@@ -271,37 +303,30 @@ fn descriptor_fields(bytes: &[u8]) -> (Option<String>, Option<i64>) {
 // ── resolver ──────────────────────────────────────────────────────────────
 
 /// Whether `path` names a replay container of either client family (the
-/// compat registry's extension test, case-insensitive).
+/// compat registry's extension test, case-insensitive) — the resolver's
+/// admission test: anything else is ignored, never answered.
 fn is_replay_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(super::game_client::is_replay_extension)
 }
 
-/// Reject non-replay paths up front: invalid input is an error, never a
-/// "truncated" verdict (which would get cached as one).
-fn validate_paths(paths: &[String]) -> Result<()> {
-    for path in paths {
-        if !is_replay_path(Path::new(path)) {
-            return Err(anyhow!(
-                "invalid replay path (not a replay container): {path}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The resolver's pure core: answer `paths` in order — duplicates once —
-/// from `cache` or a fresh decode, upserting every fresh verdict. Returns
-/// the answer plus the number of fresh decodes it ran (so the caller saves
-/// the cache only when something changed).
+/// The resolver's pure core: answer `paths` in order — duplicates once,
+/// non-replay paths never — from `cache` or a fresh decode, upserting every
+/// fresh verdict. Returns the answer plus the number of verdicts it cached
+/// (so the caller saves the cache only when something changed).
 ///
-/// * a missing / unreadable file goes to `pending` and caches nothing (it
-///   may be a file the game is still writing);
+/// * a path that is not a replay container is IGNORED — neither resolved
+///   nor pending — so one odd path never poisons the whole call;
+/// * a missing / non-regular / unreadable file goes to `pending` and caches
+///   nothing (it may be a file the game is still writing, or one another
+///   process holds open): a stat failure here, or an I/O error out of the
+///   read itself ([`is_io_error`]);
 /// * a cache hit (a negative entry included) is resolved for free;
-/// * once `budget` fresh decodes ran — or the wall-clock stop passed with
-///   at least one decode done — the rest goes to `pending`, in order;
-/// * a decode error on a readable file (torn / corrupt) resolves as
+/// * once `budget` decode attempts ran — or the wall-clock stop passed with
+///   at least one attempt made — the rest goes to `pending`, in order;
+/// * any OTHER decode error on a readable file (no packet stream, the size
+///   ceiling, a torn / corrupt / undecodable stream) resolves as
 ///   `truncated` and is cached like any verdict.
 fn resolve_cached(
     cache: &mut OutcomeCache,
@@ -311,8 +336,15 @@ fn resolve_cached(
     let mut resolution = ReplayOutcomeResolution::default();
     let mut seen: HashSet<String> = HashSet::with_capacity(paths.len());
     let started = Instant::now();
-    let mut fresh = 0u32;
+    // Decode attempts (what the budget and the wall-clock stop count) vs
+    // the verdicts actually produced (what gets persisted).
+    let (mut attempted, mut fresh) = (0u32, 0u32);
     for path in paths {
+        // Not a replay container (a renamed pick, a stray file): not this
+        // command's business — ignored, neither resolved nor pending.
+        if !is_replay_path(Path::new(&path)) {
+            continue;
+        }
         if !seen.insert(path.clone()) {
             continue;
         }
@@ -337,14 +369,25 @@ fn resolve_cached(
             continue;
         }
         let out_of_budget =
-            fresh >= budget || (fresh >= 1 && started.elapsed() >= MAX_CALL_DURATION);
+            attempted >= budget || (attempted >= 1 && started.elapsed() >= MAX_CALL_DURATION);
         if out_of_budget {
             resolution.pending.push(path);
             continue;
         }
-        fresh += 1;
+        attempted += 1;
         let outcome = match decode_replay_outcome(file) {
             Ok(outcome) => outcome,
+            // Unreadable RIGHT NOW (sharing violation, deny-read ACE,
+            // vanished mid-call): nothing is cached, the next call retries.
+            Err(error) if is_io_error(&error) => {
+                tracing::debug!(
+                    path = %path,
+                    %error,
+                    "replay outcome: file unreadable — leaving it pending"
+                );
+                resolution.pending.push(path);
+                continue;
+            },
             Err(error) => {
                 tracing::debug!(
                     path = %path,
@@ -354,6 +397,7 @@ fn resolve_cached(
                 ReplayOutcome::truncated()
             },
         };
+        fresh += 1;
         // The negative entry: a truncated verdict is stored as `null`, so
         // a file without a results packet is never decoded again.
         let stored = (outcome.result != BattleOutcome::Truncated).then_some(outcome.clone());
@@ -380,7 +424,9 @@ fn resolve_in(paths: Vec<String>, budget: u32) -> Result<ReplayOutcomeResolution
 /// [`resolve_in`]'s core with the cache directory as a parameter — the
 /// injectable form the tests run against a temp dir instead of the real
 /// AppData root: load the cache, resolve, and write it back once when a
-/// decode changed it.
+/// decode changed it (pruning the entries of vanished files first — the
+/// cache is not a history). A failed write is warned about and the answer
+/// stands: the cache is derived data.
 fn resolve_in_dir(dir: &Path, paths: Vec<String>, budget: u32) -> Result<ReplayOutcomeResolution> {
     let _scan = OUTCOME_SCAN_GATE
         .lock()
@@ -388,6 +434,9 @@ fn resolve_in_dir(dir: &Path, paths: Vec<String>, budget: u32) -> Result<ReplayO
     let mut cache = load_cache_in(dir)?;
     let (resolution, fresh) = resolve_cached(&mut cache, paths, budget);
     if fresh > 0 {
+        // Not a history: drop the entries of files that vanished since the
+        // last write before persisting (one stat per entry, local).
+        cache.prune_missing();
         // Derived data — a failed write costs the next call its cache hits
         // but must never fail the answer.
         if let Err(error) = save_cache_in(dir, &cache) {
@@ -406,7 +455,8 @@ fn resolve_in_dir(dir: &Path, paths: Vec<String>, budget: u32) -> Result<ReplayO
 /// A missing / unreadable file is `pending` (nothing is cached for it); a
 /// readable file that decodes without a results packet — or fails to
 /// decode — is `truncated` and cached as such. A path that is not a replay
-/// container is rejected as invalid input before any work.
+/// container is ignored — neither resolved nor pending — so a renamed pick
+/// never fails the call.
 ///
 /// Async command + [`tokio::task::spawn_blocking`]: the file reads and the
 /// packet-stream decodes are blocking I/O that must never run on the UI
@@ -416,7 +466,6 @@ pub async fn resolve_replay_outcomes(
     paths: Vec<String>,
     budget: Option<u32>,
 ) -> CommandResult<ReplayOutcomeResolution> {
-    validate_paths(&paths)?;
     let budget = budget.unwrap_or(DEFAULT_DECODE_BUDGET);
     Ok(
         tokio::task::spawn_blocking(move || resolve_in(paths, budget))
@@ -840,29 +889,227 @@ mod tests {
         assert!(decode_replay_outcome(&junk).is_err());
     }
 
-    /// Only replay containers are accepted: anything else is invalid input,
-    /// rejected before a decode could cache a bogus truncated verdict.
+    /// Paths that are not replay containers are IGNORED — neither resolved
+    /// nor pending — so one odd path never poisons the whole call: a mixed
+    /// list resolves its valid paths and omits the odd ones; an all-invalid
+    /// list answers empty with no decode and no cache write.
     #[test]
-    fn resolver_rejects_non_replay_paths() {
-        assert!(validate_paths(&[]).is_ok());
-        assert!(
-            validate_paths(&[
-                r"C:\replays\a.wowsreplay".into(),
-                r"C:\replays\b.KORABLIREPLAY".into(),
-            ])
-            .is_ok()
-        );
-        for bad in [
+    fn resolver_ignores_non_replay_paths() {
+        let dir = TempDir::new("ignore");
+        let appdata = TempDir::new("ignore-appdata");
+        assert!(is_replay_path(Path::new(r"C:\replays\a.wowsreplay")));
+        assert!(is_replay_path(Path::new(r"C:\replays\b.KORABLIREPLAY")));
+        for odd in [
             r"C:\replays\notes.txt",
             r"C:\replays\tempArenaInfo.json",
             r"C:\replays\replay",
             "",
         ] {
-            let error = validate_paths(&[bad.to_string()]).expect_err("rejected");
-            assert!(
-                error.to_string().contains("not a replay container"),
-                "{bad:?}: {error}"
-            );
+            assert!(!is_replay_path(Path::new(odd)), "{odd:?}");
         }
+        // An all-invalid list: nothing to resolve, nothing pending, no
+        // decode attempted, no cache file.
+        let odd = vec![r"C:\replays\notes.txt".to_string(), String::new()];
+        let empty = resolve_in_dir(&appdata.0, odd, DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert!(empty.resolved.is_empty());
+        assert!(empty.pending.is_empty());
+        assert!(
+            !appdata.0.join(CACHE_FILE).exists(),
+            "no decode -> no cache write"
+        );
+        // A mixed list resolves its valid paths and omits the odd ones.
+        let won = dir.0.join("20261026_120000_won.wowsreplay");
+        write_replay(
+            &won,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let won_path = won.to_string_lossy().into_owned();
+        let mixed = vec![
+            r"C:\replays\notes.txt".to_string(),
+            won_path.clone(),
+            String::new(),
+        ];
+        let resolution = resolve_in_dir(&appdata.0, mixed, DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert_eq!(resolved_paths(&resolution), vec![won_path.clone()]);
+        assert!(resolution.pending.is_empty());
+        assert_eq!(resolution.resolved[0].outcome, win_by_points());
+    }
+
+    /// A file that stats but cannot be READ right now — here another
+    /// handle holds it sharing nothing — is pending and caches nothing: a
+    /// sharing violation must never freeze into a "truncated" verdict.
+    /// Once the handle is released the same call resolves it, which proves
+    /// the negative cache was not poisoned.
+    #[cfg(windows)]
+    #[test]
+    fn resolver_leaves_an_unreadable_file_pending_without_caching_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = TempDir::new("locked");
+        let appdata = TempDir::new("locked-appdata");
+        let locked = dir.0.join("20261026_120000_locked.wowsreplay");
+        write_replay(
+            &locked,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let path = locked.to_string_lossy().into_owned();
+
+        // Open for write and share NOTHING: a stat (attributes only) still
+        // succeeds, the read fails with a sharing violation.
+        let handle = fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0)
+            .open(&locked)
+            .expect("lock the replay");
+        let resolution = resolve_in_dir(&appdata.0, vec![path.clone()], 8).expect("resolve");
+        assert!(
+            resolution.resolved.is_empty(),
+            "an unreadable file is never answered: {:?}",
+            resolution.resolved
+        );
+        assert_eq!(resolution.pending, vec![path.clone()]);
+        assert!(
+            !appdata.0.join(CACHE_FILE).exists(),
+            "nothing decoded -> no cache write, so no negative entry either"
+        );
+        drop(handle);
+
+        let resolution = resolve_in_dir(&appdata.0, vec![path.clone()], 8).expect("resolve");
+        assert_eq!(
+            resolution.resolved,
+            vec![ReplayOutcomeResolved {
+                path,
+                outcome: win_by_points(),
+            }]
+        );
+        assert!(resolution.pending.is_empty());
+    }
+
+    /// The cache is pruned at save time: when the next decode writes the
+    /// file, the entries of replays that vanished are dropped — the
+    /// listing's per-scan parse never grows with deleted files. A call that
+    /// decodes nothing neither rewrites nor prunes the cache.
+    #[test]
+    fn cache_prunes_entries_of_vanished_files_at_save_time() {
+        let dir = TempDir::new("prune");
+        let appdata = TempDir::new("prune-appdata");
+        let mut files = Vec::new();
+        for name in [
+            "20261026_120000_a.wowsreplay",
+            "20261026_120001_b.wowsreplay",
+        ] {
+            let path = dir.0.join(name);
+            write_replay(
+                &path,
+                &descriptor(),
+                &results_frame(&battle_results_json(0, 8, 1000, false)),
+            );
+            files.push(path);
+        }
+        resolve_in_dir(&appdata.0, path_strings(&files), DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert_eq!(load_cache_in(&appdata.0).expect("reload").entries.len(), 2);
+
+        // `a` is deleted; resolving `c` is a fresh decode -> a save, which
+        // drops `a`'s entry and keeps `b`'s.
+        fs::remove_file(&files[0]).unwrap();
+        let c = dir.0.join("20261026_120002_c.wowsreplay");
+        write_replay(
+            &c,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let resolution = resolve_in_dir(
+            &appdata.0,
+            vec![c.to_string_lossy().into_owned()],
+            DEFAULT_DECODE_BUDGET,
+        )
+        .expect("resolve");
+        assert_eq!(
+            resolved_paths(&resolution),
+            vec![c.to_string_lossy().into_owned()]
+        );
+        let pruned = load_cache_in(&appdata.0).expect("reload");
+        assert_eq!(
+            pruned.entries.len(),
+            2,
+            "b and c survive; the deleted a is gone"
+        );
+        assert!(!pruned.entries.contains_key(&cache_key(&files[0])));
+        assert!(pruned.entries.contains_key(&cache_key(&files[1])));
+
+        // No fresh decode -> no save: `b` vanishing alone never rewrites
+        // the file (the next real save prunes it).
+        fs::remove_file(&files[1]).unwrap();
+        let gone = files[1].to_string_lossy().into_owned();
+        let resolution = resolve_in_dir(&appdata.0, vec![gone.clone()], 0).expect("resolve");
+        assert!(resolution.resolved.is_empty());
+        assert_eq!(resolution.pending, vec![gone]);
+        assert_eq!(load_cache_in(&appdata.0).expect("reload").entries.len(), 2);
+    }
+
+    /// A cache that cannot be written must not fail the answer: with the
+    /// cache directory replaced by a FILE the resolver still resolves and
+    /// merely answers uncached (the failed write is warned about) — the
+    /// next call pays the decode again instead of losing the verdict.
+    #[test]
+    fn resolver_still_answers_when_the_cache_cannot_be_written() {
+        let dir = TempDir::new("save-fail");
+        let holder = TempDir::new("save-fail-appdata");
+        let blocked = holder.0.join("blocked");
+        fs::write(&blocked, b"not a directory").unwrap();
+        let won = dir.0.join("20261026_120000_won.wowsreplay");
+        write_replay(
+            &won,
+            &descriptor(),
+            &results_frame(&battle_results_json(0, 8, 1000, false)),
+        );
+        let path = won.to_string_lossy().into_owned();
+
+        let resolution = resolve_in_dir(&blocked, vec![path.clone()], DEFAULT_DECODE_BUDGET)
+            .expect("the answer survives a failed cache write");
+        assert_eq!(
+            resolution.resolved,
+            vec![ReplayOutcomeResolved {
+                path: path.clone(),
+                outcome: win_by_points(),
+            }]
+        );
+        assert!(resolution.pending.is_empty());
+        // Nothing was persisted: a zero-budget call has nothing to answer
+        // from, and a budgeted one decodes again rather than failing.
+        let again = resolve_in_dir(&blocked, vec![path.clone()], 0).expect("resolve");
+        assert_eq!(again.pending, vec![path.clone()]);
+        let again = resolve_in_dir(&blocked, vec![path], DEFAULT_DECODE_BUDGET).expect("resolve");
+        assert_eq!(again.resolved[0].outcome, win_by_points());
+    }
+
+    /// A results packet whose body is not UTF-8 is no result at all — the
+    /// scan skips it and the replay resolves as truncated, never a panic or
+    /// a half-decoded verdict. A results JSON that parses but says nothing
+    /// (no `commonList`) resolves as unknown, as the contract pins.
+    #[test]
+    fn decode_replay_outcome_treats_a_non_utf8_results_body_as_truncated() {
+        let dir = TempDir::new("non-utf8");
+        let mut payload = 4u32.to_le_bytes().to_vec();
+        payload.extend_from_slice(&[0xff, 0xfe, 0xc3, 0x28]);
+        let replay = dir.0.join("20261026_120000_bad.wowsreplay");
+        write_replay(&replay, &descriptor(), &wire_frame(0x22, 735.0, &payload));
+        assert_eq!(
+            decode_replay_outcome(&replay).expect("decode"),
+            ReplayOutcome::truncated()
+        );
+
+        // A length prefix running past the payload yields an empty body:
+        // present but unparseable -> unknown.
+        let mut payload = 1_000u32.to_le_bytes().to_vec();
+        payload.extend_from_slice(b"{}");
+        let replay = dir.0.join("20261026_120001_short.wowsreplay");
+        write_replay(&replay, &descriptor(), &wire_frame(0x22, 735.0, &payload));
+        assert_eq!(
+            decode_replay_outcome(&replay).expect("decode"),
+            ReplayOutcome::unknown()
+        );
     }
 }

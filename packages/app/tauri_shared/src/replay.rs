@@ -280,13 +280,6 @@ const PLAYER_TEAM: usize = 6;
 /// `playersPublicInfo` row slot of "the ship was not destroyed".
 const PLAYER_SURVIVED: usize = 21;
 
-/// The client's `FINISH_TYPE` values the reason mapping understands;
-/// anything else (absent, `UNKNOWN` 0, FAILURE 4, TECHNICAL 5, a future
-/// value) is an unknown finish and falls through to the heuristic below.
-fn known_finish(finish: i64) -> bool {
-    matches!(finish, 1 | 2 | 3 | 8 | 9 | 10 | 11 | 12 | 13)
-}
-
 /// Derive the recording player's battle outcome from a BattleResults
 /// (0x22) JSON payload. `None` when the payload is unparseable or carries
 /// no `commonList` — nothing is guessed from a results packet that says
@@ -299,12 +292,15 @@ fn known_finish(finish: i64) -> bool {
 ///
 /// * reason = `finish` 1 → extermination, 2 → base, 3 → timeout,
 ///   8 | 12 | 13 → points, 9 → timeout, 10 → mission success,
-///   11 → mission failed, anything else → the fallback below;
+///   11 → mission failed; anything else (absent, `UNKNOWN` 0, FAILURE 4,
+///   TECHNICAL 5, a future value) is an unknown finish → the fallback below;
 /// * result = `finish` 10 → win, `finish` 11 → loss (operations always
 ///   report `winner == team`, so the mission verdict must come from the
 ///   finish type); else when `winner` and `team` are both a real team,
 ///   win iff `winner == team`; else a draw when `finish` is 3 or
 ///   `winner` is the draw marker 2; else unknown;
+/// * an [`BattleOutcome::Unknown`] result never carries a reason,
+///   whatever the finish type said — the list shows "unknown" plain;
 /// * fallback reason, only for an unknown finish on a win / loss: when
 ///   every listed row of the losing team is a non-survivor (at least one
 ///   such row), extermination; else when `commonList[8]` (elapsed) and
@@ -332,6 +328,9 @@ pub fn replay_outcome_from_battle_results(
             _ => BattleOutcome::Unknown,
         },
     };
+    if result == BattleOutcome::Unknown {
+        return Some(ReplayOutcome::unknown());
+    }
     let reason = match finish {
         Some(1) => Some(WinReason::Extermination),
         Some(2) => Some(WinReason::Base),
@@ -339,7 +338,7 @@ pub fn replay_outcome_from_battle_results(
         Some(8 | 12 | 13) => Some(WinReason::Points),
         Some(10) => Some(WinReason::MissionSuccess),
         Some(11) => Some(WinReason::MissionFailed),
-        Some(finish) if known_finish(finish) => None,
+        // Every other finish value is unknown to the mapping.
         _ => fallback_reason(object, result, winner, elapsed, battle_duration_secs),
     };
     Some(ReplayOutcome { result, reason })

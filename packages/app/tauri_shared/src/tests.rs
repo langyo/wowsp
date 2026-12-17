@@ -540,20 +540,14 @@ fn replay_outcome_from_results_draws_and_unknowns() {
             reason: Some(WinReason::Timeout)
         }
     );
-    // The winning team slot outside 0/1 (spectator / unset): the score
-    // finish is still reported, the result is not decidable.
+    // The winning team slot outside 0/1 (spectator / unset): unknown — and
+    // an unknown result carries NO reason, even behind a known finish type.
     let unknown = replay_outcome_from_battle_results(
         &battle_results_payload(7, 8, 600, &[(42, 0, true)]),
         None,
     )
     .unwrap();
-    assert_eq!(
-        unknown,
-        ReplayOutcome {
-            result: BattleOutcome::Unknown,
-            reason: Some(WinReason::Points)
-        }
-    );
+    assert_eq!(unknown, ReplayOutcome::unknown());
     // No recorder row at all: playersPublicInfo lists another account only.
     let unknown = replay_outcome_from_battle_results(
         &battle_results_payload(0, 0, 600, &[(77, 1, false)]),
