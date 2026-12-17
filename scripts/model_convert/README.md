@@ -46,6 +46,7 @@ The game install is auto-detected the same way WoWSP's desktop shell does it
 | `extract_wg_planes.py` | — (GameParams → tables) | appends the WG build's new airframes to `src/data/plane_types.json` + `plane_models.json` |
 | `bake_lesta_planes.py` | `export-model` (staged Lesta) | `GLB` under `packages/webui/src/res/models/planes/` (Lesta airframes) |
 | `bake_missing_ships.py` | (model-exporter) | backfills specific ship GLBs under `ships/` |
+| `extract_plane_forward.ts` | — (offline GLB orientation bake) | rows in `src/res/models/plane_forward.json` (the plane pool counter-rotates the −Z half) |
 
 ## Battle-effect models (planes / shells / torpedoes)
 

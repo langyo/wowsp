@@ -2,7 +2,7 @@ import vueSfc from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { readdirSync, rmSync, rmdirSync, readFileSync, statSync } from "fs";
 import { resolve } from "path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, transformWithOxc, type Plugin } from "vite";
 
 import UnoCSS from "unocss/vite";
 
@@ -255,9 +255,75 @@ function pruneResInsights(outDir: string): Plugin {
   };
 }
 
+// The PWA service worker (src/sw.ts) is the one script outside the bundler
+// graph: main.ts registers it by path (/sw.js) and the browser's update check
+// refetches it, so it must stay a classic worker script at a fixed URL. Vite
+// only transforms files that are imported or listed in the rollup input, and
+// publicDir would copy src/sw.ts verbatim (TypeScript the browser cannot run),
+// so these two plugins compile it through the same oxc transform Vite uses for
+// every other .ts: the build plugin emits sw.js at the dist root, the dev
+// plugin answers GET /sw.js from the same transform (no sw.js on disk). The
+// worker imports nothing, so it is type-stripped rather than bundled, and
+// tsconfig.sw.json checks it on its own under the WebWorker lib.
+function compileServiceWorker(pkgDir: string): Promise<string> {
+  const source = resolve(pkgDir, 'src/sw.ts');
+  return transformWithOxc(readFileSync(source, 'utf-8'), source).then((r) => r.code);
+}
+
+// Build half. `apply: 'build'` because serve mode has no bundle to emit into
+// and emitFile() there only logs a 'not vite-compatible' warning.
+function serviceWorkerBuildPlugin(pkgDir: string): Plugin {
+  return {
+    name: 'wowsp-service-worker-build',
+    apply: 'build',
+    async buildStart() {
+      // Emitted as a plain (unhashed) asset so the URL stays /sw.js. Rollup
+      // writes emitted assets after every plugin's buildStart, so
+      // cleanOutDirContents (also buildStart) cannot wipe it.
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: await compileServiceWorker(pkgDir) });
+    },
+  };
+}
+
+// Dev half: serve the same transform at GET /sw.js, so a dev session (and the
+// mocked browser harness) exercises the exact bytes a deploy would ship. The
+// response is no-store, matching the browser's service-worker update check —
+// a cached copy would hide edits to src/sw.ts for the whole session.
+function serviceWorkerDevPlugin(pkgDir: string): Plugin {
+  return {
+    name: 'wowsp-service-worker-dev',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== 'GET' || (req.url ?? '').split('?')[0] !== '/sw.js') {
+          next();
+          return;
+        }
+        compileServiceWorker(pkgDir).then(
+          (code) => {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(code);
+          },
+          (err: unknown) => {
+            // A transform failure must be a loud 500, not a silently missing
+            // worker that leaves the PWA on a stale shell.
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.end(err instanceof Error ? err.message : String(err));
+          },
+        );
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     cleanOutDirContents(resolve(pkgDir, '../../dist/webui')),
+    serviceWorkerBuildPlugin(pkgDir),
+    serviceWorkerDevPlugin(pkgDir),
     // See pruneResInsights above — the full corpus doc never ships inside a
     // binary; the res-pack update channel is its only rail.
     pruneResInsights(resolve(pkgDir, '../../dist/webui')),

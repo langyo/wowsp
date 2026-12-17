@@ -10,5 +10,9 @@
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts", "src/**/*.vue"],
+  // The PWA service worker is a WebWorker-global script, not a DOM module: it
+  // gets its own WebWorker lib + a `types: []` closure in tsconfig.sw.json,
+  // and mixing the two libs in one program is what breaks `self`.
+  "exclude": ["src/sw.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

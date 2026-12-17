@@ -30,12 +30,16 @@ asset protocol) cannot exist here and do not pretend to.
 2. **The manifest carries the product identity** (`src/res/site.webmanifest`:
    name, `#0078c8` brand color, `#0b1220` splash matching the loading
    screen) instead of the borrowed one it shipped with.
-3. **A service worker** (`src/res/sw.js`, copied to `dist/webui/sw.js` by
-   the publicDir): network-first for navigations and the hashed `/assets/*`
-   chunks (a deploy is picked up on the next load; the cache is the offline
-   fallback), stale-while-revalidate for icons/manifest/fonts, and `/api/*` +
-   `/gateway*` never cached. Registered from `main.ts` **only outside Tauri
-   and only in a secure context** — the APK and desktop shells never get one.
+3. **A service worker** (`src/sw.ts`, emitted as `dist/webui/sw.js` by the
+   Vite plugin in `vite.config.ts`): network-first for navigations (a deploy
+   is picked up on the next load; the cache is the offline fallback),
+   stale-while-revalidate for the hashed `/assets/*` chunks and
+   icons/manifest/fonts, and `/api/*` + `/gateway*` never cached. Registered
+   from `main.ts` **only outside Tauri and only in a secure context** — the
+   APK and desktop shells never get one. The worker is a classic script at a
+   fixed URL, so it stays outside the bundler graph: the plugin type-strips
+   it with vite's own oxc transform (build → the dist root, dev → `GET
+   /sw.js`), and `tsconfig.sw.json` type-checks it under the WebWorker lib.
 
 ## The structural blocker: root-absolute paths
 
@@ -91,11 +95,23 @@ Consequences for hosting:
 
 ## Verification done
 
-- `pnpm build` emits `dist/webui/sw.js` (2986 B) and the rewritten manifest.
+- `pnpm build` emits `dist/webui/sw.js` (2709 B, type-stripped from `src/sw.ts`; the oxc transform keeps body comments, so the count moves with the code)
+  and the rewritten manifest.
 - 5 contract tests in `transport/web.pwa.contract.test.ts`: 404 →
   `HostUnsupportedError`; HTML 200 → the same; a malformed JSON API body →
   plain `RpcError`; the swallow precedes `reportUiError` in `main.ts`.
-- Full webui suite green after the change (394 files / 4406 tests).
+- 16 contract tests in `transport/sw.contract.test.ts`: the config is loaded
+  through Vite's own loader and both service-worker plugins are driven for
+  real (the build's `emitFile` name and bytes; the dev middleware's GET
+  `/sw.js` status, content type, `no-store` and pass-through), and a `vm`
+  harness over the compiled worker proves `/api`/`/gateway`/POST/cross-origin
+  are never intercepted, a cached asset revalidates in the background, an
+  offline navigation falls back to the shell, a navigation with the network
+  up is answered from the network and cached, a non-OK asset response is
+  never cached (nor does a non-OK refresh overwrite a cached copy), and
+  install/activate precache the shell list and retire only this app's stale
+  caches.
+- Full webui suite green after the change (396 files / 4429 tests).
 
 ## Not verified
 
