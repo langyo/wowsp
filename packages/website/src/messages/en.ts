@@ -140,7 +140,7 @@ export default {
     },
     overlay: {
       title: "In-game overlay",
-      desc: "Installs as a mod that launches with the game. A transparent overlay shows both teams, visible only while you hold Tab",
+      desc: "Installs as a mod that works with the game. With WoWSP running, a transparent overlay shows both teams, visible only while you hold Tab",
     },
     stats: {
       title: "Stats & insights",

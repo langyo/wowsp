@@ -140,7 +140,7 @@ export default {
     },
     overlay: {
       title: "Superposición en juego",
-      desc: "Se instala como un mod que arranca con el juego. Una superposición transparente muestra ambos equipos solo mientras mantienes Tab",
+      desc: "Se instala como un mod que funciona con el juego. Con WoWSP en ejecución, una superposición transparente muestra ambos equipos solo mientras mantienes Tab",
     },
     stats: {
       title: "Estadísticas e insights",
