@@ -246,13 +246,14 @@ jobs:
           done
           if [ "$merged" -ne 1 ]; then
             # Environmental waiver (AGENTS.md §5.2/§8.2): a check that is
-            # still non-final after the whole ~40-minute budget -- the org
-            # self-hosted type-escapes node congestion again (2026-11-10..12:
-            # the reusable job sat QUEUED for days while every hosted job
-            # finished in minutes; its started_at is set even though no
-            # runner ever picked it up, so elapsed time is the only sound
-            # discriminator) -- while every check that DID conclude finished
-            # green and nothing failed. Any job that actually ran carries
+            # still non-final after the whole ~40-minute budget while every
+            # check that DID conclude finished green and nothing failed.
+            # History: the 2026-11-10..12 outage was the org self-hosted
+            # type-escapes node sitting QUEUED for days (its started_at was
+            # set even though no runner ever picked it up, so elapsed time
+            # is the only sound discriminator); that job now runs on a
+            # hosted runner, so a non-final check here is runner
+            # infrastructure of some other shape. Any job that actually runs carries
             # its own timeout-minutes (<= 30) and would have been marked
             # failed long before this budget expires, so a non-final check
             # here is by elimination a runner-infrastructure state. The
@@ -272,7 +273,7 @@ jobs:
               echo "::error::digest PR #$pr never merged and nothing outstanding -- state $(gh pr view "$pr" --json state --jq .state)?"
               exit 1
             fi
-            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** never left the queue after the full wait budget (self-hosted runner congestion). Every check that ran is green and nothing failed. Merging on the digest doc's own gates: the signed publish, the release-API asset byte-match, and the relay/versions jobs."
+            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** never left the queue after the full wait budget (runner infrastructure). Every check that ran is green and nothing failed. Merging on the digest doc's own gates: the signed publish, the release-API asset byte-match, and the relay/versions jobs."
             gh pr merge "$pr" --squash --delete-branch
           fi
           # Merge guard (the #1782 conflict resolution dropped the #1767

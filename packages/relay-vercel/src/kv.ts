@@ -73,8 +73,8 @@ async function upstashFetch(
 /** Shape check for a REST row (the pipeline form returns several). */
 function isRestResult(row: unknown): row is UpstashRestResult {
   if (typeof row !== "object" || row === null) return false;
-  const error = Reflect.get(row, "error");
-  return error === undefined || typeof error === "string";
+  if (!("error" in row)) return true;
+  return typeof row.error === "string";
 }
 
 function asRestResult(row: unknown): UpstashRestResult {
