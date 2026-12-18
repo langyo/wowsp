@@ -104,6 +104,21 @@ Key points:
 - The manifest is the truth: migrate, uninstall and rollback only need the
   manifest plus the install record — never the original package.
 
+**Reader validation (M10.1)**: `commands/mod_hub/package_manifest.rs` parses
+a manifest string or package directory into typed structs and collects every
+problem with its field path (`files[1].to`) instead of stopping at the first.
+`[mod]` requires non-empty `id`, `name`, a semver-ish `version`, one of the
+four categories, `license` and a non-empty `authors[]`; `[compat] game` must
+be a non-empty string (any value is accepted — evaluating the range against a
+game version is out of scope); `[[files]]` requires at least one entry whose
+`from`/`to` follow the mod_hub safe-relative-path policy (no absolute paths,
+drive letters, `..`/`.` components, empty segments, backslashes or control
+characters; a bare `from = "."` is the one allowed package-root spelling)
+and whose targets are unique (case-insensitively); `[hashes]`
+keys are safe relative paths and values 64 lowercase hex SHA-256 digests.
+`[preview] images`/`audio` stay optional, but listed paths are validated the
+same way.
+
 ### 2. Three install sources
 
 | Source | Form | Handling |
