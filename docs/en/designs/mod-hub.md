@@ -21,8 +21,9 @@ ModStation). Their shared problems:
   bulk of the ecosystem — float around forums and Discord with no hashes, no
   version declarations, no compatibility metadata.
 
-WoWSP already stepped into this space: the M6 mod installer drops a loader
-file into `res_mods/` to launch the overlay. The Mod Hub completes the job:
+WoWSP already stepped into this space: the M6 mod installer drops an
+overlay-loader mod into `res_mods/` (a file-bridge heartbeat — the PnFMods
+sandbox cannot launch the app; see 3.3). The Mod Hub completes the job:
 
 1. **Aslain-layout compatible**: write into `res_mods/<game_version>/`,
    coexisting peacefully with Aslain/ModStation installs;
@@ -42,7 +43,7 @@ file into `res_mods/` to launch the overlay. The Mod Hub completes the job:
 | --- | --- | --- |
 | Game install detection | `game_detect.rs` | Registry + Steam + Lesta + 360 → `<game_path>` |
 | Game version read | `game_detect.rs` | From `bin/<ver>/` or `version.xml` |
-| Mod file writing | `mod_install.rs` (M6) | Writes the overlay loader into `res_mods/<ver>/` |
+| Mod file writing | `mod_install.rs` (M6) | Writes the bundled PnFMods overlay loader (`PnFMods/WoWSPLoader/Main.py`) + the shared `PnFModsLoader.py` marker into `res_mods/<ver>/`; a file-bridge heartbeat only — see "3.3 The bundled overlay loader mod" |
 | Self-updater | tauri-updater | WoWSP's own update channel |
 
 ## Gap analysis
@@ -366,7 +367,7 @@ record`.
   installs) first rewinds the previous record — snapshots always point at
   VANILLA files and files dropped by the new version don't linger;
 - **Game guard**: every mutating command (catalog/local install, uninstall,
-  unit toggle, overlay stub) refuses to run while the game client process
+  unit toggle, overlay loader) refuses to run while the game client process
   is live, the same way Aslain's installer warns — mid-session writes tear
   half-loaded mods;
 - **Conflict policy**: later installs win, but the UI explicitly warns
@@ -559,7 +560,7 @@ shows installs elsewhere). Records written before per-client stamping
 installed on more than one client until reinstalled.
 
 All mutations (catalog install/uninstall, unit toggle/uninstall, and the
-overlay stub's install/uninstall) serialize through an async gate so
+overlay loader's install/uninstall) serialize through an async gate so
 parallel catalog installs can download simultaneously without interleaving
 ledger writes or file renames.
 
@@ -622,6 +623,51 @@ many-read/one-write, no parallel copy of the file can drift. The sections:
   whole-directory uninstall), and installing a catalog entry over a
   paired foreign copy is a REGISTRATION — the entry's manifest rows are
   cut, the files snapshotted, and the unit lands under WoWSP's ledger.
+
+#### 3.3 The bundled overlay loader mod (M6)
+
+The overlay window itself is the desktop app's (Tab-triggered capture,
+`commands/overlay/`), so the in-game side only has to prove that the game is
+running and publish what the user asked for. **No desktop reader of this
+loader's files ships yet** — this section documents the bridge contract a
+future integration consumes, not a wired feature. `mod_install.rs` installs a real
+PnFMods mod at `res_mods/PnFMods/WoWSPLoader/Main.py` (source:
+`packages/app/mod_templates/WoWSPLoader/Main.py`) and the shared 0-byte
+`PnFModsLoader.py` marker when the tree has none; uninstall removes only
+this mod's directory and, when nothing else needs it, the 0-byte marker a
+foreign pack never owns. The pre-rewrite layout (`res_mods/WoWSP.py` and
+`res_mods/PnFMods.py`) is removed on install/uninstall only when the file
+is byte-identical to the placeholder this app shipped (SHA-256 checked) — a
+foreign loader entry at either path, even one sharing the header line, is
+never touched. Pre-release twin bins receive the same mod entry; the same
+per-tree SHA-256 check cleans each twin's legacy files, and a twin's existing
+`PnFModsLoader.py` marker is never overwritten (only a missing one is
+filled).
+
+The mod's entire capability is a file bridge, deliberately:
+
+| File | Content |
+| --- | --- |
+| `heartbeat.json` | `{v, t, phase, overlay, launch}` — `t` is epoch milliseconds, `phase` is `port` or `battle`, `launch` is always `"unsupported"`; rewritten at load and every tick |
+| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}` — the durable capability verdict; written when the verdict changes (a failed write is retried on the next tick) |
+| `../../wowsp.toml` | the `[tools."overlay.loader"]` table is read on every tick: `enabled` sets `overlay` (1/0), `heartbeat_seconds` sets the port tick cadence (clamped 1–30 s); `launch` is the installer's capability record, not a loader input. WoWSP seeds the defaults without overwriting hand edits |
+
+It CANNOT launch WoWSP. The PnFMods sandbox has no process-launch API:
+imports are allowlisted (`import time` is the only one this mod uses),
+builtins are whitelisted (no `globals`/`eval`/`int`/`str`/exception classes
+on Lesta), and `subprocess`/`threading` do not exist there. The loader says
+so in both bridge files and in its log line rather than faking a launcher.
+The auto-launch half of M6 is therefore blocked on a sandbox-provided hook
+or a launcher outside the game; until then the user starts WoWSP normally.
+
+`scripts/check_overlay_loader.py` (CI: "Overlay loader sandbox
+conformance"; `just check-overlay-loader`) execs the shipped file under the
+same crippled builtins set as the in-game probe and drives load → tick →
+battle → quit, asserting both bridge files, the config read, the re-armed
+callback cadence and an import allowlist. The `cargo test -p wowsp_tauri
+mod_install` suite covers install/uninstall, exact legacy cleanup, the
+shared-marker rules and a pre-release twin fixture.
+
 
 ### 4. Version migration & compatibility confirmation
 

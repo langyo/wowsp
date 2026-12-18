@@ -13,7 +13,7 @@
 - **版本更新即翻车**：游戏一升级，`res_mods/` 目录结构变化，插件需要手工搬运、逐个人工确认；
 - **内容分发靠网盘**：皮肤、语音包这类"大头"内容散落在贴吧、网盘与 Discord，无哈希、无版本声明、无兼容性元数据。
 
-WoWSP 已经踩进了这个领域——M6 的 Mod 安装器会往 `res_mods/` 写一个加载器文件来拉起悬浮面板。Mod Hub 的目标是把这件事做全：
+WoWSP 已经踩进了这个领域——M6 的 Mod 安装器会往 `res_mods/` 写入悬浮面板加载器模组（文件桥心跳；PnFMods 沙箱无法拉起应用，见 3.3）。Mod Hub 的目标是把这件事做全：
 
 1. **兼容 Aslain 的布局约定**：写入 `res_mods/<游戏版本>/`，与 Aslain/ModStation 共存不打架；
 2. **以 GitHub Discussions 为发布与分发渠道**：作者发资源帖（模板化），索引器聚合为目录，官网与应用内共用；
@@ -27,7 +27,7 @@ WoWSP 已经踩进了这个领域——M6 的 Mod 安装器会往 `res_mods/` �
 | --- | --- | --- |
 | 游戏安装检测 | `game_detect.rs` | 注册表 + Steam + Lesta + 360，得到 `<game_path>` |
 | 游戏版本读取 | `game_detect.rs` | 从 `bin/<ver>/` 或 `version.xml` 得到当前版本号 |
-| Mod 写入 | `mod_install.rs`（M6） | 向 `res_mods/<ver>/` 写入悬浮面板加载器 |
+| Mod 写入 | `mod_install.rs`（M6） | 向 `res_mods/<ver>/` 写入内置 PnFMods 悬浮面板加载器（`PnFMods/WoWSPLoader/Main.py`）与共享 `PnFModsLoader.py` 标记；仅文件桥心跳，见 3.3 |
 | 自动更新 | tauri-updater | WoWSP 自身的更新通道 |
 
 ## 差距分析（还缺什么）
@@ -302,6 +302,40 @@ asset-preview 样式。
   （Aslain 行走与本地单元相同的启停/卸载通道，并同步删除整合包清单行；ModStation
   目录树走专用的整目录卸载）；在配对的目录条目上重装即「注册」——切掉该条目的
   清单行、快照原文件，单元从此归 WoWSP 台账管理。
+
+#### 3.3 内置悬浮面板加载器模组（M6）
+
+悬浮面板窗口本身属于桌面端（Tab 触发截取，见 `commands/overlay/`），因此游戏内一侧只需
+证明游戏正在运行并公布用户想要的模式。**桌面端尚未接入读取该加载器文件的消费者**——
+本节记录的是未来集成使用的桥接契约，不是已接线功能。`mod_install.rs` 安装一个真实的 PnFMods 模组：
+`res_mods/PnFMods/WoWSPLoader/Main.py`（源文件为
+`packages/app/mod_templates/WoWSPLoader/Main.py`）；树中缺少共享的 0 字节
+`PnFModsLoader.py` 标记时会补上。卸载只移除该模组目录，并在没有其他 PnF 模组依赖时
+移除自家 0 字节标记（外来整合包创建的标记永不覆盖）。旧版占位布局（`res_mods/WoWSP.py`
+与 `res_mods/PnFMods.py`）会在安装/卸载时清理，但仅当文件与本应用发布过的占位字节完全一致
+（SHA-256 校验）——同一路径上的外来加载器条目（哪怕开头相同）不动。预发布双胞胎版本同样
+收到模组条目，并在各自的树内用相同的 SHA-256 校验清理旧文件；双胞胎已有的
+`PnFModsLoader.py` 标记永不覆盖（仅补缺失的）。
+
+加载器的全部能力刻意只有文件桥：
+
+| 文件 | 内容 |
+| --- | --- |
+| `heartbeat.json` | `{v, t, phase, overlay, launch}`——`t` 为毫秒时间戳，`phase` 为 `port` 或 `battle`，`launch` 恒为 `"unsupported"`；加载时立刻写，之后每个 tick 重写 |
+| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}`——持久的能力声明；判定变化时写入（写失败会在下一 tick 重试） |
+| `../../wowsp.toml` | 每个 tick 读取 `[tools."overlay.loader"]` 表：`enabled` 决定 `overlay`（1/0），`heartbeat_seconds` 决定港内 tick 间隔（钳制 1–30 秒）；`launch` 是安装器的能力记录，加载器不读取。WoWSP 只补默认值，不覆盖手工修改 |
+
+它**无法**拉起 WoWSP。PnFMods 沙箱没有进程启动 API：导入白名单（本模组仅用
+`import time`），内置函数亦为白名单（Lesta 上连 `globals`/`eval`/`int`/`str`/异常类都不在），
+`subprocess`/`threading` 也不存在。加载器在两份桥文件和日志行里如实写明这一点，而不伪装
+启动器。因此 M6 的自动拉起仍被阻塞在沙箱提供的钩子（或游戏外的启动器）上；在此之前由用户
+正常启动 WoWSP。
+
+`scripts/check_overlay_loader.py`（CI 步骤「Overlay loader sandbox conformance」；
+`just check-overlay-loader`）用与游戏内探针相同的残缺内置函数集执行发布文件，驱动
+加载 → tick → 战斗 → 退出，校验两份桥文件、配置读取、回调重新调度节奏与导入白名单。
+`cargo test -p wowsp_tauri mod_install` 覆盖安装/卸载、按字节精确匹配的旧布局清理、共享
+标记规则与预发布双胞胎夹具。
 
 ### 4. 版本迁移与兼容性确认
 

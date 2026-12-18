@@ -149,6 +149,12 @@ jobs:
         # Lesta ModsAPI whitelist bit twice in the field) and drives a
         # full battle; fails on any NameError degradation.
         run: python scripts/check_ingame_plugin.py
+      - name: Overlay loader sandbox conformance
+        # Execs the bundled PnFMods overlay loader under the same crippled
+        # builtins set; drives load -> battle -> quit and asserts the
+        # heartbeat.json/status.json bridge plus the [tools."overlay.loader"]
+        # table read.
+        run: python scripts/check_overlay_loader.py --self-test
       - name: Price catalog fill self-test
         # Hermetic proof of the capture->chain join/fill: the probe's
         # server-synced price_catalog.json feeds the per-module XP/credits and
