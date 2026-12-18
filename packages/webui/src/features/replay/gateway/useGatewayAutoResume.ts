@@ -46,6 +46,10 @@ export function useGatewayAutoResume(): void {
           if (!r || done) return;
           done = true;
           stop?.();
+          // A user who already toggled the service (or any other phase
+          // transition) since the boot snapshot owns the publisher now:
+          // never start a second session over it.
+          if (gateway.pubPhase !== bootPhase) return;
           if (!shouldAutoResume({ enabled: gateway.config.enabled, phase: bootPhase, route: r }))
             return;
           // A captcha demand is the expected path: the store receives the
