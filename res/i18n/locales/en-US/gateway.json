@@ -57,6 +57,7 @@
   "hostPresenceOnline": "Desktop online",
   "hostPresenceOffline": "Desktop offline",
   "hostPresenceUnknown": "Desktop status pending",
+  "lastSyncAt": "Last sync received {time}",
   "heroEndedTitle": "Battle over",
   "heroNoRoute": "No account yet — bind one under Settings → Accounts, then come back to connect.",
   "captchaSheetTitle": "Human verification",

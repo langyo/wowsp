@@ -57,6 +57,7 @@
   "hostPresenceOnline": "電腦端在線",
   "hostPresenceOffline": "電腦端離線",
   "hostPresenceUnknown": "等待電腦端狀態",
+  "lastSyncAt": "最近收到同步：{time}",
   "heroEndedTitle": "對局已結束",
   "heroNoRoute": "還沒有可用帳號——請先在 設定 → 帳戶 綁定一個帳號，再回來連接。",
   "captchaSheetTitle": "人機驗證",

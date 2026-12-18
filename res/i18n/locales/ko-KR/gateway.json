@@ -57,6 +57,7 @@
   "hostPresenceOnline": "PC 온라인",
   "hostPresenceOffline": "PC 오프라인",
   "hostPresenceUnknown": "PC 상태 대기 중",
+  "lastSyncAt": "마지막 동기화 수신: {time}",
   "heroEndedTitle": "전투 종료",
   "heroNoRoute": "사용 가능한 계정이 없습니다 — 설정 → 계정에서 계정을 연결한 뒤 다시 연결해 주세요.",
   "captchaSheetTitle": "본인 인증",

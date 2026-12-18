@@ -57,6 +57,7 @@
   "hostPresenceOnline": "Equipo en línea",
   "hostPresenceOffline": "Equipo sin conexión",
   "hostPresenceUnknown": "Esperando el estado del equipo",
+  "lastSyncAt": "Última sincronización recibida: {time}",
   "heroEndedTitle": "Batalla terminada",
   "heroNoRoute": "Aún no hay cuenta — vincula una en Ajustes → Cuentas y vuelve para conectar.",
   "captchaSheetTitle": "Verificación humana",

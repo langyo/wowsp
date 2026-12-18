@@ -124,6 +124,23 @@ export default defineComponent({
       }
     });
 
+    /** The phone's local receipt of the last accepted frame — the
+     *  "we are actually receiving" proof the user can check during a live
+     *  test. Null until the first frame arrives in this subscribe pass. */
+    const lastReceipt = computed(() => {
+      const ms = gateway.lastEventAt;
+      if (ms == null) return null;
+      try {
+        return new Date(ms).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+      } catch {
+        return new Date(ms).toISOString().slice(11, 19);
+      }
+    });
+
     /** The dial is visibly in flight while the handshake runs or the
      *  socket phase machine is resolving/connecting — the link art then
      *  animates and a busy line rides under the hint. */
@@ -216,6 +233,12 @@ export default defineComponent({
             ) : null}
           </div>
         </div>
+
+        {lastReceipt.value ? (
+          <p class="gateway-live__receipt" data-last-event-at={gateway.lastEventAt ?? undefined}>
+            {t("gateway.lastSyncAt", { time: lastReceipt.value })}
+          </p>
+        ) : null}
 
         {live.inlineErrorText.value ? (
           <p class="gateway-live__error">{live.inlineErrorText.value}</p>

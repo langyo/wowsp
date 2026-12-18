@@ -57,6 +57,7 @@
   "hostPresenceOnline": "电脑端在线",
   "hostPresenceOffline": "电脑端离线",
   "hostPresenceUnknown": "等待电脑端状态",
+  "lastSyncAt": "最近收到同步：{time}",
   "heroEndedTitle": "对局已结束",
   "heroNoRoute": "还没有可用账号——请先在 设置 → 账户 绑定一个账号，再回来连接。",
   "captchaSheetTitle": "人机验证",

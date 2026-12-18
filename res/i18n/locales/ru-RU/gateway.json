@@ -57,6 +57,7 @@
   "hostPresenceOnline": "Компьютер в сети",
   "hostPresenceOffline": "Компьютер не в сети",
   "hostPresenceUnknown": "Ожидание состояния компьютера",
+  "lastSyncAt": "Последняя синхронизация: {time}",
   "heroEndedTitle": "Бой окончен",
   "heroNoRoute": "Нет доступного аккаунта — привяжите его в разделе Настройки → Аккаунты, затем вернитесь к подключению.",
   "captchaSheetTitle": "Проверка",

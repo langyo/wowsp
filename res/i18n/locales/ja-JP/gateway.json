@@ -57,6 +57,7 @@
   "hostPresenceOnline": "PC オンライン",
   "hostPresenceOffline": "PC オフライン",
   "hostPresenceUnknown": "PC の状態を待機中",
+  "lastSyncAt": "最終受信時刻：{time}",
   "heroEndedTitle": "対局終了",
   "heroNoRoute": "利用できるアカウントがありません — 設定 → アカウント で紐付けてから接続してください。",
   "captchaSheetTitle": "本人認証",

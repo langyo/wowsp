@@ -57,6 +57,7 @@
   "hostPresenceOnline": "Ordinateur en ligne",
   "hostPresenceOffline": "Ordinateur hors ligne",
   "hostPresenceUnknown": "En attente de l'état de l'ordinateur",
+  "lastSyncAt": "Dernière synchronisation reçue : {time}",
   "heroEndedTitle": "Bataille terminée",
   "heroNoRoute": "Aucun compte disponible — associez-en un dans Paramètres → Comptes, puis revenez vous connecter.",
   "captchaSheetTitle": "Vérification humaine",

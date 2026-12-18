@@ -148,10 +148,14 @@ export const useGatewayStore = defineStore("gateway", () => {
   const battleEnded = ref(false);
   /** Desktop presence on the channel (null before the first host frame). */
   const hostOnline = ref<boolean | null>(null);
+  /** Wall-clock ms of the last accepted gateway frame — the phone's local
+   *  "we are actually receiving sync" receipt (shown by the live view). */
+  const lastEventAt = ref<number | null>(null);
 
   function applyBattleEvent(raw: unknown): void {
     const frame = parseGatewayBattleEvent(raw);
     if (!frame) return;
+    lastEventAt.value = Date.now();
     if (frame.type === "battle") {
       battle.value = frame;
       battleEnded.value = false;
@@ -167,6 +171,7 @@ export const useGatewayStore = defineStore("gateway", () => {
     battle.value = null;
     battleEnded.value = false;
     hostOnline.value = null;
+    lastEventAt.value = null;
   }
 
   // ── publish socket (desktop) ───────────────────────────────────────────
@@ -241,6 +246,7 @@ export const useGatewayStore = defineStore("gateway", () => {
       // the desktop, so the waiting screen must not keep claiming it is
       // online (or offline) after the user disconnects.
       hostOnline.value = null;
+      lastEventAt.value = null;
     }
   }
 
@@ -377,6 +383,7 @@ export const useGatewayStore = defineStore("gateway", () => {
     battle,
     battleEnded,
     hostOnline,
+    lastEventAt,
     clearBattle,
     // selfhost wizard (desktop)
     selfhostEnv,

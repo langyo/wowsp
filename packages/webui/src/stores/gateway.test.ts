@@ -229,6 +229,20 @@ describe("battle frames", () => {
     expect(gateway.hostOnline).toBe(false);
   });
 
+  it("records the local receipt time of the last accepted frame", () => {
+    const gateway = useGatewayStore();
+    expect(gateway.lastEventAt).toBeNull();
+    emitBattle(battleFrame());
+    expect(gateway.lastEventAt).toBeTypeOf("number");
+    const first = gateway.lastEventAt;
+    emitBattle({ type: "nope" });
+    expect(gateway.lastEventAt).toBe(first); // malformed frames are not receipts
+    emitBattle({ type: "host", online: true });
+    expect(gateway.lastEventAt).toBeGreaterThanOrEqual(first as number);
+    gateway.clearBattle();
+    expect(gateway.lastEventAt).toBeNull();
+  });
+
   it("ignores malformed frames instead of throwing", () => {
     const gateway = useGatewayStore();
     emitBattle({ type: "nope" });

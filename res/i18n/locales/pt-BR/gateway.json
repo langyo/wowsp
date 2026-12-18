@@ -57,6 +57,7 @@
   "hostPresenceOnline": "Computador online",
   "hostPresenceOffline": "Computador offline",
   "hostPresenceUnknown": "Aguardando o status do computador",
+  "lastSyncAt": "Última sincronização recebida: {time}",
   "heroEndedTitle": "Battle over",
   "heroNoRoute": "No account yet — bind one under Settings → Accounts, then come back to connect.",
   "captchaSheetTitle": "Human verification",
