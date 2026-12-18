@@ -67,22 +67,20 @@ fn is_placeholder(path: &Path, sha256: &str) -> bool {
     hex::encode(hasher.finalize()) == sha256
 }
 
-/// Remove the exact legacy placeholders from ONE res_mods tree. Returns the
-/// rel paths that were actually removed. Applied to the live tree AND to
-/// every pre-release twin individually, so a foreign file that merely
-/// shares a name in a twin is never deleted blind by `mirror_removed`.
-fn remove_legacy_files(dir: &Path) -> Vec<String> {
-    let mut removed = Vec::new();
+/// Remove the exact legacy placeholders from ONE res_mods tree. Applied to
+/// the live tree AND to every pre-release twin individually, so a foreign
+/// file that merely shares a name in a twin is never deleted blind by
+/// `mirror_removed`.
+fn remove_legacy_files(dir: &Path) {
     for (name, sha256) in [
         ("WoWSP.py", LEGACY_WOWSP_SHA256),
         ("PnFMods.py", LEGACY_PNFMODS_SHA256),
     ] {
         let path = dir.join(name);
-        if is_placeholder(&path, sha256) && fs::remove_file(&path).is_ok() {
-            removed.push(name.to_string());
+        if is_placeholder(&path, sha256) {
+            let _ = fs::remove_file(&path);
         }
     }
-    removed
 }
 
 /// Clean the exact legacy placeholders from the live tree and every
@@ -410,6 +408,34 @@ mod tests {
         assert_eq!(
             fs::read_to_string(twin.join(LOADER_MARKER)).unwrap(),
             "foreign twin marker"
+        );
+        cleanup(&root);
+    }
+
+    #[test]
+    fn preload_twins_shed_only_our_exact_legacy_placeholders() {
+        let Some(root) = preload_root("preload_legacy") else {
+            return;
+        };
+        let live = res_mods_dir(&root).unwrap();
+        let twin = Path::new(&root).join("bin/200/res_mods");
+        fs::create_dir_all(&live).unwrap();
+        fs::create_dir_all(&twin).unwrap();
+        fs::write(live.join("WoWSP.py"), LEGACY_WOWSP_BODY).unwrap();
+        fs::write(live.join("PnFMods.py"), LEGACY_PNFMODS_BODY).unwrap();
+        fs::write(twin.join("WoWSP.py"), LEGACY_WOWSP_BODY).unwrap();
+        fs::write(twin.join("PnFMods.py"), LEGACY_PNFMODS_BODY).unwrap();
+
+        tauri::async_runtime::block_on(install_overlay_mod(root.clone())).unwrap();
+        assert!(!live.join("WoWSP.py").exists());
+        assert!(!live.join("PnFMods.py").exists());
+        assert!(
+            !twin.join("WoWSP.py").exists(),
+            "a twin's exact legacy WoWSP.py must go with the live copy"
+        );
+        assert!(
+            !twin.join("PnFMods.py").exists(),
+            "a twin's exact legacy PnFMods.py must go with the live copy"
         );
         cleanup(&root);
     }

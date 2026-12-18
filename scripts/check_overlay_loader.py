@@ -24,10 +24,10 @@ desktop consumer reads:
   - no NameError escapes: every failure path stays inside the mod (the
     callback exceptions would be silent in the real client).
 
-With `--self-test`, five deliberate mutants (double re-arm, constant interval,
-constant overlay bit, hardcoded status cadence, broken upper clamp) are run
-through the same harness and must be rejected — guarding the harness itself
-against a silent false pass.
+With `--self-test`, six deliberate mutants (double re-arm, constant interval,
+constant overlay bit, hardcoded status cadence, broken upper clamp, broken
+lower clamp) are run through the same harness and must be rejected —
+guarding the harness itself against a silent false pass.
 
 Run:  python scripts/check_overlay_loader.py [--self-test] [path/to/Main.py]
 Exit: 0 = pass; 1 = a fatal gap (printed with the exact missing name).
@@ -366,15 +366,17 @@ def expected_overlay(manifest):
 def expected_interval(manifest):
     """Port callback interval: configured seconds clamped to 1..30 (default 2)."""
     value = manifest_value(manifest, "heartbeat_seconds")
-    if value is None or value < 1:
+    if value is None:
         return 2
+    if value < 1:
+        return 1
     if value > 30:
         return 30
     return value
 
 
 def self_test(loader_src, failures):
-    """A few key mutants the harness must reject (guards against a false pass)."""
+    """Five key mutants the harness must reject (guards against a false pass)."""
     mutants = [
         ("rearm_twice", "    handle[0] = callbacks.callback(interval, tick)",
          "    handle[0] = callbacks.callback(interval, tick)\n    callbacks.callback(interval, tick)",
@@ -387,6 +389,8 @@ def self_test(loader_src, failures):
          'version = 1\n\n[tools."overlay.loader"]\nenabled = 0\nheartbeat_seconds = 1\n'),
         ("interval_clamp_upper", "    if seconds > 30:\n        return 30", "    if seconds > 30:\n        return 31",
          'version = 1\n\n[tools."overlay.loader"]\nenabled = 1\nheartbeat_seconds = 99\n'),
+        ("interval_clamp_lower", "    if seconds < 1:\n        return 1", "    if seconds < 1:\n        return 2",
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 1\nheartbeat_seconds = 0\n'),
     ]
     for name, old, new, mutant_manifest in mutants:
         if old not in loader_src:
@@ -426,6 +430,12 @@ def main(argv):
                     'enabled = 0\nheartbeat_seconds = 2\n')
     with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
         run_pass(loader_src, workdir, off_manifest, failures, "disabled")
+    # Pass 3b: below the lower clamp — a zero/negative heartbeat_seconds must
+    # request the 1 s floor, not the default 2 s or a zero-interval spin.
+    floor_manifest = ('version = 1\n\n[tools."overlay.loader"]\n'
+                      'enabled = 1\nheartbeat_seconds = 0\n')
+    with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
+        run_pass(loader_src, workdir, floor_manifest, failures, "floor")
     # Pass 4: a damaged manifest must fall back to the defaults, never raise.
     with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
         run_pass(loader_src, workdir, "[tools.\"overlay.loader\"]\nenabled = nope\n",
@@ -433,14 +443,14 @@ def main(argv):
     self_test_passes = 0
     if "--self-test" in argv:
         self_test(loader_src, failures)
-        self_test_passes = 5
+        self_test_passes = 6
     if failures:
         print("OVERLAY LOADER SANDBOX: FAIL (%d)" % len(failures))
         for line in failures:
             print(" - " + line)
         return 1
     print("OVERLAY LOADER SANDBOX: PASS (%d passes, %s, crippled builtins: %s)"
-          % (4 + self_test_passes, os.path.basename(os.path.normpath(loader)),
+          % (5 + self_test_passes, os.path.basename(os.path.normpath(loader)),
              ", ".join(SAFE_BUILTINS)))
     return 0
 
