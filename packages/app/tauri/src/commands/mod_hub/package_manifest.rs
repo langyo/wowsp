@@ -22,9 +22,12 @@
 //! File paths follow the mod_hub install-plan policy through
 //! [`super::install::check_plan_rel`]: relative only, no drive/stream syntax,
 //! no `..` (or `.`) components and no backslashes; this reader additionally
-//! rejects empty path segments, which the component walk would silently
-//! collapse. `[hashes]` follows the design's path → SHA-256 shape: keys are
-//! safe relative paths and values are 64 lowercase hex characters.
+//! rejects empty path segments and Win32-aliasing trailing dots/spaces, which
+//! `Path::components`/the filesystem would silently normalize away. A bare
+//! `from = "."` (package root) is the only dot spelling accepted, matching
+//! the install plan's `allow_dot` for `from`. `[hashes]` follows the design's
+//! path → SHA-256 shape: keys are safe relative paths and values are 64
+//! lowercase hex characters.
 
 // No production caller yet (M10.1 ships the reader; the install path adopts it
 // in M10.2) — keep the public API warning-free until then.
@@ -609,13 +612,29 @@ fn check_safe_relative_path(path: &str, allow_dot: bool) -> anyhow::Result<()> {
     if path.chars().any(char::is_control) {
         bail!("must not contain control characters");
     }
-    if path.split('/').any(str::is_empty) {
-        bail!("must not contain empty path segments");
-    }
     // `allow_dot` accepts exactly the bare package root (`.`), like
-    // `check_plan_rel`; a `.` anywhere else is still a rejected component.
+    // `check_plan_rel`.
     if allow_dot && path == "." {
         return Ok(());
+    }
+    // Inspect the RAW `/`-separated segments: `Path::components` normalizes
+    // away interior/trailing `.` segments (`gui/./flash`, `gui/flash/.`), so
+    // relying on it alone would let those aliases (and `gui/flash`, below)
+    // reach the duplicate-target and hash-key comparisons as distinct.
+    for segment in path.split('/') {
+        if segment.is_empty() {
+            bail!("must not contain empty path segments");
+        }
+        if segment == "." || segment == ".." {
+            bail!("must not contain `.` or `..` path components");
+        }
+        // Win32 strips trailing dots/spaces from a segment, so `flash.` and
+        // `flash ` alias `flash` on disk; reject those spellings instead of
+        // letting a duplicate target or hash key slip through under a
+        // different spelling.
+        if segment.ends_with('.') || segment.ends_with(' ') {
+            bail!("must not contain path segments with trailing dots or spaces");
+        }
     }
     if check_plan_rel(path, "file", false).is_err() {
         bail!(
@@ -1061,5 +1080,168 @@ to = "/abs"
         }
         let error = report.into_result().unwrap_err().to_string();
         assert!(error.contains("mod.version") && error.contains("files[0].from"));
+    }
+
+    #[test]
+    fn path_aliases_with_dot_segments_or_windows_trailing_marks_are_rejected() {
+        // `Path::components` collapses `gui/./flash` and `gui/flash/.` to
+        // plain Normals, and Win32 strips a trailing dot/space per segment —
+        // all four spellings would silently alias `gui/flash`.
+        for path in [
+            "gui/./flash",
+            "gui/flash/.",
+            "gui/flash/",
+            "gui/flash.",
+            "gui/flash ",
+            "gui/flash /",
+        ] {
+            for which in ["from", "to"] {
+                let needle = if which == "from" {
+                    "from = \"gui/flash\""
+                } else {
+                    "to = \"gui/flash\""
+                };
+                let raw = MINIMAL.replace(needle, &format!("{which} = {path:?}"));
+                let report = validate_package_manifest(&raw);
+                assert!(
+                    report.manifest.is_none(),
+                    "alias path {path:?} in {which} was accepted"
+                );
+                let field = format!("files[0].{which}");
+                assert!(
+                    fields(&report.issues).contains(&field.as_str()),
+                    "{path:?} reported as {:?}",
+                    fields(&report.issues)
+                );
+            }
+        }
+        let good = "a".repeat(64);
+        for field_path in ["gui/./flash", "gui/flash/.", "gui/flash.", "gui/flash "] {
+            let raw = format!("{MINIMAL}\n[hashes]\n{field_path:?} = {good:?}\n");
+            let report = validate_package_manifest(&raw);
+            assert!(
+                report.manifest.is_none(),
+                "hash alias {field_path:?} accepted"
+            );
+            assert!(
+                report.issues.iter().any(|i| i.field.starts_with("hashes[")),
+                "{field_path:?} -> {:?}",
+                report.issues
+            );
+        }
+    }
+
+    #[test]
+    fn control_characters_in_paths_are_rejected() {
+        let raw = MINIMAL.replace("to = \"gui/flash\"", "to = \"gui/fla\\tash\"");
+        let report = validate_package_manifest(&raw);
+        assert!(report.manifest.is_none());
+        assert_eq!(fields(&report.issues), ["files[0].to"]);
+        let preview = format!("{MINIMAL}\n[preview]\naudio = [\"preview/a\\t.ogg\"]\n");
+        let report = validate_package_manifest(&preview);
+        assert_eq!(fields(&report.issues), ["preview.audio[0]"]);
+    }
+
+    #[test]
+    fn invalid_semver_suffix_identifiers_are_rejected() {
+        for version in [
+            "1.4.0-",
+            "1.4.0+",
+            "1.4.0-beta..1",
+            "1.4.0-.beta",
+            "1.4.0+.",
+            "1.4.0+build_meta",
+            "1.4.0-beta+exp..1",
+            "1.4.0+build+2",
+        ] {
+            let raw = MINIMAL.replace("version = \"0.1.0\"", &format!("version = \"{version}\""));
+            let report = validate_package_manifest(&raw);
+            assert!(
+                report.manifest.is_none(),
+                "bogus semver suffix {version:?} was accepted"
+            );
+            assert_eq!(fields(&report.issues), ["mod.version"], "{version:?}");
+        }
+    }
+
+    #[test]
+    fn hash_length_is_exactly_64() {
+        let good = "a".repeat(64);
+        for bad in ["a".repeat(65), format!("0{good}")] {
+            let raw = format!("{MINIMAL}\n[hashes]\n\"gui/flash\" = {bad:?}\n");
+            let report = validate_package_manifest(&raw);
+            assert!(
+                report.manifest.is_none(),
+                "hash of len {} accepted",
+                bad.len()
+            );
+            assert_eq!(fields(&report.issues), ["hashes[\"gui/flash\"]"]);
+        }
+    }
+    #[test]
+    fn wrong_section_types_are_reported_with_their_section_path() {
+        // Root-level keys must come before the [mod] table — otherwise they
+        // would land inside it instead of replacing the section under test.
+        let doc = |root: &str, tail: &str| {
+            format!(
+                "{root}[mod]\nid = \"x\"\nname = \"X\"\nversion = \"0.1.0\"\ncategory = \"aux\"\nlicense = \"MIT\"\nauthors = [\"@someone\"]\n\n{tail}"
+            )
+        };
+        let compat = "[compat]\ngame = \"*\"\n";
+        let files = "[[files]]\nfrom = \"a\"\nto = \"b\"\n";
+
+        // A top-level scalar `mod` is not the `[mod]` table.
+        let report = validate_package_manifest(
+            "mod = \"nope\"\n[compat]\ngame = \"*\"\n[[files]]\nfrom = \"a\"\nto = \"b\"\n",
+        );
+        assert_eq!(fields(&report.issues), ["mod"]);
+        assert!(report.issues[0].message.contains("must be a table"));
+
+        // `compat` is a scalar, not a table.
+        let report = validate_package_manifest(&doc("compat = \"*\"\n\n", files));
+        assert_eq!(fields(&report.issues), ["compat"]);
+        assert!(report.issues[0].message.contains("must be a table"));
+
+        // `files` is a table, not an array of tables.
+        let report = validate_package_manifest(&doc(
+            "",
+            &format!("{compat}\n[files]\nfrom = \"a\"\nto = \"b\"\n"),
+        ));
+        assert_eq!(fields(&report.issues), ["files"]);
+        assert!(report.issues[0].message.contains("array"));
+
+        // `files` is an array but one entry is not a table.
+        let report = validate_package_manifest(&doc(
+            "files = [{ from = \"a\", to = \"b\" }, 7]\n\n",
+            compat,
+        ));
+        assert_eq!(fields(&report.issues), ["files[1]"]);
+
+        // `hashes` is an array, not a table.
+        let report =
+            validate_package_manifest(&doc("hashes = [\"aa\"]\n\n", &format!("{compat}\n{files}")));
+        assert_eq!(fields(&report.issues), ["hashes"]);
+        assert!(report.issues[0].message.contains("table"));
+
+        // `preview` is an array, not a table.
+        let report =
+            validate_package_manifest(&doc("preview = [\"x\"]\n\n", &format!("{compat}\n{files}")));
+        assert_eq!(fields(&report.issues), ["preview"]);
+        assert!(report.issues[0].message.contains("table"));
+
+        // `from` is an integer, not a path string.
+        let report = validate_package_manifest(&doc(
+            "",
+            &format!("{compat}\n[[files]]\nfrom = 7\nto = \"b\"\n"),
+        ));
+        assert_eq!(fields(&report.issues), ["files[0].from"]);
+
+        // `files` may not be empty.
+        let report = validate_package_manifest(&doc("files = []\n\n", compat));
+        assert_eq!(fields(&report.issues), ["files"]);
+
+        // `[compat]` and `[[files]]` are both required.
+        let report = validate_package_manifest(&doc("", files));
+        assert_eq!(fields(&report.issues), ["compat"]);
     }
 }

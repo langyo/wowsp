@@ -89,7 +89,7 @@ audio = ["preview/sortie.ogg"]
 `license` 非空且 `authors[]` 非空；`[compat] game` 必须为非空字符串（任意取值均可接受——
 将其与游戏版本求值不在本读取器范围内）；`[[files]]` 至少一条，`from`/`to` 遵循 mod_hub 的
 安全相对路径策略（拒绝绝对路径、盘符、`..`/`.` 组件、空段、反斜杠与控制字符；仅 `from = "."`
-表示包根），且目标路径
+表示包根；拒绝以点或空格结尾的段，避免 Win32 别名），且目标路径
 不得重复（大小写不敏感）；`[hashes]` 的键为安全相对路径，值为 64 位小写十六进制 SHA-256。
 `[preview]` 的 `images`/`audio` 可省略，但列出的路径同样校验。
 
@@ -547,7 +547,7 @@ job 模式。
 
 | 子项 | 内容 | 依赖 | 状态 |
 | --- | --- | --- | --- |
-| M10.1 清单与仓库约定 | manifest schema、包结构、Discussions 帖子模板、索引 JSON schema | — | **部分落地**——索引 JSON schema（`scripts/mod_index.py` 的 `{"schema": 1, "mods": …}`）及其解析的 front-matter 约定（`wowsp-mod`、`wowsp:i18n`、`wowsp:presets`、`aliases`、`servers`）已在使用；包级的 `wowsp.mod.toml` 目前没有任何读取方（磁盘上的 `res_mods/wowsp.toml` 是另一个文件——受管单元谱系的共享清单） |
+| M10.1 清单与仓库约定 | manifest schema、包结构、Discussions 帖子模板、索引 JSON schema | — | **部分落地**——索引 JSON schema（`scripts/mod_index.py` 的 `{"schema": 1, "mods": …}`）及其解析的 front-matter 约定（`wowsp-mod`、`wowsp:i18n`、`wowsp:presets`、`aliases`、`servers`）已在使用；包级的 `wowsp.mod.toml` 读取器已落地（`commands/mod_hub/package_manifest.rs`：强类型解析 + 校验报告），但尚未接入安装流程（磁盘上的 `res_mods/wowsp.toml` 是另一个文件——受管单元谱系的共享清单） |
 | M10.2 安装器 | 通用包解包/写入/冲突/还原点/安装记录 | M10.1 | **部分落地**——文件夹安装是真实通道：`classify_package` → 计划 → 日志 → `<data>/mods/restore/` 下的覆盖前快照 → 原子写入 → 安装记录，并带冲突告警与游戏运行中守卫。压缩包直接安装仍未实现：`.zip` / `.7z` 源会被直接拒绝并提示「archive payloads need M10.2 unpack support — extract it to a folder first」（`commands/mod_hub/classify.rs`） |
 | M10.3 索引器 | Actions 工作流产出 `mod-index.json`，官网目录页 | M10.1 | **部分落地**——索引器已落地：`.github/workflows/mod-hub-sync.yml`（定时 + `workflow_dispatch`）驱动 `scripts/mod_hub_sync.py` / `scripts/mod_index.py`，索引作为 `mod-hub` 发布页的 `mod-index.json` 资产发布，由应用内目录消费。尚未落地的是官网一侧：`packages/website/src/views/ModsView.tsx` 只是介绍页、不读取索引，可浏览的 `/mods` 目录页还没做 |
 | M10.4 迁移引擎 | 版本漂移检测、分级迁移、回滚、兼容性确认 UI | M10.2 | **部分落地**——检测与一键迁移已落地（`mod_hub_stale_versions`、`mod_hub_migrate_stale_bin`、`mod_hub_migration_plan` / `mod_hub_migration_execute`、MigrateWizard、树版本戳与手动版本基线）；版本守卫只告警不拦截。「版本迁移与兼容性确认」一节里的 auto-migrate / community-confirmed / unverified 分级流程与一键回滚仍是计划形态 |
