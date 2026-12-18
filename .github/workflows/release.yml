@@ -1104,11 +1104,13 @@ jobs:
             # whole ~40-minute budget while every check that DID conclude
             # finished green and nothing failed. (The 2026-11-10..12 outage
             # behind this clause was the org self-hosted type-escapes node;
-            # that job runs on a hosted runner now.) Any job that actually ran
-            # carries its own timeout-minutes and would have been marked
-            # failed long before this budget expires; the doc itself is
-            # signature-verified by the step above, and the release is
-            # already published. The waiver is posted on the PR.
+            # that job runs on a hosted runner now.) A check still non-final
+            # here is either a job still running inside its own timeout (the
+            # commit-msg-lint workflow dispatched above allows 60 minutes)
+            # or a runner that never picked the job up; nothing that already
+            # failed is waived — the failed-check branch below exits first.
+            # The doc itself is signature-verified by the step above, and the
+            # release is already published. The waiver is posted on the PR.
             classes="$(check_classes)"
             failed="$(echo "$classes" | python3 -c 'import json,sys; print(json.load(sys.stdin)["failed"])')"
             stuck="$(echo "$classes" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(x for x in (d["queued"], d["running"]) if x))')"
