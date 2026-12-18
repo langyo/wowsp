@@ -130,7 +130,7 @@ cache-server setting and a lookup transport hook.
 - [x] Contract + `relay-core` policy core (allowlist/TTL/CID tables, canonical request line, envelope `line` verification anchor) (#2063)
 - [x] Worker namespaces: lookup/blocks/peers handlers, R2 block store, `LookupRate` DO, edge-cached peers list, `LOOKUP_ENABLED` off-switch (#2067)
 - [x] Vercel edge adapter (HTTP-only TS subset, Upstash KV + memory fallback) (#2065)
-- [ ] native server + client pane (in review — the `relay-server` crate rides #2068, the 缓存服务器 settings pane and transport hook ride the client wave)
+- [x] native server + client pane (`relay-server` crate #2068; 缓存服务器 settings pane and lookup transport hook #2074)
 
 ## Release notes history
 

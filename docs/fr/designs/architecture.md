@@ -1,6 +1,6 @@
 # Architecture
 
-> **Version**: 0.6.13 — M1–M9 complete.
+> **Version**: 0.6.14 — M1–M9 complete.
 
 ## Scope
 
