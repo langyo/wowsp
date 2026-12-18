@@ -140,7 +140,7 @@ export default {
     },
     overlay: {
       title: "游戏内悬浮面板",
-      desc: "以 Mod 方式随游戏启动，透明悬浮窗显示双方阵容，仅在按住 Tab 时可见",
+      desc: "以 Mod 方式与游戏配合：WoWSP 运行时，透明悬浮窗显示双方阵容，仅在按住 Tab 时可见",
     },
     stats: {
       title: "数据与洞察",

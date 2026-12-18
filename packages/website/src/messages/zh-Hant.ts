@@ -140,7 +140,7 @@ export default {
     },
     overlay: {
       title: "遊戲內懸浮面板",
-      desc: "以模組方式隨遊戲啟動，透明懸浮窗顯示雙方陣容，僅在按住 Tab 時可見",
+      desc: "以模組方式與遊戲配合：WoWSP 執行時，透明懸浮窗顯示雙方陣容，僅在按住 Tab 時可見",
     },
     stats: {
       title: "數據與洞察",

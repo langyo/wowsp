@@ -140,7 +140,7 @@ export default {
     },
     overlay: {
       title: "Surimpression en jeu",
-      desc: "S'installe comme un mod lancé avec le jeu. Une surimpression transparente montre les deux équipes, visible uniquement avec Tab enfoncé",
+      desc: "S'installe comme un mod qui fonctionne avec le jeu. Avec WoWSP en cours d'exécution, une surimpression transparente montre les deux équipes, visible uniquement avec Tab enfoncé",
     },
     stats: {
       title: "Stats et analyses",
