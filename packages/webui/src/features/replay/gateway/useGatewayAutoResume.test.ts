@@ -1,8 +1,8 @@
 /** Desktop boot-time gateway resume: a persisted mobile-service toggle
  *  is process-local at the socket level, so the main window must start
- *  the publisher once at boot (and never fight a live task or the user's
- *  own toggle). The api module is mocked; the store event handlers are
- *  hand-driven. */
+ *  the publisher once at boot. The gate leaves a live publisher task and
+ *  the user's own toggle untouched (see shouldAutoResume). The api module
+ *  is mocked; the store event handlers are hand-driven. */
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
