@@ -228,7 +228,7 @@ pub(crate) fn safe_component(raw: &str) -> String {
 }
 
 /// Windows reserved device names (a directory called CON is unusable).
-fn is_windows_device_name(stem: &str) -> bool {
+pub(crate) fn is_windows_device_name(stem: &str) -> bool {
     matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$")
         || ["COM", "LPT"].iter().any(|prefix| {
             stem.strip_prefix(prefix).is_some_and(|suffix| {

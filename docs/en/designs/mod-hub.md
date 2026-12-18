@@ -86,7 +86,7 @@ from = "content/gameplay/us/gun/main/textures"
 to = "content/gameplay/us/gun/main/textures"
 
 [hashes]                         # SHA-256 of key files (post-install verify)
-"content/.../camouflages.dds" = "…"
+"content/gameplay/us/gun/main/textures/camouflages.dds" = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 [preview]                        # content packs: preview images / audio
 images = ["preview/yamato.webp"]
@@ -103,6 +103,26 @@ Key points:
   other (WoWSP can adopt Aslain-installed entries for migration);
 - The manifest is the truth: migrate, uninstall and rollback only need the
   manifest plus the install record — never the original package.
+
+**Reader validation (M10.1)**: `commands/mod_hub/package_manifest.rs` parses
+a manifest string or package directory into typed structs and collects every
+problem with its field path (`files[1].to`) instead of stopping at the first.
+`[mod]` requires non-empty `id` (a lowercase slug: ASCII letters/digits plus
+`-`/`_`, starting alphanumeric), `name`, a semver-ish `version` (no leading
+zeros), one of the four categories, `license` and a non-empty `authors[]`;
+`[compat] game` must be `*` or a conjunction of version comparators
+(`>=14.3 <14.6`; operators `>=`, `<=`, `>`, `<`, `==`, versions of 2–4 numeric
+parts; evaluating the range against a game version is out of scope); `[[files]]` requires at least one entry whose `from`/`to` follow the
+mod_hub safe-relative-path policy (no absolute paths, drive letters, `..`/`.`
+components, empty segments, backslashes or control characters; a bare
+`from = "."` is the one allowed package-root spelling, and segments ending in
+a dot or space are rejected as Win32 aliases; illegal Win32 characters and
+reserved device names (`CON`, `NUL`, `COM1` …) are rejected) and whose targets
+are unique (case-insensitively); `[hashes]` keys are safe relative paths
+(unique case-insensitively) that must name a `[[files]]` target or a path
+beneath a target directory, and values are 64 lowercase hex SHA-256 digests.
+Unknown keys are reported per table. `[preview] images`/`audio` stay optional,
+but listed paths are validated the same way.
 
 ### 2. Three install sources
 
@@ -977,7 +997,7 @@ per-license registry is a follow-up item.
 
 | Item | Content | Depends on | Status |
 | --- | --- | --- | --- |
-| M10.1 Manifest & repo conventions | manifest schema, package layout, Discussions post template, index JSON schema | — | **Partial** — the index JSON schema (`{"schema": 1, "mods": …}` in `scripts/mod_index.py`) and the front-matter conventions it parses (`wowsp-mod`, `wowsp:i18n`, `wowsp:presets`, `aliases`, `servers`) are live; a package-level `wowsp.mod.toml` has no reader yet (the on-disk `res_mods/wowsp.toml` is a different file — the shared manifest of managed units) |
+| M10.1 Manifest & repo conventions | manifest schema, package layout, Discussions post template, index JSON schema | — | **Partial** — the index JSON schema (`{"schema": 1, "mods": …}` in `scripts/mod_index.py`) and the front-matter conventions it parses (`wowsp-mod`, `wowsp:i18n`, `wowsp:presets`, `aliases`, `servers`) are live; a package-level `wowsp.mod.toml` reader (`commands/mod_hub/package_manifest.rs`: typed parser + validation report) landed, but it is not wired into install yet (the on-disk `res_mods/wowsp.toml` is a different file — the shared manifest of managed units) |
 | M10.2 Installer | generic unpack/write/conflict/restore-point/install-record | M10.1 | **Partial** — folder install is the real path: `classify_package` → plan → journal → pre-overwrite snapshots under `<data>/mods/restore/` → atomic write → ledger record, with conflict warnings and the game-running guard. Archive drag-in install is still open: a `.zip` / `.7z` source is refused up front with "archive payloads need M10.2 unpack support — extract it to a folder first" (`commands/mod_hub/classify.rs`) |
 | M10.3 Indexer | Actions workflow emitting `mod-index.json`; website catalog page | M10.1 | **Partial** — the indexer landed: `.github/workflows/mod-hub-sync.yml` (schedule + `workflow_dispatch`) drives `scripts/mod_hub_sync.py` / `scripts/mod_index.py`, and the index ships as the `mod-index.json` asset of the `mod-hub` release, consumed in-app by the catalog. What is still open is the website side: `packages/website/src/views/ModsView.tsx` is a marketing page and reads no index — the browsable `/mods` catalog is not built |
 | M10.4 Migration engine | version-drift detection, classified migration, rollback, compat UI | M10.2 | **Partial** — detection and one-click migrate landed (`mod_hub_stale_versions`, `mod_hub_migrate_stale_bin`, `mod_hub_migration_plan` / `mod_hub_migration_execute`, the MigrateWizard, the tree version stamp and the manual version baseline); the version guard WARNS rather than blocks. The classified auto-migrate / community-confirmed / unverified flow and one-click rollback are still the planned shape in the Version migration section |

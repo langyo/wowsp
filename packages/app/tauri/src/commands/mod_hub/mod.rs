@@ -820,6 +820,7 @@ pub(crate) mod layer;
 mod loader_health;
 pub(crate) mod manifest;
 mod model_preview;
+pub(crate) mod package_manifest;
 pub(crate) mod pick_source;
 pub(crate) mod preload_mirror;
 pub(crate) mod purge;
