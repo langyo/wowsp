@@ -116,7 +116,7 @@ def read_json(path):
         return json.load(handle)
 
 
-def run_pass(loader_src, workdir, manifest, failures, label, update_manifest=None):
+def run_pass(loader_src, workdir, manifest, failures, label):
     """One sandbox run: load, tick, battle, quit — returns (env, callbacks)."""
     mod_dir = os.path.join(workdir, "bin", "8867689", "res_mods",
                            "PnFMods", "WoWSPLoader")
@@ -390,7 +390,7 @@ def main(argv):
         run_pass(loader_src, workdir, off_manifest, failures, "disabled")
     # Pass 4: a damaged manifest must fall back to the defaults, never raise.
     with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
-        run_pass(loader_src, workdir, "[tools.\"overlay.loader\"\nenabled = nope\n",
+        run_pass(loader_src, workdir, "[tools.\"overlay.loader\"]\nenabled = nope\n",
                  failures, "damaged")
     self_test_passes = 0
     if "--self-test" in argv:
