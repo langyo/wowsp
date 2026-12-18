@@ -72,6 +72,26 @@ describe("Upstash REST", () => {
     });
   });
 
+  it("refuses a reply that is not a result row instead of reading fields off it", async () => {
+    mockFetch(async () => new Response(JSON.stringify("not-a-row")));
+    const kv = openKv("https://kv.example.org", "test-token-only");
+    await expect(kv.get("block:bX")).rejects.toThrow("upstash rest: malformed result row");
+  });
+
+  it("refuses a row whose error field is not a string", async () => {
+    mockFetch(async () => new Response(JSON.stringify({ result: 1, error: 7 })));
+    const kv = openKv("https://kv.example.org", "test-token-only");
+    await expect(kv.del("block:bX")).rejects.toThrow("upstash rest: malformed result row");
+  });
+
+  it("refuses a pipeline reply that is not a list of rows", async () => {
+    mockFetch(async () => new Response(JSON.stringify({ result: 1 })));
+    const kv = openKv("https://kv.example.org", "test-token-only");
+    await expect(kv.incrWithTtl("rl:lookup:ip:1", 3600)).rejects.toThrow(
+      "upstash INCR: pipeline returned no rows",
+    );
+  });
+
   it("pipelines INCR + EXPIRE NX and returns the counter", async () => {
     const bodies: unknown[] = [];
     mockFetch(async (_url, init) => {
