@@ -63,14 +63,15 @@ visible only while `Tab` is held.
 
 ## Feature milestones
 
-All milestones (M1–M9) are complete and merged on `master`.
+M1–M9 are merged on `master`; M6's in-game auto-launch loader is still a
+placeholder (see its note below).
 
 - [x] M1 — Real game-detection (registry + Steam + Lesta + 360), cached to AppData
 - [x] M2 — Replay header parser (8-byte magic + JSON descriptor) end-to-end
 - [x] M3 — Replay packet-stream decoder → per-entity event timeline
 - [x] M4 — three.js holographic map renders one full match from a replay
 - [x] M5 — Model converters produce GLB for maps + the full ship roster
-- [x] M6 — Mod installer: launches WoWSP with the game, transparent overlay window
+- [ ] M6 — Mod installer: launches WoWSP with the game, transparent overlay window — **partial**: the transparent overlay window and its Tab-triggered capture are implemented under `packages/app/tauri/src/commands/overlay/`, but the mod installer only writes/removes marker files in `res_mods/<version>/` and does not launch WoWSP. In `packages/app/tauri/src/commands/mod_install.rs` the `PnFMods.py` body is a placeholder comment (TODO(M6-bigworld) in the surrounding comment), and `packages/app/mod_templates/WoWSP.py` is a skeleton whose launch code is still TODO(M6-bigworld).
 - [x] M7 — `tempArenaInfo.json` polling → live roster in overlay mode
 - [x] M8 — Tab-triggered capture + roster re-anchoring
 - [x] M9 — Wargaming stat lookup (Vortex / WG Public API) + offline player-stats cache

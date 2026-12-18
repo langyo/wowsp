@@ -209,13 +209,13 @@ export default {
     },
     roadmap: {
       title: "Feuille de route",
-      desc: "Le hub de mods est en ligne : manifeste, indexeur, installateur et catalogue en ligne sont actifs — le moteur de migration suit",
+      desc: "Le hub de mods est en ligne : conventions de manifeste, indexeur, installateur, catalogue en ligne et assistant de migration des anciennes versions sont actifs",
       statusShipped: "En ligne",
       statusPlanned: "Planifié",
       manifest: { title: "Manifeste et conventions", desc: "Définir le manifeste de mod (id, version, plage de versions du jeu, hachages, cartographie des fichiers) et le modèle de post Discussions." },
       indexer: { title: "Indexeur Discussions", desc: "Explorer les posts de ressources modélisés pour générer un index JSON partagé par le site et l'application." },
       installer: { title: "Installateur et structure Aslain", desc: "Écrire dans res_mods/<version>/ selon la convention, avec archives glissées, hachages et points de restauration." },
-      migrator: { title: "Moteur de migration", desc: "Migration automatique après chaque mise à jour avec confirmation de compatibilité par mod et retour en un clic." },
+      migrator: { title: "Migration des anciennes versions", desc: "Détecte les mods restés dans le dossier res_mods d'une ancienne version du jeu après une mise à jour, permet de choisir ce qu'il faut garder et les transfère vers la version actuelle sans écraser les fichiers existants." },
       browser: { title: "Catalogue en ligne", desc: "Plugins d'outils sélectionnés avec filtres par catégorie, recherche et installation en un clic — chaque entrée versionnée et vérifiée par SHA-256." },
     },
     cta: {
