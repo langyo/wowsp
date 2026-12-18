@@ -274,7 +274,7 @@ jobs:
               echo "::error::digest PR #$pr never merged and nothing outstanding -- state $(gh pr view "$pr" --json state --jq .state)?"
               exit 1
             fi
-            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** never left the queue after the full wait budget (runner infrastructure). Every check that ran is green and nothing failed. Merging on the digest doc's own gates: the signed publish, the release-API asset byte-match, and the relay/versions jobs."
+            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** is still not final after the full wait budget (a job still running inside its own timeout, or a runner that never picked it up). Every check that concluded is green and nothing failed. Merging on the digest doc's own gates: the signed publish, the release-API asset byte-match, and the relay/versions jobs."
             gh pr merge "$pr" --squash --delete-branch
           fi
           # Merge guard (the #1782 conflict resolution dropped the #1767

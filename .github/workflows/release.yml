@@ -1120,7 +1120,7 @@ jobs:
               echo "::error::digest PR #$pr never merged and nothing outstanding -- state $(gh pr view "$pr" --json state --jq .state)?"
               exit 1
             fi
-            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** never finished after the full wait budget (runner infrastructure). Every check that ran is green and nothing failed. The digest doc is signature-verified; merging on that record."
+            gh pr comment "$pr" --body "Environmental waiver (AGENTS.md §8.2): **${stuck}** is still not final after the full wait budget (a job still running inside its own timeout, or a runner that never picked it up). Every check that concluded is green and nothing failed. The digest doc is signature-verified; merging on that record."
             gh pr merge "$pr" --squash --delete-branch
           fi
           state="$(gh pr view "$pr" --json state --jq .state)"
