@@ -103,9 +103,9 @@ impl PackageCategory {
 /// `[compat]` — the declared game-version range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Compat {
-    /// The raw range string (`>=14.3 <14.6`, or `*` for undeclared).
-    /// Kept as written apart from surrounding whitespace; range parsing and
-    /// compatibility evaluation are out of scope for this reader.
+    /// The range string (`>=14.3 <14.6`, or `*` for undeclared), syntax-checked
+    /// when read. Kept as written apart from surrounding whitespace;
+    /// compatibility evaluation against a game version is out of scope.
     pub game: String,
 }
 
@@ -174,7 +174,7 @@ impl std::fmt::Display for ManifestIssue {
 pub struct ManifestValidation {
     /// The typed manifest; `None` whenever [`Self::issues`] is non-empty.
     pub manifest: Option<PackageManifest>,
-    /// Every problem found, in a deterministic order (then sorted by hash key).
+    /// Every problem found, in a deterministic order (hash-key issues sorted by key).
     pub issues: Vec<ManifestIssue>,
 }
 
@@ -710,7 +710,15 @@ fn check_safe_relative_path(path: &str, allow_dot: bool) -> anyhow::Result<()> {
             .split('.')
             .next()
             .unwrap_or(segment)
-            .to_ascii_uppercase();
+            .to_ascii_uppercase()
+            .chars()
+            .map(|ch| match ch {
+                '¹' => '1',
+                '²' => '2',
+                '³' => '3',
+                other => other,
+            })
+            .collect::<String>();
         if super::layer::is_windows_device_name(&stem)
             || matches!(stem.as_str(), "CONIN$" | "CONOUT$")
         {
@@ -782,8 +790,13 @@ fn is_valid_slug(id: &str) -> bool {
     let Some(first) = chars.next() else {
         return false;
     };
-    (first.is_ascii_lowercase() || first.is_ascii_digit())
-        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_')
+    let grammar = (first.is_ascii_lowercase() || first.is_ascii_digit())
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_');
+    if !grammar {
+        return false;
+    }
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    !(super::layer::is_windows_device_name(&stem) || matches!(stem.as_str(), "CONIN$" | "CONOUT$"))
 }
 
 /// Syntax of the `[compat] game` range: `*` (undeclared) or a conjunction of
@@ -809,13 +822,25 @@ fn is_valid_game_range(game: &str) -> bool {
             let Some(next) = tokens.get(index) else {
                 return false;
             };
+            // A standalone comparator takes a bare version, not another
+            // operator-prefixed token (`>= >=14.3`, `>= >14.3`).
+            if OPERATORS.iter().any(|operator| next.starts_with(operator)) {
+                return false;
+            }
             token = next;
             index += 1;
         }
+        // Belt and braces: one operator-prefixed version, never a double prefix.
         let version = OPERATORS
             .iter()
             .find_map(|operator| token.strip_prefix(operator))
             .unwrap_or(token);
+        if OPERATORS
+            .iter()
+            .any(|operator| version.starts_with(operator))
+        {
+            return false;
+        }
         let parts: Vec<&str> = version.split('.').collect();
         if parts.len() < 2 || !parts.iter().all(|part| is_semver_number(part)) {
             return false;
@@ -1157,6 +1182,9 @@ to = "GUI/Flash"
             "-lead",
             "_lead",
             "",
+            "con",
+            "nul",
+            "com1",
         ] {
             let raw = MINIMAL.replace("id = \"tiny\"", &format!("id = {id:?}"));
             let report = validate_package_manifest(&raw);
@@ -1190,6 +1218,8 @@ to = "GUI/Flash"
             "v14.3",
             ">=14",
             ">=14.3 <14.6 || >15",
+            ">= >=14.3",
+            ">= >14.3",
         ] {
             let raw = MINIMAL.replace("game = \"*\"", &format!("game = {game:?}"));
             let report = validate_package_manifest(&raw);
@@ -1276,8 +1306,8 @@ to = "GUI/Flash"
             fields(&validate_package_manifest(&missing).issues),
             ["compat.game"]
         );
-        // Permissive: anything non-blank is kept verbatim for the later
-        // compatibility evaluator.
+        // The comparator syntax is accepted; evaluation against a client
+        // version is the later compatibility evaluator's job.
         let raw = MINIMAL.replace("game = \"*\"", "game = \">=14.3 <14.6\"");
         assert_eq!(
             parse_package_manifest(&raw).unwrap().compat.game,
@@ -1419,7 +1449,14 @@ to = "/abs"
 
     #[test]
     fn windows_reserved_device_names_are_rejected() {
-        for path in ["CON", "gui/NUL", "gui/com1.dds", "gui/Lpt9.txt"] {
+        for path in [
+            "CON",
+            "gui/NUL",
+            "gui/com1.dds",
+            "gui/Lpt9.txt",
+            "gui/COM¹.dds",
+            "gui/LPT².txt",
+        ] {
             let raw = MINIMAL.replace("to = \"gui/flash\"", &format!("to = {path:?}"));
             let report = validate_package_manifest(&raw);
             assert!(report.manifest.is_none(), "reserved name {path:?} accepted");
