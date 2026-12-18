@@ -691,8 +691,16 @@ describe("automatic run on replay-view open", () => {
 });
 
 describe("the section-open auto-run gate", () => {
+  // The first probe fetch is issued synchronously inside runResourceHealthChecks,
+  // so a call counter is the only oracle that sees a chain *starting* — a report
+  // identity check after one microtask cannot (a chain never lands that fast).
+  let calls: string[] = [];
   function stubMisses(): void {
-    vi.stubGlobal("fetch", () => Promise.resolve(statusResponse(404)));
+    calls = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(statusResponse(404));
+    });
   }
 
   it("runs once on the first open and reuses the report afterwards", async () => {
@@ -707,10 +715,13 @@ describe("the section-open auto-run gate", () => {
     await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
     const first = getResourceHealthReport()!;
     expect(first.mapId).toBe("gate-map");
+    expect(calls.length).toBeGreaterThan(0);
 
     // A later open reuses the cached report — no second probe storm.
+    const callsAfterFirstRun = calls.length;
     noteResourceHealthSectionOpened();
     await Promise.resolve();
+    expect(calls.length).toBe(callsAfterFirstRun);
     expect(getResourceHealthReport()).toBe(first);
 
     // A new replay view re-arms the gate.
@@ -737,8 +748,10 @@ describe("the section-open auto-run gate", () => {
     });
     const manual = await runResourceHealthChecks(baseOverrides({}));
     expect(getResourceHealthReport()).toBe(manual);
+    const callsAfterManualRun = calls.length;
     noteResourceHealthSectionOpened();
     await Promise.resolve();
+    expect(calls.length).toBe(callsAfterManualRun);
     expect(getResourceHealthReport()).toBe(manual);
   });
 
