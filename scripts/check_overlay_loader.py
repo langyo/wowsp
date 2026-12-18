@@ -376,7 +376,7 @@ def expected_interval(manifest):
 
 
 def self_test(loader_src, failures):
-    """Five key mutants the harness must reject (guards against a false pass)."""
+    """Six key mutants the harness must reject (guards against a false pass)."""
     mutants = [
         ("rearm_twice", "    handle[0] = callbacks.callback(interval, tick)",
          "    handle[0] = callbacks.callback(interval, tick)\n    callbacks.callback(interval, tick)",
