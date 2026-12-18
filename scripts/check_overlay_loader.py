@@ -24,9 +24,10 @@ desktop consumer reads:
   - no NameError escapes: every failure path stays inside the mod (the
     callback exceptions would be silent in the real client).
 
-With `--self-test`, three deliberate mutants (constant interval, constant
-overlay bit, hardcoded status cadence) are run through the same harness and
-must be rejected — guarding the harness itself against a silent false pass.
+With `--self-test`, five deliberate mutants (double re-arm, constant interval,
+constant overlay bit, hardcoded status cadence, broken upper clamp) are run
+through the same harness and must be rejected — guarding the harness itself
+against a silent false pass.
 
 Run:  python scripts/check_overlay_loader.py [--self-test] [path/to/Main.py]
 Exit: 0 = pass; 1 = a fatal gap (printed with the exact missing name).
@@ -116,7 +117,7 @@ def read_json(path):
         return json.load(handle)
 
 
-def run_pass(loader_src, workdir, manifest, failures, label):
+def run_pass(loader_src, workdir, manifest, failures, label, update_manifest=None):
     """One sandbox run: load, tick, battle, quit — returns (env, callbacks)."""
     mod_dir = os.path.join(workdir, "bin", "8867689", "res_mods",
                            "PnFMods", "WoWSPLoader")
@@ -249,13 +250,18 @@ def run_pass(loader_src, workdir, manifest, failures, label):
         # millisecond stamp to advance (the real callback runs at 1-2 s).
         first_t = beat["t"]
         first_status = status
+        first_status_mtime = os.stat(status_path).st_mtime_ns
         time.sleep(0.02)
+        callbacks_at_tick = len(callbacks.intervals)
         time_tick(callbacks)
         beat = read_json(heartbeat_path)
         expect(beat["t"] > first_t, failures, label,
                "the scheduler tick must refresh heartbeat.t")
         expect(callbacks.pending is not None, failures, label,
                "the scheduler must re-arm after a tick")
+        expect(len(callbacks.intervals) == callbacks_at_tick + 1, failures, label,
+               "one tick must schedule exactly one replacement callback (got %d)"
+               % (len(callbacks.intervals) - callbacks_at_tick))
         expect(callbacks.intervals[-1] == expected_interval(manifest), failures, label,
                "port re-arm interval=%r (expected %r)"
                % (callbacks.intervals[-1], expected_interval(manifest)))
@@ -263,6 +269,29 @@ def run_pass(loader_src, workdir, manifest, failures, label):
                "the tick must cancel its previous callback handle")
         expect(read_json(status_path) == first_status, failures, label,
                "status.json must not churn when nothing changed")
+        expect(os.stat(status_path).st_mtime_ns == first_status_mtime, failures, label,
+               "status.json was rewritten although the verdict did not change")
+
+        if update_manifest is not None:
+            # A mid-session hand edit of the shared manifest must be picked up
+            # by the next tick: both bridge files must reflect the new values.
+            with open(os.path.join(workdir, "bin", "8867689", "res_mods",
+                                   "wowsp.toml"), "w") as handle:
+                handle.write(update_manifest)
+            time.sleep(0.02)
+            time_tick(callbacks)
+            beat = read_json(heartbeat_path)
+            status = read_json(status_path)
+            expect(beat["overlay"] == expected_overlay(update_manifest), failures, label,
+                   "tick heartbeat overlay=%r (expected %r)"
+                   % (beat["overlay"], expected_overlay(update_manifest)))
+            expect(status["overlay"] == expected_overlay(update_manifest), failures, label,
+                   "tick status overlay=%r (expected %r)"
+                   % (status["overlay"], expected_overlay(update_manifest)))
+            expect(status["heartbeat_seconds"] == expected_interval(update_manifest),
+                   failures, label,
+                   "tick status heartbeat_seconds=%r (expected %r)"
+                   % (status["heartbeat_seconds"], expected_interval(update_manifest)))
 
         # Battle start -> phase battle; quit -> port. The callbacks are fired
         # through the registered handlers, then the scheduler tick refreshes
@@ -284,9 +313,10 @@ def run_pass(loader_src, workdir, manifest, failures, label):
         time_tick(callbacks)
         expect(callbacks.pending is not None, failures, label,
                "a second tick must re-arm too")
-        expect(callbacks.intervals[-1] == expected_interval(manifest), failures, label,
+        post_manifest = update_manifest if update_manifest is not None else manifest
+        expect(callbacks.intervals[-1] == expected_interval(post_manifest), failures, label,
                "post-battle re-arm interval=%r (expected %r)"
-               % (callbacks.intervals[-1], expected_interval(manifest)))
+               % (callbacks.intervals[-1], expected_interval(post_manifest)))
 
         # The log line proves the mod booted without an escape.
         expect(any("launch=unsupported" in line for line in utils.lines),
@@ -346,13 +376,19 @@ def expected_interval(manifest):
 def self_test(loader_src, failures):
     """A few key mutants the harness must reject (guards against a false pass)."""
     mutants = [
-        ("interval_always_two", '_interval(_load_config())', '2'),
-        ("heartbeat_overlay_always_one", "('overlay', _overlay_requested(config))", "('overlay', 1)"),
-        ("status_seconds_hardcoded", "('heartbeat_seconds', _interval(config))", "('heartbeat_seconds', 99)"),
+        ("rearm_twice", "    handle[0] = callbacks.callback(interval, tick)",
+         "    handle[0] = callbacks.callback(interval, tick)\n    callbacks.callback(interval, tick)",
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 0\nheartbeat_seconds = 1\n'),
+        ("interval_always_two", '_interval(_load_config())', '2',
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 0\nheartbeat_seconds = 1\n'),
+        ("heartbeat_overlay_always_one", "('overlay', _overlay_requested(config))", "('overlay', 1)",
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 0\nheartbeat_seconds = 1\n'),
+        ("status_seconds_hardcoded", "('heartbeat_seconds', _interval(config))", "('heartbeat_seconds', 99)",
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 0\nheartbeat_seconds = 1\n'),
+        ("interval_clamp_upper", "    if seconds > 30:\n        return 30", "    if seconds > 30:\n        return 31",
+         'version = 1\n\n[tools."overlay.loader"]\nenabled = 1\nheartbeat_seconds = 99\n'),
     ]
-    mutant_manifest = ('version = 1\n\n[tools."overlay.loader"]\n'
-                       'enabled = 0\nheartbeat_seconds = 1\n')
-    for name, old, new in mutants:
+    for name, old, new, mutant_manifest in mutants:
         if old not in loader_src:
             failures.append("[self-test] mutant anchor missing: %s" % name)
             continue
@@ -382,7 +418,9 @@ def main(argv):
     manifest = ('version = 1\n\n[tools."overlay.loader"]\n'
                 'enabled = 1\nheartbeat_seconds = 1\nlaunch = 0\n')
     with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
-        run_pass(loader_src, workdir, manifest, failures, "planted")
+        run_pass(loader_src, workdir, manifest, failures, "planted",
+                 update_manifest=('version = 1\n\n[tools."overlay.loader"]\n'
+                                  'enabled = 0\nheartbeat_seconds = 7\n'))
     # Pass 3: overlay off — enabled = 0 must surface as overlay = 0.
     off_manifest = ('version = 1\n\n[tools."overlay.loader"]\n'
                     'enabled = 0\nheartbeat_seconds = 2\n')
@@ -395,7 +433,7 @@ def main(argv):
     self_test_passes = 0
     if "--self-test" in argv:
         self_test(loader_src, failures)
-        self_test_passes = 3
+        self_test_passes = 5
     if failures:
         print("OVERLAY LOADER SANDBOX: FAIL (%d)" % len(failures))
         for line in failures:

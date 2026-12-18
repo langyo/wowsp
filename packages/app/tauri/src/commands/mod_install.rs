@@ -425,4 +425,34 @@ mod tests {
         assert!(!is_overlay_mod_installed(root.clone()).unwrap());
         cleanup(&root);
     }
+
+    #[test]
+    fn uninstall_keeps_a_shared_marker_while_any_pnf_mod_remains() {
+        let Some(root) = test_root("shared_marker") else {
+            return;
+        };
+        let dir = res_mods_dir(&root).unwrap();
+        tauri::async_runtime::block_on(install_overlay_mod(root.clone())).unwrap();
+        // A foreign (non-empty) loader marker is shared, never ours to delete.
+        let marker = dir.join(LOADER_MARKER);
+        fs::write(&marker, "foreign marker body").unwrap();
+        tauri::async_runtime::block_on(uninstall_overlay_mod(root.clone())).unwrap();
+        assert_eq!(
+            fs::read_to_string(&marker).unwrap(),
+            "foreign marker body",
+            "a non-empty (foreign) marker must survive our uninstall"
+        );
+
+        // A 0-byte marker stays while ANY other PnF mod still needs it.
+        tauri::async_runtime::block_on(install_overlay_mod(root.clone())).unwrap();
+        fs::write(&marker, "").unwrap();
+        fs::create_dir_all(dir.join("PnFMods/OtherMod")).unwrap();
+        fs::write(dir.join("PnFMods/OtherMod/Main.py"), "foreign").unwrap();
+        tauri::async_runtime::block_on(uninstall_overlay_mod(root.clone())).unwrap();
+        assert!(
+            marker.is_file(),
+            "our 0-byte marker feeds the other mod too"
+        );
+        cleanup(&root);
+    }
 }
