@@ -382,7 +382,7 @@ asset-preview 样式。
 
 - **分类轴**：舰船 / 系列 / 角色 / 语种；皮肤有预览图轮播，语音包可试听；
 - **批量操作**：多选安装、依赖自动补齐（语音包依赖的soundbanks 基础包自动带上）；
-- **下载**：分块断点续传（语音包常见 100MB+），并发限速，装完自动校验；
+- **下载**：模组包同样分块断点续传（语音包常见 100MB+；中断的安装、预览或暂存下一次从内容寻址的 `<cache>/mods/pkg/<sha256>.zip.part` 继续，重新发布的包会换用新的 part 文件），并发限速，装完强制 SHA-256 校验——校验通过才改名进入缓存，不匹配则丢弃不可信字节；
 - **CC0 优先**：索引只收录声明 CC0（或兼容自由许可）的资源，安装页显著标注许可。
 
 ### 6. Discussions 索引器
@@ -541,7 +541,7 @@ job 模式。
 | M10.2 安装器 | 通用包解包/写入/冲突/还原点/安装记录 | M10.1 | **部分落地**——文件夹安装是真实通道：`classify_package` → 计划 → 日志 → `<data>/mods/restore/` 下的覆盖前快照 → 原子写入 → 安装记录，并带冲突告警与游戏运行中守卫。压缩包直接安装仍未实现：`.zip` / `.7z` 源会被直接拒绝并提示「archive payloads need M10.2 unpack support — extract it to a folder first」（`commands/mod_hub/classify.rs`） |
 | M10.3 索引器 | Actions 工作流产出 `mod-index.json`，官网目录页 | M10.1 | **部分落地**——索引器已落地：`.github/workflows/mod-hub-sync.yml`（定时 + `workflow_dispatch`）驱动 `scripts/mod_hub_sync.py` / `scripts/mod_index.py`，索引作为 `mod-hub` 发布页的 `mod-index.json` 资产发布，由应用内目录消费。尚未落地的是官网一侧：`packages/website/src/views/ModsView.tsx` 只是介绍页、不读取索引，可浏览的 `/mods` 目录页还没做 |
 | M10.4 迁移引擎 | 版本漂移检测、分级迁移、回滚、兼容性确认 UI | M10.2 | **部分落地**——检测与一键迁移已落地（`mod_hub_stale_versions`、`mod_hub_migrate_stale_bin`、`mod_hub_migration_plan` / `mod_hub_migration_execute`、MigrateWizard、树版本戳与手动版本基线）；版本守卫只告警不拦截。「版本迁移与兼容性确认」一节里的 auto-migrate / community-confirmed / unverified 分级流程与一键回滚仍是计划形态 |
-| M10.5 内容浏览器 | 分类浏览、预览试听、批量安装、断点续传 | M10.3 | **部分落地**——分类浏览、预览（截图、标准预览短片、暂存载荷预览、语音试听）、预设选择、按客户端安装范围以及针对待安装项的一键更新批处理均已上线。跨条目多选批量安装与 CC0 限定索引门禁仍未做，模组包下载也未启用下载中心的断点续传 |
+| M10.5 内容浏览器 | 分类浏览、预览试听、批量安装、断点续传 | M10.3 | **部分落地**——分类浏览、预览（截图、标准预览短片、暂存载荷预览、语音试听）、预设选择、按客户端安装范围以及针对待安装项的一键更新批处理均已上线。跨条目多选批量安装与 CC0 限定索引门禁仍未做；模组包下载已从内容寻址的 part 文件跨安装、预览与暂存续传 |
 | M10.6 Aslain 迁移助手 | 识别 Aslain 已装条目并纳入安装记录——已通过分层配对 + 注册重装接管落地（安装时切掉整合包清单行） | M10.2 | **已落地** |
 
 ## 安全与合规

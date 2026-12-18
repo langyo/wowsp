@@ -441,7 +441,9 @@ pub async fn mod_catalog_stage_assets(
     );
 
     // Restage = clean slate: the previous generation (stale marker, merged
-    // tree, half-pass debris) must not leak into the new one.
+    // tree, half-pass debris) must not leak into the new one. Resume parts
+    // are NOT staging debris — they live content-addressed under the package
+    // cache, so clearing this store never discards an interrupted download.
     if staging.exists() {
         fs::remove_dir_all(&staging).map_err(|e| anyhow!("clear {}: {e}", staging.display()))?;
     }
@@ -460,11 +462,19 @@ pub async fn mod_catalog_stage_assets(
         let bytes = match cached {
             Some(bytes) => bytes,
             None => {
+                // Content-addressed part: an interrupted stage pass resumes on
+                // the next attempt, and a completed transfer lands in the
+                // shared package cache before this transient copy is made.
+                let (part, resume) = super::pkg_cache::download_part(
+                    &expected_sha256[i],
+                    staging.join(format!("pkg-{i:02}.zip.part")),
+                );
                 let done = download_hub::transfer(
                     Some(&app),
                     DownloadRequest {
                         expected_sha256: Some(expected_sha256[i].clone()),
                         timeout: Some(std::time::Duration::from_secs(600)),
+                        resume,
                         base_received: received_total,
                         base_total: total.saturating_sub(pkg.size),
                         total_hint: pkg.size,
@@ -476,18 +486,18 @@ pub async fn mod_catalog_stage_assets(
                             &progress_id,
                             kind::MOD_PACKAGE,
                             download_candidates(&pkg.url),
-                            staging.join(format!("pkg-{i:02}.zip.part")),
+                            part,
                         )
                     },
                 )
                 .await
                 .map_err(|e| anyhow!("download {}: {e}", pkg.name))?;
-                tokio::fs::rename(&done.path, &archive)
-                    .await
-                    .map_err(|e| anyhow!("assemble package {i}: {e}"))?;
-                // Best effort: the next install/preview of a sibling entry
-                // reuses these verified bytes.
-                super::pkg_cache::store(&expected_sha256[i], &archive);
+                if let Err(e) = fs::remove_file(&archive) {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return Err(anyhow!("clear {}: {e}", archive.display()).into());
+                    }
+                }
+                super::pkg_cache::adopt_verified_part(&expected_sha256[i], &done.path, &archive)?;
                 done.bytes
             },
         };

@@ -2005,6 +2005,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn truncated_part_resumes_from_its_length_with_a_range_request() {
+        let dir = test_directory();
+        let part = dir.join("pack-resume.part");
+        const GOOD: &[u8] = b"a-truncated-package-prefix-plus-the-tail";
+        // A previous run died after the first 11 bytes; the retry must ask
+        // for the rest instead of truncating the file and downloading it all.
+        tokio::fs::write(&part, &GOOD[..11]).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}/pack", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8_lossy(&request).to_ascii_lowercase();
+            assert!(
+                head.lines().any(|line| line == "range: bytes=11-"),
+                "retry must resume from the on-disk prefix: {head}"
+            );
+            let tail = &GOOD[11..];
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 11-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        GOOD.len() - 1,
+                        GOOD.len(),
+                        tail.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(tail).await.unwrap();
+            socket.shutdown().await.unwrap();
+        });
+        let mut req = DownloadRequest::new("resume-prefix", "res-pack", vec![url], part.clone());
+        req.resume = true;
+        req.expected_sha256 = Some(hex::encode(Sha256::digest(GOOD)));
+        let done = run_transfer(None, req, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap();
+        assert_eq!(done.bytes, GOOD.len() as u64);
+        assert_eq!(tokio::fs::read(&part).await.unwrap(), GOOD);
+        server.await.unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pending_cancel_short_circuits_transfer_before_enqueue() {
         let scope = format!(
             "test-pre-cancel-{}",

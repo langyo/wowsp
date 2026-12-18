@@ -270,11 +270,20 @@ pub(crate) async fn mod_catalog_install_inner(
                 bytes
             },
             None => {
+                // A stable part under <cache>/mods/pkg/<sha>.zip.part lets a
+                // retry of this exact package resume across passes instead of
+                // restarting from 0; the random WorkDir holds only the
+                // finished, hash-verified archive.
+                let (part, resume) = super::pkg_cache::download_part(
+                    &expected_sha256[i],
+                    package_archive(&work.0, i).with_extension("part"),
+                );
                 let done = download_hub::transfer(
                     Some(&app),
                     DownloadRequest {
                         expected_sha256: Some(expected_sha256[i].clone()),
                         timeout: Some(std::time::Duration::from_secs(600)),
+                        resume,
                         base_received: received_total,
                         // Actual byte counts accumulate over the pass; the total
                         // is the catalog's (KiB-rounded) sum minus this package.
@@ -288,7 +297,7 @@ pub(crate) async fn mod_catalog_install_inner(
                             &entry.id,
                             kind::MOD_PACKAGE,
                             download_candidates(&pkg.url),
-                            package_archive(&work.0, i).with_extension("part"),
+                            part,
                         )
                     },
                 )
@@ -314,12 +323,15 @@ pub(crate) async fn mod_catalog_install_inner(
                         pkg.size
                     ));
                 }
-                tokio::fs::rename(&done.path, &dest)
-                    .await
-                    .map_err(|e| anyhow!("assemble {}: {e}", dest.display()))?;
-                // Cache the verified archive for the next install (best effort:
-                // a cache failure must never fail the install).
-                super::pkg_cache::store(&expected_sha256[i], &dest);
+                // One verified move into the cache slot, then the work-dir copy
+                // this pass unpacks. The destination is a fresh download in the
+                // cache-hit path above, so replace any debris before the move.
+                if let Err(e) = tokio::fs::remove_file(&dest).await {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return Err(anyhow!("clear {}: {e}", dest.display()));
+                    }
+                }
+                super::pkg_cache::adopt_verified_part(&expected_sha256[i], &done.path, &dest)?;
                 done.bytes
             },
         };
@@ -674,11 +686,16 @@ pub async fn mod_catalog_preview_files(
         let bytes = match cached {
             Some(bytes) => bytes,
             None => {
+                let (part, resume) = super::pkg_cache::download_part(
+                    &expected_sha256[i],
+                    work.0.join(format!("pkg-{i:02}.zip.part")),
+                );
                 let done = download_hub::transfer(
                     Some(&app),
                     DownloadRequest {
                         expected_sha256: Some(expected_sha256[i].clone()),
                         timeout: Some(std::time::Duration::from_secs(600)),
+                        resume,
                         base_received: received_total,
                         base_total: total.saturating_sub(pkg.size),
                         total_hint: pkg.size,
@@ -690,18 +707,21 @@ pub async fn mod_catalog_preview_files(
                             &progress_id,
                             kind::MOD_PACKAGE,
                             download_candidates(&pkg.url),
-                            work.0.join(format!("pkg-{i:02}.zip.part")),
+                            part,
                         )
                     },
                 )
                 .await
                 .map_err(|e| anyhow!("download {}: {e}", pkg.name))?;
-                tokio::fs::rename(&done.path, &archive)
-                    .await
-                    .map_err(|e| anyhow!("assemble package {i}: {e}"))?;
-                // Best effort: the next install/preview of a sibling entry
-                // reuses these verified bytes.
-                super::pkg_cache::store(&expected_sha256[i], &archive);
+                // Move the verified part into the cache slot, then copy the
+                // archive this preview extracts (the same verify/promote path
+                // an install takes).
+                if let Err(e) = tokio::fs::remove_file(&archive).await {
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        return Err(anyhow!("clear {}: {e}", archive.display()).into());
+                    }
+                }
+                super::pkg_cache::adopt_verified_part(&expected_sha256[i], &done.path, &archive)?;
                 done.bytes
             },
         };
