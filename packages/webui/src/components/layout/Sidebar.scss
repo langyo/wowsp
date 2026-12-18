@@ -126,6 +126,9 @@
       &.is-online {
         color: rgb(var(--color-success));
       }
+      &.is-linked {
+        color: rgb(var(--color-success));
+      }
       &.is-error {
         color: rgb(var(--color-error, 220 80 80));
       }

@@ -185,6 +185,11 @@ describe("state events", () => {
     // A stopped publisher drops the count even without an explicit zero.
     emitState({ role: "pub", route: "r:asia:1", phase: "stopped", detail: null });
     expect(gateway.pubSubscribers).toBe(0);
+    // An errored publisher drops the count the same way.
+    emitState({ role: "pub", route: "r:asia:1", phase: "online", detail: null, subscribers: 3 });
+    expect(gateway.pubSubscribers).toBe(3);
+    emitState({ role: "pub", route: "r:asia:1", phase: "error", detail: null });
+    expect(gateway.pubSubscribers).toBe(0);
   });
 
   it("refreshPublishStatus seeds a late-mounting surface from Rust", async () => {
@@ -222,6 +227,20 @@ describe("battle frames", () => {
 
     emitBattle({ type: "host", online: false });
     expect(gateway.hostOnline).toBe(false);
+  });
+
+  it("records the local receipt time of the last accepted frame", () => {
+    const gateway = useGatewayStore();
+    expect(gateway.lastEventAt).toBeNull();
+    emitBattle(battleFrame());
+    expect(gateway.lastEventAt).toBeTypeOf("number");
+    const first = gateway.lastEventAt;
+    emitBattle({ type: "nope" });
+    expect(gateway.lastEventAt).toBe(first); // malformed frames are not receipts
+    emitBattle({ type: "host", online: true });
+    expect(gateway.lastEventAt).toBeGreaterThanOrEqual(first as number);
+    gateway.clearBattle();
+    expect(gateway.lastEventAt).toBeNull();
   });
 
   it("ignores malformed frames instead of throwing", () => {
@@ -315,5 +334,15 @@ describe("sockets", () => {
     });
     await gateway.stopSubscribe();
     expect(gateway.subPhase).toBe("stopped");
+  });
+
+  it("stopSubscribe drops the stale host presence (a closed socket vouches for nothing)", async () => {
+    mocks.subscribeStart.mockResolvedValue(null);
+    mocks.subscribeStop.mockResolvedValue(null);
+    const gateway = useGatewayStore();
+    emitBattle({ type: "host", online: true });
+    expect(gateway.hostOnline).toBe(true);
+    await gateway.stopSubscribe();
+    expect(gateway.hostOnline).toBeNull();
   });
 });
