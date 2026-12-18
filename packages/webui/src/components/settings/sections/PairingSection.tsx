@@ -174,6 +174,15 @@ export default defineComponent({
             ) : (
               <HkAlert variant="warning" size="sm" message={t("gateway.noAccount")} />
             )}
+            {/* The host-only `subs` telemetry: an online publisher with no
+                phone attached is not the same as one with a phone linked. */}
+            {gateway.config.enabled && gateway.pubPhase === "online" ? (
+              <p class="gateway-settings__phone-count" data-phone-count={gateway.pubSubscribers}>
+                {gateway.pubSubscribers > 0
+                  ? t("tray.phoneLinked", { n: gateway.pubSubscribers })
+                  : t("tray.phoneWaiting")}
+              </p>
+            ) : null}
             <HkTabs
               block
               variant="segmented"

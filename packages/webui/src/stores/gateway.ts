@@ -237,6 +237,10 @@ export const useGatewayStore = defineStore("gateway", () => {
     } finally {
       subPhase.value = "stopped";
       subDetail.value = null;
+      // Presence is a LIVE signal: a closed socket can no longer vouch for
+      // the desktop, so the waiting screen must not keep claiming it is
+      // online (or offline) after the user disconnects.
+      hostOnline.value = null;
     }
   }
 
@@ -312,7 +316,9 @@ export const useGatewayStore = defineStore("gateway", () => {
         pubPhase.value = s.phase;
         pubDetail.value = s.detail ?? null;
         if (typeof s.subscribers === "number") pubSubscribers.value = s.subscribers;
-        else if (s.phase === "stopped") pubSubscribers.value = 0;
+        // A stopped/errored publisher has no phones attached — never let
+        // the last count survive the link teardown.
+        else if (s.phase === "stopped" || s.phase === "error") pubSubscribers.value = 0;
       } else {
         subPhase.value = s.phase;
         subDetail.value = s.detail ?? null;

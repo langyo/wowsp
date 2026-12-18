@@ -7,6 +7,7 @@ import AppTitleBar from "@/components/layout/AppTitleBar";
 import AppShell from "@/components/layout/AppShell";
 import { useOverlayLifecycle } from "@/features/overlay/useOverlayLifecycle";
 import { useLiveSessionGuard } from "@/features/replay/useLiveSessionGuard";
+import { useGatewayAutoResume } from "@/features/replay/gateway/useGatewayAutoResume";
 import { PlayerContextMenuHost } from "@/features/markers/playerContextMenu";
 import { useSettingsUiStore } from "@/stores/settingsUi";
 import { RPC } from "@/rpc";
@@ -42,6 +43,9 @@ export default defineComponent({
     // Clears the /live retention (roster + self-stats) when the client
     // session identity moves — see useLiveSessionGuard.
     useLiveSessionGuard();
+    // Desktop: restore the persisted mobile-service publisher after an app
+    // restart (the toggle is persisted, the socket is process-local).
+    useGatewayAutoResume();
 
     onMounted(async () => {
       // Resolve together so the subtitle never flips from version-only to

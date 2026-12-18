@@ -93,6 +93,21 @@
   }
 
   /* Dial failures to the official node (custom ones toast instead). */
+  /* Shown above a roster that may be a stale snapshot while the desktop
+     is offline (the worker replays the last battle from its KV mirror). */
+  &__offline-banner {
+    margin: 0;
+    padding: var(--space-6) var(--space-10);
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    border-radius: var(--radius-md);
+    background: rgb(var(--color-warning) / 12%);
+    color: rgb(var(--color-warning));
+    font-size: var(--text-xs, 0.75rem);
+    flex: none;
+  }
+
   &__error {
     margin: 0;
     padding-inline: var(--space-4);

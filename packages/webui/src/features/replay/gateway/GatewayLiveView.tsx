@@ -52,6 +52,7 @@ import {
 import { useGatewayStore } from "@/stores/gateway";
 import { useShownPlayer } from "@/composables/useShownPlayer";
 import { useGatewayLive } from "./useGatewayLive";
+import { heroVoiceOf, hostPresence } from "./gatewayPresence";
 import "./GatewayLiveView.scss";
 
 export default defineComponent({
@@ -95,15 +96,32 @@ export default defineComponent({
      *  side), then battle-over retention, then the connected / idle /
      *  connecting pair. Dial errors keep their dedicated paragraph below
      *  the head card (the status tag already turns red) — the hero only
-     *  ever speaks steady states, exactly like the old waiting hint. */
+     *  ever speaks steady states, exactly like the old waiting hint.
+     *  The mapping is pure (gatewayPresence.ts) so the state machine is
+     *  unit-tested without mounting the view. */
     const heroVoice = computed(() => {
-      if (gateway.hostOnline === false)
-        return { tone: "offline", title: t("gateway.heroOfflineTitle"), hint: t("gateway.waitingHost") };
-      if (live.ended.value)
-        return { tone: "ended", title: t("gateway.heroEndedTitle"), hint: t("gateway.battleEndedHint") };
-      if (connected.value)
-        return { tone: "live", title: t("gateway.heroWaitingTitle"), hint: t("gateway.waitingBattle") };
-      return { tone: "idle", title: t("gateway.heroIdleTitle"), hint: t("gateway.heroIdleHint") };
+      const v = heroVoiceOf({
+        hostOnline: gateway.hostOnline,
+        ended: live.ended.value,
+        connected: connected.value,
+      });
+      return { tone: v.tone, title: t(v.titleKey), hint: t(v.hintKey) };
+    });
+
+    /** The head card's desktop-presence tag: only meaningful while the
+     *  phone is connected — a stopped socket cannot vouch for the desktop.
+     *  The three states are the wire's own (online / offline / pre-hello). */
+    const presence = computed(() => hostPresence(gateway.hostOnline));
+    const presenceVoice = computed<{ tone: AppTagTone; text: string } | null>(() => {
+      if (!connected.value) return null;
+      switch (presence.value) {
+        case "online":
+          return { tone: "success", text: t("gateway.hostPresenceOnline") };
+        case "offline":
+          return { tone: "danger", text: t("gateway.hostPresenceOffline") };
+        default:
+          return { tone: "default", text: t("gateway.hostPresenceUnknown") };
+      }
     });
 
     /** The dial is visibly in flight while the handshake runs or the
@@ -170,6 +188,17 @@ export default defineComponent({
             >
               {statusVoice.value.text}
             </AppTag>
+            {presenceVoice.value ? (
+              <AppTag
+                class="gateway-live__presence"
+                face="soft"
+                tone={presenceVoice.value.tone}
+                data-presence={presence.value}
+                aria-label={t("gateway.hostPresenceLabel")}
+              >
+                {presenceVoice.value.text}
+              </AppTag>
+            ) : null}
           </div>
           <div class="gateway-live__route">
             <MonitorSmartphone size={13} class="gateway-live__route-icon" />
@@ -197,6 +226,14 @@ export default defineComponent({
             the state hero holds the body. */}
         {live.arena.value ? (
           <div class="gateway-live__body">
+            {/* A roster can be a STALE snapshot replayed from the KV mirror
+                while the desktop is gone — keep the roster but say so. */}
+            {presence.value === "offline" ? (
+              <p class="gateway-live__offline-banner" role="status">
+                <MonitorOff size={14} />
+                {t("gateway.hostOfflineBanner")}
+              </p>
+            ) : null}
             <LiveBattlePanel
               arena={live.arena.value}
               ended={live.ended.value}

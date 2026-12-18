@@ -107,7 +107,8 @@ export default defineComponent({
     /** The publish route for the exchange: the store's latch (set by the
      *  settings toggle's start attempt), else derived here from the shown
      *  (session-resolved) player — one fallback so a boot-time captcha
-     *  phase (service auto-resumed by Rust) still exchanges. */
+     *  phase (service auto-resumed by the main window's
+     *  useGatewayAutoResume) still exchanges. */
     const routeForExchange = computed(() => {
       if (gateway.pubRoute) return gateway.pubRoute;
       const p = shownPlayer.value;

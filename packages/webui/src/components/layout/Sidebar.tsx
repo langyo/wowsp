@@ -28,6 +28,7 @@ import { useClipboard } from "@/composables/useClipboard";
 import { t } from "@/i18n";
 import { isMobileApp } from "@/utils/platform";
 import { kindLabel } from "@/utils/installLabel";
+import { gatewayIconTone } from "@/features/replay/gateway/gatewayPresence";
 import type { GameProcessInfo } from "@/api";
 import "./Sidebar.scss";
 
@@ -222,26 +223,15 @@ export default defineComponent({
     // node demands an unsolved Turnstile the GatewayCaptchaHint card pins
     // open right of the game-status card.
     void gateway.loadConfig();
-    const gatewayTone = computed(() => {
-      switch (gateway.pubPhase) {
-        case "captcha":
-        case "resolving":
-        case "connecting":
-          return "pending";
-        case "online":
-          return "online";
-        case "error":
-          return "error";
-        default:
-          return "idle";
-      }
-    });
+    const gatewayTone = computed(() => gatewayIconTone(gateway.pubPhase, gateway.pubSubscribers));
     const gatewayTip = computed(() => {
       switch (gatewayTone.value) {
+        case "linked":
+          return t("gateway.tipLinked", { n: gateway.pubSubscribers });
         case "pending":
           return t("gateway.tipPending");
         case "online":
-          return t("gateway.tipOnline");
+          return t("gateway.tipOnlineWaiting");
         case "error":
           return t("gateway.tipError");
         default:
@@ -312,6 +302,7 @@ export default defineComponent({
             class={["sidebar__status-phone", "is-" + gatewayTone.value]}
             data-hint={gatewayTip.value}
             data-hint-pos="right"
+            data-phone-count={gateway.pubSubscribers}
           >
             <Smartphone size={18} />
           </span>
