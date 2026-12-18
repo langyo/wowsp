@@ -15,19 +15,25 @@
 //! the boundary; [`validate_package_manifest`] returns the structured report
 //! for callers that want to render per-field diagnostics.
 //!
-//! `[compat] game` is only checked to be a non-empty string: evaluating a
-//! range against a client game version is deliberately out of scope for this
-//! reader (M10.1 ships the reader; the compatibility gate is a separate step).
+//! `[compat] game` is syntax-checked only — `*` or a conjunction of version
+//! comparators (`>=14.3 <14.6`). Evaluating the range against a client game
+//! version is deliberately out of scope for this reader (M10.1 ships the
+//! reader; the compatibility gate is a separate step).
+//!
+//! `[mod] id` is a lowercase slug (ASCII letters/digits plus `-`/`_`, starting
+//! alphanumeric), `[mod] version` is semver-ish without leading-zero numeric
+//! identifiers, unknown keys are reported per table, and every `[hashes]` key
+//! must name a `[[files]]` target or a path beneath a target directory.
 //!
 //! File paths follow the mod_hub install-plan policy through
 //! [`super::install::check_plan_rel`]: relative only, no drive/stream syntax,
 //! no `..` (or `.`) components and no backslashes; this reader additionally
-//! rejects empty path segments and Win32-aliasing trailing dots/spaces, which
-//! `Path::components`/the filesystem would silently normalize away. A bare
-//! `from = "."` (package root) is the only dot spelling accepted, matching
-//! the install plan's `allow_dot` for `from`. `[hashes]` follows the design's
-//! path → SHA-256 shape: keys are safe relative paths and values are 64
-//! lowercase hex characters.
+//! rejects empty path segments, Win32-aliasing trailing dots/spaces, illegal
+//! Win32 filename characters and reserved device names (`CON`, `NUL`, `COM1`,
+//! `CONIN$`/`CONOUT$` …). A bare `from = "."` (package root) is the only dot
+//! spelling accepted, matching the install plan's `allow_dot` for `from`.
+//! `[hashes]` follows the design's path → SHA-256 shape: keys are safe relative
+//! paths (unique case-insensitively) and values are 64 lowercase hex chars.
 
 // No production caller yet (M10.1 ships the reader; the install path adopts it
 // in M10.2) — keep the public API warning-free until then.
@@ -235,18 +241,27 @@ pub fn read_package_manifest(package_dir: &Path) -> anyhow::Result<PackageManife
     let path = package_dir.join(PACKAGE_MANIFEST_FILE);
     let raw = fs::read_to_string(&path)
         .with_context(|| format!("read package manifest {}", path.display()))?;
+    // Do NOT wrap this in `.with_context`: the IPC shim serializes only the
+    // outermost anyhow Display, so a context layer would hide the joined
+    // field-path issue list. Prepend the path inside the message instead.
     parse_package_manifest(&raw)
-        .with_context(|| format!("validate package manifest {}", path.display()))
+        .map_err(|error| anyhow!("validate package manifest {}:\n{error}", path.display()))
 }
 
 fn parse_document(
     document: &toml::Table,
     issues: &mut Vec<ManifestIssue>,
 ) -> Option<PackageManifest> {
+    report_unknown_keys(
+        document,
+        &["mod", "compat", "files", "hashes", "preview"],
+        "",
+        issues,
+    );
     let header = parse_mod_header(document.get("mod"), issues);
     let compat = parse_compat(document.get("compat"), issues);
     let files = parse_files(document.get("files"), issues);
-    let hashes = parse_hashes(document.get("hashes"), issues);
+    let hashes = parse_hashes(document.get("hashes"), files.as_deref(), issues);
     let preview = parse_preview(document.get("preview"), issues);
     if !issues.is_empty() {
         return None;
@@ -272,7 +287,23 @@ fn parse_mod_header(
         issues.push(ManifestIssue::new("mod", "must be a table ([mod])"));
         return None;
     };
-    let id = required_string(table, "id", "mod.id", issues);
+    report_unknown_keys(
+        table,
+        &["id", "name", "version", "category", "license", "authors"],
+        "mod.",
+        issues,
+    );
+    let id = required_string(table, "id", "mod.id", issues).and_then(|id| {
+        if is_valid_slug(&id) {
+            Some(id)
+        } else {
+            issues.push(ManifestIssue::new(
+                "mod.id",
+                "must be a lowercase slug (ASCII letters/digits, `-`/`_`, starting alphanumeric)",
+            ));
+            None
+        }
+    });
     let name = required_string(table, "name", "mod.name", issues);
     let version = required_string(table, "version", "mod.version", issues).and_then(|version| {
         if is_semverish(&version) {
@@ -329,7 +360,17 @@ fn parse_compat(value: Option<&toml::Value>, issues: &mut Vec<ManifestIssue>) ->
         issues.push(ManifestIssue::new("compat", "must be a table ([compat])"));
         return None;
     };
+    report_unknown_keys(table, &["game"], "compat.", issues);
     let game = required_string(table, "game", "compat.game", issues)?;
+    if !is_valid_game_range(&game) {
+        issues.push(ManifestIssue::new(
+            "compat.game",
+            format!(
+                "must be `*` or space/comma separated version comparators (for example `>=14.3 <14.6`), found {game:?}"
+            ),
+        ));
+        return None;
+    }
     Some(Compat { game })
 }
 
@@ -370,6 +411,7 @@ fn parse_files(
             ok = false;
             continue;
         };
+        report_unknown_keys(table, &["from", "to"], &format!("files[{index}]."), issues);
         let from = required_path(table, "from", &format!("files[{index}].from"), true, issues);
         let to = required_path(table, "to", &format!("files[{index}].to"), false, issues);
         if let Some(target) = &to {
@@ -396,6 +438,7 @@ fn parse_files(
 
 fn parse_hashes(
     value: Option<&toml::Value>,
+    files: Option<&[FileEntry]>,
     issues: &mut Vec<ManifestIssue>,
 ) -> Option<BTreeMap<String, String>> {
     let Some(value) = value else {
@@ -410,6 +453,7 @@ fn parse_hashes(
     };
     let mut hashes = BTreeMap::new();
     let mut ok = true;
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut keys: Vec<&String> = table.keys().collect();
     keys.sort();
     for key in keys {
@@ -419,6 +463,24 @@ fn parse_hashes(
         if let Err(error) = check_safe_relative_path(key, false) {
             issues.push(ManifestIssue::new(field.clone(), format!("key {error}")));
             entry_ok = false;
+        } else if let Some(files) = files {
+            if !hash_key_matches_a_target(key, files) {
+                issues.push(ManifestIssue::new(
+                    field.clone(),
+                    "must name a [[files]] target or a path beneath a target directory",
+                ));
+                entry_ok = false;
+            }
+        }
+        let lowercase = key.to_lowercase();
+        if let Some(previous) = seen.get(&lowercase) {
+            issues.push(ManifestIssue::new(
+                field.clone(),
+                format!("duplicate hash key (same path as {previous:?})"),
+            ));
+            entry_ok = false;
+        } else {
+            seen.insert(lowercase, key.clone());
         }
         match value.as_str() {
             Some(digest) if is_lowercase_sha256(digest) => {
@@ -454,6 +516,7 @@ fn parse_preview(value: Option<&toml::Value>, issues: &mut Vec<ManifestIssue>) -
         issues.push(ManifestIssue::new("preview", "must be a table ([preview])"));
         return None;
     };
+    report_unknown_keys(table, &["images", "audio"], "preview.", issues);
     let images = parse_optional_path_list(table, "images", "preview.images", issues);
     let audio = parse_optional_path_list(table, "audio", "preview.audio", issues);
     match (images, audio) {
@@ -635,6 +698,24 @@ fn check_safe_relative_path(path: &str, allow_dot: bool) -> anyhow::Result<()> {
         if segment.ends_with('.') || segment.ends_with(' ') {
             bail!("must not contain path segments with trailing dots or spaces");
         }
+        if segment
+            .chars()
+            .any(|ch| matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+        {
+            bail!("must not contain Windows-illegal filename characters");
+        }
+        // Windows reserves device names (`CON`, `NUL`, `COM1`, …) and ignores
+        // the extension, so `CON.dds` is still the console device.
+        let stem = segment
+            .split('.')
+            .next()
+            .unwrap_or(segment)
+            .to_ascii_uppercase();
+        if super::layer::is_windows_device_name(&stem)
+            || matches!(stem.as_str(), "CONIN$" | "CONOUT$")
+        {
+            bail!("must not use Windows reserved device names");
+        }
     }
     if check_plan_rel(path, "file", false).is_err() {
         bail!(
@@ -661,7 +742,7 @@ fn is_semverish(version: &str) -> bool {
         None => (core, None),
     };
     if let Some(prerelease) = prerelease {
-        if !prerelease.split('.').all(is_semver_identifier) {
+        if !prerelease.split('.').all(is_prerelease_part) {
             return false;
         }
     }
@@ -671,9 +752,13 @@ fn is_semverish(version: &str) -> bool {
     else {
         return false;
     };
-    [major, minor, patch]
-        .into_iter()
-        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    [major, minor, patch].into_iter().all(is_semver_number)
+}
+
+fn is_semver_number(part: &str) -> bool {
+    !part.is_empty()
+        && part.bytes().all(|byte| byte.is_ascii_digit())
+        && (part.len() == 1 || !part.starts_with('0'))
 }
 
 fn is_semver_identifier(part: &str) -> bool {
@@ -681,6 +766,85 @@ fn is_semver_identifier(part: &str) -> bool {
         && part
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn is_prerelease_part(part: &str) -> bool {
+    is_semver_identifier(part)
+        && !(part.bytes().all(|byte| byte.is_ascii_digit())
+            && part.len() > 1
+            && part.starts_with('0'))
+}
+
+/// A package id is a lowercase slug: ASCII letters/digits and `-`/`_`,
+/// starting with an alphanumeric character.
+fn is_valid_slug(id: &str) -> bool {
+    let mut chars = id.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first.is_ascii_digit())
+        && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_')
+}
+
+/// Syntax of the `[compat] game` range: `*` (undeclared) or a conjunction of
+/// space/comma-separated version comparators (`>=14.3 <14.6`). Evaluating the
+/// range against a concrete client version stays out of scope for this reader.
+fn is_valid_game_range(game: &str) -> bool {
+    if game.trim() == "*" {
+        return true;
+    }
+    const OPERATORS: [&str; 8] = [">=", "<=", "==", ">", "<", "=", "~", "^"];
+    let tokens: Vec<&str> = game
+        .split(|ch: char| ch.is_whitespace() || ch == ',')
+        .filter(|token| !token.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return false;
+    }
+    let mut index = 0;
+    while index < tokens.len() {
+        let mut token = tokens[index];
+        index += 1;
+        if OPERATORS.contains(&token) {
+            let Some(next) = tokens.get(index) else {
+                return false;
+            };
+            token = next;
+            index += 1;
+        }
+        let version = OPERATORS
+            .iter()
+            .find_map(|operator| token.strip_prefix(operator))
+            .unwrap_or(token);
+        let parts: Vec<&str> = version.split('.').collect();
+        if parts.len() < 2 || !parts.iter().all(|part| is_semver_number(part)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A hash key must name one of the declared `[[files]]` targets, or a file
+/// beneath a target directory (paths compared case-insensitively).
+fn hash_key_matches_a_target(key: &str, files: &[FileEntry]) -> bool {
+    let key = key.to_lowercase();
+    files.iter().any(|entry| {
+        let target = entry.to.trim_end_matches('/').to_lowercase();
+        key == target || key.starts_with(&format!("{target}/"))
+    })
+}
+
+fn report_unknown_keys(
+    table: &toml::Table,
+    allowed: &[&str],
+    prefix: &str,
+    issues: &mut Vec<ManifestIssue>,
+) {
+    for key in table.keys() {
+        if !allowed.contains(&key.as_str()) {
+            issues.push(ManifestIssue::new(format!("{prefix}{key}"), "unknown key"));
+        }
+    }
 }
 
 /// SHA-256 digests are compared and written as canonical lowercase hex.
@@ -979,6 +1143,128 @@ to = "GUI/Flash"
     }
 
     #[test]
+    fn mod_id_must_be_a_lowercase_slug() {
+        for id in ["ok-id", "ok_id", "abc123", "x"] {
+            let raw = MINIMAL.replace("id = \"tiny\"", &format!("id = {id:?}"));
+            assert!(parse_package_manifest(&raw).is_ok(), "slug {id:?} rejected");
+        }
+        for id in [
+            "Two Yaks",
+            "../escape",
+            "has/slash",
+            "UPPER",
+            "Mixed",
+            "-lead",
+            "_lead",
+            "",
+        ] {
+            let raw = MINIMAL.replace("id = \"tiny\"", &format!("id = {id:?}"));
+            let report = validate_package_manifest(&raw);
+            assert!(report.manifest.is_none(), "slug {id:?} accepted");
+            assert_eq!(fields(&report.issues), ["mod.id"], "{id:?}");
+        }
+    }
+
+    #[test]
+    fn compat_game_range_syntax_is_validated() {
+        for game in [
+            "*",
+            ">=14.3 <14.6",
+            ">= 14.3 < 14.6",
+            ">=14.3, <14.6",
+            "14.3",
+            "=14.3",
+            "~14.3",
+            "^14.3",
+        ] {
+            let raw = MINIMAL.replace("game = \"*\"", &format!("game = {game:?}"));
+            assert!(
+                parse_package_manifest(&raw).is_ok(),
+                "range {game:?} rejected"
+            );
+        }
+        for game in [
+            "banana",
+            ">=14.3 <",
+            ">=",
+            "v14.3",
+            ">=14",
+            ">=14.3 <14.6 || >15",
+        ] {
+            let raw = MINIMAL.replace("game = \"*\"", &format!("game = {game:?}"));
+            let report = validate_package_manifest(&raw);
+            assert!(report.manifest.is_none(), "range {game:?} accepted");
+            assert_eq!(fields(&report.issues), ["compat.game"], "{game:?}");
+        }
+    }
+
+    #[test]
+    fn hash_keys_must_match_a_files_target() {
+        let good = "a".repeat(64);
+        let raw = format!("{MINIMAL}\n[hashes]\n\"typo/nope.dds\" = {good:?}\n");
+        let report = validate_package_manifest(&raw);
+        assert!(report.manifest.is_none());
+        assert_eq!(fields(&report.issues), ["hashes[\"typo/nope.dds\"]"]);
+        assert!(
+            report.issues[0]
+                .message
+                .contains("must name a [[files]] target")
+        );
+        let under = format!("{MINIMAL}\n[hashes]\n\"gui/flash/file.dds\" = {good:?}\n");
+        assert!(parse_package_manifest(&under).is_ok());
+        let exact = format!("{MINIMAL}\n[hashes]\n\"GUI/Flash\" = {good:?}\n");
+        assert!(parse_package_manifest(&exact).is_ok());
+    }
+
+    #[test]
+    fn unknown_keys_are_reported_by_field_path() {
+        let raw = MINIMAL.replace("category = \"aux\"", "category = \"aux\"\ntypo_key = 1");
+        let report = validate_package_manifest(&raw);
+        assert!(report.manifest.is_none());
+        assert!(
+            fields(&report.issues).contains(&"mod.typo_key"),
+            "{:?}",
+            report.issues
+        );
+
+        let unknown_top = format!("{MINIMAL}\n[typo]\nx = 1\n");
+        let report = validate_package_manifest(&unknown_top);
+        assert!(report.manifest.is_none());
+        assert!(fields(&report.issues).contains(&"typo"));
+    }
+
+    #[test]
+    fn windows_illegal_filename_characters_are_rejected() {
+        for path in [
+            "gui/a<b.dds",
+            "gui/a>b.dds",
+            "gui/a\"b.dds",
+            "gui/a|b.dds",
+            "gui/a?b.dds",
+            "gui/a*b.dds",
+        ] {
+            let raw = MINIMAL.replace("to = \"gui/flash\"", &format!("to = {path:?}"));
+            let report = validate_package_manifest(&raw);
+            assert!(report.manifest.is_none(), "illegal path {path:?} accepted");
+            assert!(
+                fields(&report.issues).contains(&"files[0].to"),
+                "{path:?}: {:?}",
+                report.issues
+            );
+        }
+    }
+
+    #[test]
+    fn semver_core_numbers_must_not_have_leading_zeros() {
+        for version in ["01.4.0", "1.04.0", "1.4.00", "1.4.0-01"] {
+            let raw = MINIMAL.replace("version = \"0.1.0\"", &format!("version = {version:?}"));
+            let report = validate_package_manifest(&raw);
+            assert!(report.manifest.is_none(), "version {version:?} accepted");
+            assert_eq!(fields(&report.issues), ["mod.version"], "{version:?}");
+        }
+    }
+
+    #[test]
     fn compat_game_must_be_a_non_empty_string() {
         for game in ["   ", ""] {
             let raw = MINIMAL.replace("game = \"*\"", &format!("game = \"{game}\""));
@@ -1129,6 +1415,48 @@ to = "/abs"
                 report.issues
             );
         }
+    }
+
+    #[test]
+    fn windows_reserved_device_names_are_rejected() {
+        for path in ["CON", "gui/NUL", "gui/com1.dds", "gui/Lpt9.txt"] {
+            let raw = MINIMAL.replace("to = \"gui/flash\"", &format!("to = {path:?}"));
+            let report = validate_package_manifest(&raw);
+            assert!(report.manifest.is_none(), "reserved name {path:?} accepted");
+            assert_eq!(fields(&report.issues), ["files[0].to"], "{path:?}");
+        }
+        let good = "a".repeat(64);
+        let raw = format!("{MINIMAL}\n[hashes]\n\"gui/CON.dds\" = {good:?}\n");
+        let report = validate_package_manifest(&raw);
+        assert!(report.manifest.is_none());
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|issue| issue.field.starts_with("hashes["))
+        );
+    }
+
+    #[test]
+    fn hash_keys_are_unique_case_insensitively() {
+        let good = "a".repeat(64);
+        let raw =
+            format!("{MINIMAL}\n[hashes]\n\"gui/Flash\" = {good:?}\n\"GUI/flash\" = {good:?}\n");
+        let report = validate_package_manifest(&raw);
+        assert!(report.manifest.is_none());
+        assert_eq!(fields(&report.issues), ["hashes[\"gui/Flash\"]"]);
+        assert!(report.issues[0].message.contains("duplicate hash key"));
+    }
+
+    #[test]
+    fn read_errors_keep_the_field_path_issue_list() {
+        let dir = tmp("error_context");
+        std::fs::write(dir.join(PACKAGE_MANIFEST_FILE), "[mod\n").unwrap();
+        let error = read_package_manifest(&dir).unwrap_err();
+        let message = format!("{error}");
+        assert!(message.contains("validate package manifest"), "{message}");
+        assert!(message.contains("TOML syntax error"), "{message}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

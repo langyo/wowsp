@@ -86,7 +86,7 @@ from = "content/gameplay/us/gun/main/textures"
 to = "content/gameplay/us/gun/main/textures"
 
 [hashes]                         # SHA-256 of key files (post-install verify)
-"content/.../camouflages.dds" = "…"
+"content/gameplay/us/gun/main/textures/camouflages.dds" = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 [preview]                        # content packs: preview images / audio
 images = ["preview/yamato.webp"]
@@ -107,18 +107,22 @@ Key points:
 **Reader validation (M10.1)**: `commands/mod_hub/package_manifest.rs` parses
 a manifest string or package directory into typed structs and collects every
 problem with its field path (`files[1].to`) instead of stopping at the first.
-`[mod]` requires non-empty `id`, `name`, a semver-ish `version`, one of the
-four categories, `license` and a non-empty `authors[]`; `[compat] game` must
-be a non-empty string (any value is accepted — evaluating the range against a
-game version is out of scope); `[[files]]` requires at least one entry whose
-`from`/`to` follow the mod_hub safe-relative-path policy (no absolute paths,
-drive letters, `..`/`.` components, empty segments, backslashes or control
-characters; a bare `from = "."` is the one allowed package-root spelling,
-and segments ending in a dot or space are rejected as Win32 aliases) and
-whose targets are unique (case-insensitively); `[hashes]`
-keys are safe relative paths and values 64 lowercase hex SHA-256 digests.
-`[preview] images`/`audio` stay optional, but listed paths are validated the
-same way.
+`[mod]` requires non-empty `id` (a lowercase slug: ASCII letters/digits plus
+`-`/`_`, starting alphanumeric), `name`, a semver-ish `version` (no leading
+zeros), one of the four categories, `license` and a non-empty `authors[]`;
+`[compat] game` must be `*` or a conjunction of version comparators
+(`>=14.3 <14.6`; evaluating the range against a game version is out of
+scope); `[[files]]` requires at least one entry whose `from`/`to` follow the
+mod_hub safe-relative-path policy (no absolute paths, drive letters, `..`/`.`
+components, empty segments, backslashes or control characters; a bare
+`from = "."` is the one allowed package-root spelling, and segments ending in
+a dot or space are rejected as Win32 aliases; illegal Win32 characters and
+reserved device names (`CON`, `NUL`, `COM1` …) are rejected) and whose targets
+are unique (case-insensitively); `[hashes]` keys are safe relative paths
+(unique case-insensitively) that must name a `[[files]]` target or a path
+beneath a target directory, and values are 64 lowercase hex SHA-256 digests.
+Unknown keys are reported per table. `[preview] images`/`audio` stay optional,
+but listed paths are validated the same way.
 
 ### 2. Three install sources
 

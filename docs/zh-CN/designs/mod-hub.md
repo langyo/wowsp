@@ -70,7 +70,7 @@ from = "content/gameplay/us/gun/main/textures"
 to = "content/gameplay/us/gun/main/textures"
 
 [hashes]                         # 关键文件 SHA-256（装后校验）
-"content/.../camouflages.dds" = "…"
+"content/gameplay/us/gun/main/textures/camouflages.dds" = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 [preview]                        # 内容包专属：预览图/试听
 images = ["preview/yamato.webp"]
@@ -85,13 +85,15 @@ audio = ["preview/sortie.ogg"]
 
 **读取校验（M10.1）**：`commands/mod_hub/package_manifest.rs` 可将清单字符串或包目录
 解析为强类型结构，并逐条收集所有问题及其字段路径（如 `files[1].to`），而不是遇到第一个
-就停止。`[mod]` 要求 `id`、`name` 非空、`version` 为类 semver 版本、`category` 取四类之一、
-`license` 非空且 `authors[]` 非空；`[compat] game` 必须为非空字符串（任意取值均可接受——
-将其与游戏版本求值不在本读取器范围内）；`[[files]]` 至少一条，`from`/`to` 遵循 mod_hub 的
-安全相对路径策略（拒绝绝对路径、盘符、`..`/`.` 组件、空段、反斜杠与控制字符；仅 `from = "."`
-表示包根；拒绝以点或空格结尾的段，避免 Win32 别名），且目标路径
-不得重复（大小写不敏感）；`[hashes]` 的键为安全相对路径，值为 64 位小写十六进制 SHA-256。
-`[preview]` 的 `images`/`audio` 可省略，但列出的路径同样校验。
+就停止。`[mod]` 要求 `id`（小写 slug：ASCII 字母/数字与 `-`/`_`，以字母或数字开头）、`name`
+非空、`version` 为类 semver 版本（不允许前导零）、`category` 取四类之一、`license` 非空且
+`authors[]` 非空；`[compat] game` 必须为 `*` 或版本比较器合取（如 `>=14.3 <14.6`；与游戏版本
+求值不在本读取器范围内）；`[[files]]` 至少一条，`from`/`to` 遵循 mod_hub 的安全相对路径策略
+（拒绝绝对路径、盘符、`..`/`.` 组件、空段、反斜杠与控制字符；仅 `from = "."` 表示包根；
+拒绝以点或空格结尾的段与非法 Win32 字符，拒绝 Windows 保留设备名；目标路径不得重复，大小写
+不敏感）、`[hashes]` 的键为安全相对路径（同样大小写不敏感去重）且必须命中某个 `[[files]]`
+目标或其子路径，值为 64 位小写十六进制 SHA-256；未知键按表报告。`[preview]` 的
+`images`/`audio` 可省略，但列出的路径同样校验。
 
 ### 2. 三种安装来源
 
