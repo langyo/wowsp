@@ -608,24 +608,29 @@ many-read/one-write, no parallel copy of the file can drift. The sections:
 
 The overlay window itself is the desktop app's (Tab-triggered capture,
 `commands/overlay/`), so the in-game side only has to prove that the game is
-running and publish what the user asked for. `mod_install.rs` installs a real
+running and publish what the user asked for. **No desktop reader of this
+loader's files ships yet** — this section documents the bridge contract a
+future integration consumes, not a wired feature. `mod_install.rs` installs a real
 PnFMods mod at `res_mods/PnFMods/WoWSPLoader/Main.py` (source:
 `packages/app/mod_templates/WoWSPLoader/Main.py`) and the shared 0-byte
 `PnFModsLoader.py` marker when the tree has none; uninstall removes only
 this mod's directory and, when nothing else needs it, the 0-byte marker a
 foreign pack never owns. The pre-rewrite layout (`res_mods/WoWSP.py` and
-`res_mods/PnFMods.py`) is removed on install/uninstall, but only when the
-file still carries this app's exact placeholder header — a foreign loader
-entry at either path is never touched. Pre-release twin bins receive the
-same mod and marker, and shed the same legacy files.
+`res_mods/PnFMods.py`) is removed on install/uninstall only when the file
+is byte-identical to the placeholder this app shipped (SHA-256 checked) — a
+foreign loader entry at either path, even one sharing the header line, is
+never touched. Pre-release twin bins receive the same mod entry; the same
+per-tree SHA-256 check cleans each twin's legacy files, and a twin's existing
+`PnFModsLoader.py` marker is never overwritten (only a missing one is
+filled).
 
 The mod's entire capability is a file bridge, deliberately:
 
 | File | Content |
 | --- | --- |
 | `heartbeat.json` | `{v, t, phase, overlay, launch}` — `t` is epoch milliseconds, `phase` is `port` or `battle`, `launch` is always `"unsupported"`; rewritten at load and every tick |
-| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}` — the durable capability verdict; written once per config change |
-| `../../wowsp.toml` | the `[tools."overlay.loader"]` table (`enabled`, `heartbeat_seconds`, `launch`) read on every tick; WoWSP seeds the defaults without overwriting hand edits |
+| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}` — the durable capability verdict; written when the verdict changes (a failed write is retried on the next tick) |
+| `../../wowsp.toml` | the `[tools."overlay.loader"]` table is read on every tick: `enabled` sets `overlay` (1/0), `heartbeat_seconds` sets the port tick cadence (clamped 1–30 s); `launch` is the installer's capability record, not a loader input. WoWSP seeds the defaults without overwriting hand edits |
 
 It CANNOT launch WoWSP. The PnFMods sandbox has no process-launch API:
 imports are allowlisted (`import time` is the only one this mod uses),
@@ -638,9 +643,10 @@ or a launcher outside the game; until then the user starts WoWSP normally.
 `scripts/check_overlay_loader.py` (CI: "Overlay loader sandbox
 conformance"; `just check-overlay-loader`) execs the shipped file under the
 same crippled builtins set as the in-game probe and drives load → tick →
-battle → quit, asserting both bridge files and the config read. The
-`cargo test -p wowsp_tauri mod_install` suite covers install/uninstall,
-legacy cleanup, the shared-marker rules and the pre-release mirror.
+battle → quit, asserting both bridge files, the config read, the re-armed
+callback cadence and an import allowlist. The `cargo test -p wowsp_tauri
+mod_install` suite covers install/uninstall, exact legacy cleanup, the
+shared-marker rules and a pre-release twin fixture.
 
 
 ### 4. Version migration & compatibility confirmation

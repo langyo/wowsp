@@ -6,8 +6,9 @@ Same contract as `scripts/check_ingame_plugin.py`: the PnFMods sandbox on
 Lesta resolves only a whitelist of builtins (no `globals`, `eval`, `int`,
 `str`, `dict` or exception classes) and allowlists imports. This harness
 executes the shipped `mod_templates/WoWSPLoader/Main.py` under that crippled
-builtins set — with `utils`, `events` and `callbacks` stubbed — and asserts
-the bridge artifacts the desktop side reads:
+builtins set — with `utils`, `events` and `callbacks` stubbed, and an
+import allowlist of `time` only — and asserts the bridge artifacts a future
+desktop consumer reads:
 
   - `heartbeat.json` (epoch-ms `t`, a `phase` string, `launch = "unsupported"`)
     appears at load, is refreshed on the scheduler tick, and reports the
@@ -23,7 +24,11 @@ the bridge artifacts the desktop side reads:
   - no NameError escapes: every failure path stays inside the mod (the
     callback exceptions would be silent in the real client).
 
-Run:  python scripts/check_overlay_loader.py [path/to/Main.py]
+With `--self-test`, three deliberate mutants (constant interval, constant
+overlay bit, hardcoded status cadence) are run through the same harness and
+must be rejected — guarding the harness itself against a silent false pass.
+
+Run:  python scripts/check_overlay_loader.py [--self-test] [path/to/Main.py]
 Exit: 0 = pass; 1 = a fatal gap (printed with the exact missing name).
 """
 from __future__ import annotations
@@ -44,6 +49,8 @@ DEFAULT_LOADER = os.path.join(
 # conservative mod may look up; `__import__` covers `import time`;
 # `__build_class__` is a py3 harness artifact (see check_ingame_plugin.py).
 SAFE_BUILTINS = ("open", "len", "__import__", "__build_class__")
+# The only module the client's allowlist lets this mod import.
+ALLOWED_IMPORTS = ("time",)
 
 
 class StubUtils(object):
@@ -84,9 +91,24 @@ class StubCallbacks(object):
         self.cancelled.append(handle)
 
 
+class StubGuardedImports(object):
+    """`__import__` with the PnFMods allowlist (the mod may use `time` only)."""
+
+    def __init__(self):
+        import builtins as host
+        self._real = host.__import__
+
+    def __call__(self, name, *args, **kwargs):
+        if name not in ALLOWED_IMPORTS:
+            raise ImportError("import of %r is not allowlisted in the PnFMods sandbox" % name)
+        return self._real(name, *args, **kwargs)
+
+
 def crippled_builtins():
     import builtins as host
-    return {name: getattr(host, name) for name in SAFE_BUILTINS}
+    table = {name: getattr(host, name) for name in SAFE_BUILTINS}
+    table["__import__"] = StubGuardedImports()
+    return table
 
 
 def read_json(path):
@@ -94,10 +116,11 @@ def read_json(path):
         return json.load(handle)
 
 
-def run_pass(loader_src, workdir, manifest, failures, label):
+def run_pass(loader_src, workdir, manifest, failures, label, update_manifest=None):
     """One sandbox run: load, tick, battle, quit — returns (env, callbacks)."""
     mod_dir = os.path.join(workdir, "bin", "8867689", "res_mods",
                            "PnFMods", "WoWSPLoader")
+    status_file_real = "status.json"
     os.makedirs(mod_dir)
     if manifest is not None:
         with open(os.path.join(workdir, "bin", "8867689", "res_mods",
@@ -141,18 +164,82 @@ def run_pass(loader_src, workdir, manifest, failures, label):
                "heartbeat t=%r must be epoch milliseconds (int)" % beat.get("t"))
         expect(beat.get("launch") == "unsupported", failures, label,
                "heartbeat launch=%r must state the honest verdict" % beat.get("launch"))
+        expect(set(beat) == {"v", "t", "phase", "overlay", "launch"}, failures, label,
+               "heartbeat keys=%r must match the documented contract" % sorted(beat))
+        expect(type(beat.get("overlay")) is int
+               and beat["overlay"] == expected_overlay(manifest), failures, label,
+               "heartbeat overlay=%r must follow the wowsp.toml table" % beat.get("overlay"))
         expect(status.get("api") == "API_v1.0", failures, label,
                "status api=%r" % status.get("api"))
         expect(status.get("launch") == "unsupported", failures, label,
                "status launch=%r must be unsupported" % status.get("launch"))
+        expect(set(status) == {"v", "api", "launch", "reason", "overlay", "heartbeat_seconds"},
+               failures, label,
+               "status keys=%r must match the documented contract" % sorted(status))
         reason = status.get("reason") or ""
         expect("no process-launch" in reason, failures, label,
                "status reason=%r must name the sandbox limitation" % reason)
         expect(status.get("overlay") == expected_overlay(manifest), failures, label,
                "overlay=%r must follow the wowsp.toml table" % status.get("overlay"))
+        expect(status.get("heartbeat_seconds") == expected_interval(manifest), failures, label,
+               "status heartbeat_seconds=%r (expected %r)"
+               % (status.get("heartbeat_seconds"), expected_interval(manifest)))
+        expect(abs((time.time() * 1000) - beat["t"]) < 5000, failures, label,
+               "heartbeat t=%r is not epoch milliseconds" % beat["t"])
+
+        # The sandbox import guard must reject a non-allowlisted import; the
+        # mod itself only imports the allowlisted `time`.
+        try:
+            env["__builtins__"]["__import__"]("os")
+            failures.append("[%s] import guard let os through" % label)
+        except ImportError:
+            pass
+
+        if label == "defaults":
+            # JSON string escaping: a quote, a backslash and a newline must
+            # round-trip through the hand-rolled encoder.
+            try:
+                encoded = env["_json_escape"]('a"b\\c\nd')
+                decoded = json.loads('{"k":' + encoded + '}')["k"]
+                expect(decoded == 'a"b\\c\nd', failures, label,
+                       "json escaping round-trip failed: %r" % decoded)
+            except Exception as e:
+                failures.append("[%s] json escaping raised: %r" % (label, e))
+
+            # Status write failure must not be cached: inject one failed
+            # write, then restore `open` and verify the next call lands.
+            base_open = env["__builtins__"]["open"]
+            body_before = env["_state"].get("last_status")
+            # Remove the successful boot file so the injected failure hits a
+            # REAL first write; an empty precache makes the body-equality
+            # shortcut fire before `_write` is even called.
+            os.remove(status_path)
+            env["_state"]["last_status"] = ""
+            injected = {"fail": True}
+
+            def flaky_open(name, *args, **kwargs):
+                if name == status_file_real and injected["fail"]:
+                    raise IOError("injected status write failure")
+                return base_open(name, *args, **kwargs)
+
+            env["__builtins__"]["open"] = flaky_open
+            try:
+                env["_write_status"](env["_load_config"]())
+                expect(env["_state"].get("last_status") == "", failures, label,
+                       "a failed status write must not be cached as written")
+            finally:
+                injected["fail"] = False
+                env["__builtins__"]["open"] = base_open
+            env["_write_status"](env["_load_config"]())
+            expect(os.path.isfile(status_path), failures, label,
+                   "the retry after a failed status write must land status.json")
+            env["_state"]["last_status"] = body_before
 
         expect(callbacks.pending is not None, failures, label,
                "boot must schedule the heartbeat callback")
+        expect(callbacks.intervals[:1] == [expected_interval(manifest)], failures, label,
+               "boot callback interval=%r (expected %r)"
+               % (callbacks.intervals[:1], expected_interval(manifest)))
         expect(events.handlers.get("onBattleStart") is not None, failures, label,
                "boot must register onBattleStart")
         expect(events.handlers.get("onBattleQuit") is not None, failures, label,
@@ -169,6 +256,11 @@ def run_pass(loader_src, workdir, manifest, failures, label):
                "the scheduler tick must refresh heartbeat.t")
         expect(callbacks.pending is not None, failures, label,
                "the scheduler must re-arm after a tick")
+        expect(callbacks.intervals[-1] == expected_interval(manifest), failures, label,
+               "port re-arm interval=%r (expected %r)"
+               % (callbacks.intervals[-1], expected_interval(manifest)))
+        expect(callbacks.cancelled and callbacks.cancelled[-1] == 1, failures, label,
+               "the tick must cancel its previous callback handle")
         expect(read_json(status_path) == first_status, failures, label,
                "status.json must not churn when nothing changed")
 
@@ -179,6 +271,10 @@ def run_pass(loader_src, workdir, manifest, failures, label):
         beat = read_json(heartbeat_path)
         expect(beat["phase"] == "battle", failures, label,
                "onBattleStart must report phase battle, got %r" % beat["phase"])
+        # The next scheduled tick re-arms at the battle cadence (1 s).
+        time_tick(callbacks)
+        expect(callbacks.intervals[-1] == 1, failures, label,
+               "battle re-arm interval=%r (expected 1)" % callbacks.intervals[-1])
         events.handlers["onBattleQuit"]()
         beat = read_json(heartbeat_path)
         expect(beat["phase"] == "port", failures, label,
@@ -188,6 +284,9 @@ def run_pass(loader_src, workdir, manifest, failures, label):
         time_tick(callbacks)
         expect(callbacks.pending is not None, failures, label,
                "a second tick must re-arm too")
+        expect(callbacks.intervals[-1] == expected_interval(manifest), failures, label,
+               "post-battle re-arm interval=%r (expected %r)"
+               % (callbacks.intervals[-1], expected_interval(manifest)))
 
         # The log line proves the mod booted without an escape.
         expect(any("launch=unsupported" in line for line in utils.lines),
@@ -208,19 +307,66 @@ def time_tick(callbacks):
     fn()
 
 
+def manifest_value(manifest, key):
+    """The integer value of one key inside the overlay.loader table."""
+    if not manifest:
+        return None
+    inside = False
+    for line in manifest.splitlines():
+        text = line.strip()
+        if text.startswith("["):
+            inside = text == "[tools.\"overlay.loader\"]"
+            continue
+        if not inside or "=" not in text or text.startswith("#"):
+            continue
+        name, _, raw = text.partition("=")
+        if name.strip() == key:
+            raw = raw.split("#", 1)[0].strip()
+            if raw.lstrip("-+").isdigit():
+                return int(raw)
+    return None
+
+
 def expected_overlay(manifest):
     """The loader's overlay value for a planted manifest (default = 1)."""
-    if not manifest or "[tools.\"overlay.loader\"]" not in manifest:
-        return 1
-    for line in manifest.splitlines():
-        if line.strip().startswith("enabled"):
-            raw = line.split("=", 1)[1].split("#", 1)[0].strip()
-            return 1 if raw == "1" else 0
-    return 1
+    value = manifest_value(manifest, "enabled")
+    return 1 if value is None else (1 if value == 1 else 0)
+
+
+def expected_interval(manifest):
+    """Port callback interval: configured seconds clamped to 1..30 (default 2)."""
+    value = manifest_value(manifest, "heartbeat_seconds")
+    if value is None or value < 1:
+        return 2
+    if value > 30:
+        return 30
+    return value
+
+
+def self_test(loader_src, failures):
+    """A few key mutants the harness must reject (guards against a false pass)."""
+    mutants = [
+        ("interval_always_two", '_interval(_load_config())', '2'),
+        ("heartbeat_overlay_always_one", "('overlay', _overlay_requested(config))", "('overlay', 1)"),
+        ("status_seconds_hardcoded", "('heartbeat_seconds', _interval(config))", "('heartbeat_seconds', 99)"),
+    ]
+    mutant_manifest = ('version = 1\n\n[tools."overlay.loader"]\n'
+                       'enabled = 0\nheartbeat_seconds = 1\n')
+    for name, old, new in mutants:
+        if old not in loader_src:
+            failures.append("[self-test] mutant anchor missing: %s" % name)
+            continue
+        with tempfile.TemporaryDirectory(prefix="wowsp-loader-selftest-") as workdir:
+            local = []
+            run_pass(loader_src.replace(old, new, 1), workdir, mutant_manifest,
+                     local, name)
+        if not local:
+            failures.append("[self-test] mutant %s was not caught" % name)
 
 
 def main(argv):
-    loader = argv[1] if len(argv) > 1 else DEFAULT_LOADER
+    args = [arg for arg in argv[1:] if not arg.startswith("--")]
+    loader = args[0] if args else DEFAULT_LOADER
     try:
         with open(loader, encoding="utf-8") as handle:
             loader_src = handle.read()
@@ -246,13 +392,17 @@ def main(argv):
     with tempfile.TemporaryDirectory(prefix="wowsp-loader-") as workdir:
         run_pass(loader_src, workdir, "[tools.\"overlay.loader\"\nenabled = nope\n",
                  failures, "damaged")
+    self_test_passes = 0
+    if "--self-test" in argv:
+        self_test(loader_src, failures)
+        self_test_passes = 3
     if failures:
         print("OVERLAY LOADER SANDBOX: FAIL (%d)" % len(failures))
         for line in failures:
             print(" - " + line)
         return 1
-    print("OVERLAY LOADER SANDBOX: PASS (4 passes, %s, crippled builtins: %s)"
-          % (os.path.basename(os.path.normpath(loader)),
+    print("OVERLAY LOADER SANDBOX: PASS (%d passes, %s, crippled builtins: %s)"
+          % (4 + self_test_passes, os.path.basename(os.path.normpath(loader)),
              ", ".join(SAFE_BUILTINS)))
     return 0
 

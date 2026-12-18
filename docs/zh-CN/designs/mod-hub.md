@@ -293,21 +293,24 @@ asset-preview 样式。
 #### 3.3 内置悬浮面板加载器模组（M6）
 
 悬浮面板窗口本身属于桌面端（Tab 触发截取，见 `commands/overlay/`），因此游戏内一侧只需
-证明游戏正在运行并公布用户想要的模式。`mod_install.rs` 安装一个真实的 PnFMods 模组：
+证明游戏正在运行并公布用户想要的模式。**桌面端尚未接入读取该加载器文件的消费者**——
+本节记录的是未来集成使用的桥接契约，不是已接线功能。`mod_install.rs` 安装一个真实的 PnFMods 模组：
 `res_mods/PnFMods/WoWSPLoader/Main.py`（源文件为
 `packages/app/mod_templates/WoWSPLoader/Main.py`）；树中缺少共享的 0 字节
 `PnFModsLoader.py` 标记时会补上。卸载只移除该模组目录，并在没有其他 PnF 模组依赖时
 移除自家 0 字节标记（外来整合包创建的标记永不覆盖）。旧版占位布局（`res_mods/WoWSP.py`
-与 `res_mods/PnFMods.py`）会在安装/卸载时清理，但仅当文件仍以本应用的确切占位开头——
-同一路径上的外来加载器条目不动。预发布双胞胎版本同样收到模组与标记，并清掉同样的旧文件。
+与 `res_mods/PnFMods.py`）会在安装/卸载时清理，但仅当文件与本应用发布过的占位字节完全一致
+（SHA-256 校验）——同一路径上的外来加载器条目（哪怕开头相同）不动。预发布双胞胎版本同样
+收到模组条目，并在各自的树内用相同的 SHA-256 校验清理旧文件；双胞胎已有的
+`PnFModsLoader.py` 标记永不覆盖（仅补缺失的）。
 
 加载器的全部能力刻意只有文件桥：
 
 | 文件 | 内容 |
 | --- | --- |
 | `heartbeat.json` | `{v, t, phase, overlay, launch}`——`t` 为毫秒时间戳，`phase` 为 `port` 或 `battle`，`launch` 恒为 `"unsupported"`；加载时立刻写，之后每个 tick 重写 |
-| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}`——持久的能力声明；配置变化时写入一次 |
-| `../../wowsp.toml` | 每个 tick 读取 `[tools."overlay.loader"]` 表（`enabled`、`heartbeat_seconds`、`launch`）；WoWSP 只补默认值，不覆盖手工修改 |
+| `status.json` | `{v, api, launch, reason, overlay, heartbeat_seconds}`——持久的能力声明；判定变化时写入（写失败会在下一 tick 重试） |
+| `../../wowsp.toml` | 每个 tick 读取 `[tools."overlay.loader"]` 表：`enabled` 决定 `overlay`（1/0），`heartbeat_seconds` 决定港内 tick 间隔（钳制 1–30 秒）；`launch` 是安装器的能力记录，加载器不读取。WoWSP 只补默认值，不覆盖手工修改 |
 
 它**无法**拉起 WoWSP。PnFMods 沙箱没有进程启动 API：导入白名单（本模组仅用
 `import time`），内置函数亦为白名单（Lesta 上连 `globals`/`eval`/`int`/`str`/异常类都不在），
@@ -317,8 +320,9 @@ asset-preview 样式。
 
 `scripts/check_overlay_loader.py`（CI 步骤「Overlay loader sandbox conformance」；
 `just check-overlay-loader`）用与游戏内探针相同的残缺内置函数集执行发布文件，驱动
-加载 → tick → 战斗 → 退出，校验两份桥文件与配置读取。`cargo test -p wowsp_tauri
-mod_install` 覆盖安装/卸载、旧布局清理、共享标记规则与预发布镜像。
+加载 → tick → 战斗 → 退出，校验两份桥文件、配置读取、回调重新调度节奏与导入白名单。
+`cargo test -p wowsp_tauri mod_install` 覆盖安装/卸载、按字节精确匹配的旧布局清理、共享
+标记规则与预发布双胞胎夹具。
 
 ### 4. 版本迁移与兼容性确认
 

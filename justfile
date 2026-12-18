@@ -247,7 +247,7 @@ check-ingame-plugin:
 # execs it under the crippled builtins set, drives load -> battle -> quit and
 # asserts heartbeat.json/status.json plus the [tools."overlay.loader"] read.
 check-overlay-loader:
-    python scripts/check_overlay_loader.py
+    python scripts/check_overlay_loader.py --self-test
 
 # ── pairing relay ─────────────────────────────────────────────────────
 # The pairing gateway (packages/pairing-relay) is a STANDALONE Rust

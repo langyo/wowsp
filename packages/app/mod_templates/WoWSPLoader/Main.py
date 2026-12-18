@@ -9,8 +9,8 @@ no eval, and on Lesta even the exception classes are absent). subprocess
 and threading are not guaranteed to exist and are deliberately not used.
 
 What it does instead is publish a file-bridge heartbeat from the game
-process so the desktop side can prove the loader is loaded, in which
-phase the client is, and whether the user wants overlay mode on (read
+process so a desktop consumer can later prove the loader is loaded, in
+which phase the client is, and whether the user wants overlay mode on (read
 from the existing [tools."overlay.loader"] table of ../../wowsp.toml —
 the shared res_mods/wowsp.toml contract). See docs/en/designs/mod-hub.md
 and scripts/check_overlay_loader.py, the offline sandbox harness that runs
@@ -208,10 +208,13 @@ def _overlay_requested(config):
 
 
 def _interval(config):
-    """Port-phase callback interval: 1 s when configured, 2 s otherwise."""
-    if _to_int(config.get('heartbeat_seconds', 2)) <= 1:
+    """Port-phase callback interval: the configured seconds, bounded 1..30."""
+    seconds = _to_int(config.get('heartbeat_seconds', 2))
+    if seconds < 1:
         return 1
-    return 2
+    if seconds > 30:
+        return 30
+    return seconds
 
 
 def _heartbeat_body(phase, config, now_ms):
@@ -241,8 +244,11 @@ def _write_status(config):
     body = _status_body(config)
     if body == _state.get('last_status'):
         return
-    _state['last_status'] = body
-    _write(STATUS_FILE, body)
+    # Cache only AFTER a successful write: a transient first-tick failure
+    # must be retried by the next tick instead of suppressing status.json for
+    # the rest of the session.
+    if _write(STATUS_FILE, body):
+        _state['last_status'] = body
 
 
 def _tick():

@@ -1,8 +1,10 @@
 //! Mod installer (milestone M6): the bundled overlay loader mod.
 //!
 //! Overlay mode runs entirely in the desktop app; the game only needs a
-//! PnFMods mod that proves it is loaded and reports its phase over the same
-//! file bridge the in-game stats probe uses. This module writes that mod —
+//! PnFMods mod that publishes evidence (same file-bridge shape as the in-game
+//! stats probe) a future desktop consumer can read. No reader ships yet — the
+//! bridge is the integration contract, not a wired feature. This module writes
+//! that mod —
 //! `PnFMods/WoWSPLoader/Main.py` (see `mod_templates/WoWSPLoader`) — plus
 //! the 0-byte `PnFModsLoader.py` marker when the tree has none, and seeds its
 //! `[tools."overlay.loader"]` table in the shared `wowsp.toml`.
@@ -33,11 +35,14 @@ const MOD_ENTRY: &str = "Main.py";
 const MOD_BODY: &str = include_str!("../../../mod_templates/WoWSPLoader/Main.py");
 /// The shared PnFMods loader marker (0 bytes when this app creates it).
 const LOADER_MARKER: &str = "PnFModsLoader.py";
-/// First lines of the two pre-rewrite placeholders this module used to write
-/// at the res_mods root — the only shapes legacy cleanup may delete (a
-/// foreign pack file at either path stays untouched).
-const LEGACY_WOWSP_HEAD: &str = "\"\"\"WoWSP overlay-mode launcher (BigWorld Python mod payload).";
-const LEGACY_PNFMODS_HEAD: &str = "# WoWSP loader placeholder";
+/// SHA-256 of the two EXACT placeholder files this module used to write at
+/// the res_mods root. Only a byte-identical copy is legacy cleanup — a
+/// foreign pack file at either path (even one sharing a header line) stays
+/// untouched.
+const LEGACY_WOWSP_SHA256: &str =
+    "30fe0fabfe209288c7c069e0ffb078af64e1632ff08d3aacdfd921a2415ba41f";
+const LEGACY_PNFMODS_SHA256: &str =
+    "92b0527cf19aeda28117b765f6a3ab851aeec24a6e150c8ead511d35fb694b71";
 
 /// The res_mods target of a game install — the unified game context's
 /// `bin/<version>` selection (idx-carrying build preferred, numeric
@@ -51,25 +56,42 @@ fn mod_dir(dir: &Path) -> PathBuf {
     dir.join("PnFMods").join(MOD_DIR)
 }
 
-/// Remove the legacy layout from the live tree. Returns the rel paths that
-/// were actually removed so the pre-release mirror cleans the same files.
+/// Whether `path` holds exactly the placeholder file with `sha256`.
+fn is_placeholder(path: &Path, sha256: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    hex::encode(hasher.finalize()) == sha256
+}
+
+/// Remove the exact legacy placeholders from ONE res_mods tree. Returns the
+/// rel paths that were actually removed. Applied to the live tree AND to
+/// every pre-release twin individually, so a foreign file that merely
+/// shares a name in a twin is never deleted blind by `mirror_removed`.
 fn remove_legacy_files(dir: &Path) -> Vec<String> {
     let mut removed = Vec::new();
-    let wowsp_py = dir.join("WoWSP.py");
-    let is_our_wowsp = fs::read_to_string(&wowsp_py)
-        .map(|body| body.starts_with(LEGACY_WOWSP_HEAD))
-        .unwrap_or(false);
-    if is_our_wowsp && fs::remove_file(&wowsp_py).is_ok() {
-        removed.push("WoWSP.py".to_string());
-    }
-    let pnfmods_py = dir.join("PnFMods.py");
-    let is_our_placeholder = fs::read_to_string(&pnfmods_py)
-        .map(|body| body.starts_with(LEGACY_PNFMODS_HEAD))
-        .unwrap_or(false);
-    if is_our_placeholder && fs::remove_file(&pnfmods_py).is_ok() {
-        removed.push("PnFMods.py".to_string());
+    for (name, sha256) in [
+        ("WoWSP.py", LEGACY_WOWSP_SHA256),
+        ("PnFMods.py", LEGACY_PNFMODS_SHA256),
+    ] {
+        let path = dir.join(name);
+        if is_placeholder(&path, sha256) && fs::remove_file(&path).is_ok() {
+            removed.push(name.to_string());
+        }
     }
     removed
+}
+
+/// Clean the exact legacy placeholders from the live tree and every
+/// pre-release twin.
+fn remove_legacy_everywhere(game_root: &str, dir: &Path) {
+    remove_legacy_files(dir);
+    for twin in super::mod_hub::preload_mirror::preload_res_mods(game_root) {
+        remove_legacy_files(&twin);
+    }
 }
 
 /// Install the WoWSP overlay loader mod into the game's res_mods. Returns the
@@ -93,7 +115,7 @@ pub async fn install_overlay_mod(game_root: String) -> CommandResult<String> {
     if !marker.exists() {
         fs::write(&marker, "").map_err(|e| anyhow!("write {}: {e}", marker.display()))?;
     }
-    let legacy = remove_legacy_files(&dir);
+    remove_legacy_everywhere(&game_root, &dir);
     // Seed the tool table without touching a user's tuned values: the loader
     // re-reads it every tick, so hand edits apply live. `launch` records the
     // honest capability bit for anyone inspecting the shared manifest.
@@ -109,23 +131,19 @@ pub async fn install_overlay_mod(game_root: String) -> CommandResult<String> {
             defaults,
         });
     }
-    // Pre-release twins get the same mod and marker, and shed the legacy
-    // layout the live tree just dropped (see preload_mirror).
+    // Pre-release twins get the same mod entry. The shared marker is NOT
+    // copied over an existing twin marker: `ensure_loader_markers` fills
+    // only the twins that lack one (a foreign marker's bytes survive).
     for warning in super::mod_hub::preload_mirror::mirror_written(
         &game_root,
         &dir,
-        &[
-            format!("PnFMods/{MOD_DIR}/{MOD_ENTRY}"),
-            LOADER_MARKER.to_string(),
-        ],
+        &[format!("PnFMods/{MOD_DIR}/{MOD_ENTRY}")],
     )
     .warnings
     {
         tracing::warn!("{warning}");
     }
-    if !legacy.is_empty() {
-        super::mod_hub::preload_mirror::mirror_removed(&game_root, &legacy);
-    }
+    super::mod_hub::preload_mirror::ensure_loader_markers(&game_root);
     tracing::info!(dir = %loader_dir.display(), "overlay loader installed");
     Ok(dir.to_string_lossy().into_owned())
 }
@@ -144,9 +162,9 @@ pub async fn uninstall_overlay_mod(game_root: String) -> CommandResult<()> {
         fs::remove_dir_all(&loader_dir)
             .map_err(|e| anyhow!("remove {}: {e}", loader_dir.display()))?;
     }
-    // Capture what the legacy cleanup will take before the mirror pass: the
-    // twin must drop exactly the files the live tree dropped.
-    let legacy = remove_legacy_files(&dir);
+    // Exact legacy cleanup runs on the live tree and each pre-release twin
+    // independently (hash-verified per tree, never a blind name list).
+    remove_legacy_everywhere(&game_root, &dir);
     let marker = dir.join(LOADER_MARKER);
     if !super::ingame_plugin::has_pnf_mods(&dir)
         && marker.is_file()
@@ -154,9 +172,7 @@ pub async fn uninstall_overlay_mod(game_root: String) -> CommandResult<()> {
     {
         let _ = fs::remove_file(&marker);
     }
-    let mut rels = vec![format!("PnFMods/{MOD_DIR}")];
-    rels.extend(legacy);
-    super::mod_hub::preload_mirror::mirror_removed(&game_root, &rels);
+    super::mod_hub::preload_mirror::mirror_removed(&game_root, &[format!("PnFMods/{MOD_DIR}")]);
     tracing::info!("overlay loader uninstalled");
     Ok(())
 }
@@ -189,6 +205,30 @@ mod tests {
         // saw — register this synthetic install deterministically instead
         // of racing the 5-second scan cache.
         crate::commands::mod_hub::test_allow_game_root(&root);
+        Some(root)
+    }
+
+    /// The exact `WoWSP.py` body this module used to ship (pre-rewrite
+    /// placeholder). Recreated here from its SHA-256 so the test needs no
+    /// copy of the retired template file.
+    const LEGACY_WOWSP_BODY: &str = "\"\"\"WoWSP overlay-mode launcher (BigWorld Python mod payload).\n\nDropped into `<game>/bin/<version>/res_mods/WoWSP.py` and imported by the\nPnFMods loader at game startup. Its job is to launch the WoWSP desktop shell so\nthe transparent overlay window is ready by the time a battle loads.\n\nSTATUS: skeleton. The BigWorld mod runtime exposes a specific module/import\ncontract (PnFMods.main + a per-mod entry symbol) that needs to be confirmed\nagainst a running game before this body is correct. The intended behavior:\n\n    import subprocess, sys, os\n    # Locate the WoWSP executable next to the game (bundled by the installer)\n    # or on PATH, and launch it detached so the game keeps running.\n    wowsp = os.environ.get(\"WOWSP_EXE\") or \"WoWSP.exe\"\n    subprocess.Popen([wowsp], creationflags=subprocess.DETACHED_PROCESS)\n\nThe exact hook point (onGameLoad vs onLogin) and how to detect the game exiting\n(so WoWSP can quit too) are TODO(M6-bigworld).\n\"\"\"\n";
+    const LEGACY_PNFMODS_BODY: &str =
+        "# WoWSP loader placeholder — see packages/app/tauri/src/commands/mod_install.rs\n";
+
+    /// A root with a pinned live build 100 plus a staged pre-release twin 200
+    /// (carrying `idx/`, so `preload_bin_dirs` sees it) — the fixture the
+    /// pre-release mirror tests need.
+    fn preload_root(name: &str) -> Option<String> {
+        let root = test_root(name)?;
+        let tmp = Path::new(&root);
+        fs::remove_dir_all(tmp.join("bin")).unwrap();
+        fs::create_dir_all(tmp.join("bin/100/idx")).unwrap();
+        fs::create_dir_all(tmp.join("bin/200/idx")).unwrap();
+        fs::write(
+            tmp.join("preferences.xml"),
+            "<root><last_server_version>15,8,0,100</last_server_version></root>",
+        )
+        .unwrap();
         Some(root)
     }
 
@@ -254,16 +294,8 @@ mod tests {
         };
         let dir = res_mods_dir(&root).unwrap();
         fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("WoWSP.py"),
-            format!("{LEGACY_WOWSP_HEAD} old payload\n"),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("PnFMods.py"),
-            format!("{LEGACY_PNFMODS_HEAD} — see packages/app/tauri/src/commands/mod_install.rs\n"),
-        )
-        .unwrap();
+        fs::write(dir.join("WoWSP.py"), LEGACY_WOWSP_BODY).unwrap();
+        fs::write(dir.join("PnFMods.py"), LEGACY_PNFMODS_BODY).unwrap();
         // A foreign loader entry at the same path must survive untouched.
         fs::create_dir_all(dir.join("PnFMods/OtherMod")).unwrap();
         fs::write(dir.join("PnFMods/OtherMod/Main.py"), "foreign").unwrap();
@@ -303,6 +335,82 @@ mod tests {
         );
         tauri::async_runtime::block_on(uninstall_overlay_mod(root.clone())).unwrap();
         assert!(dir.join("PnFMods.py").is_file());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn legacy_cleanup_matches_exact_bytes_not_a_shared_header() {
+        let Some(root) = test_root("legacy_prefix") else {
+            return;
+        };
+        let dir = res_mods_dir(&root).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        // A foreign file that happens to share the old header line must stay.
+        let modified_wowsp = format!("{LEGACY_WOWSP_BODY}# user edit\n");
+        let modified_pnf = format!("{LEGACY_PNFMODS_BODY}# user edit\n");
+        fs::write(dir.join("WoWSP.py"), &modified_wowsp).unwrap();
+        fs::write(dir.join("PnFMods.py"), &modified_pnf).unwrap();
+        tauri::async_runtime::block_on(install_overlay_mod(root.clone())).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("WoWSP.py")).unwrap(),
+            modified_wowsp
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("PnFMods.py")).unwrap(),
+            modified_pnf
+        );
+        tauri::async_runtime::block_on(uninstall_overlay_mod(root.clone())).unwrap();
+        assert!(dir.join("WoWSP.py").is_file());
+        assert!(dir.join("PnFMods.py").is_file());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn preload_twins_receive_the_mod_and_clean_only_exact_legacy_files() {
+        let Some(root) = preload_root("preload") else {
+            return;
+        };
+        let live = res_mods_dir(&root).unwrap();
+        let twin = Path::new(&root).join("bin/200/res_mods");
+        fs::create_dir_all(&live).unwrap();
+        fs::create_dir_all(&twin).unwrap();
+        // Live carries our exact placeholders; the twin carries a foreign
+        // loader entry that merely shares the path and a foreign marker body.
+        fs::write(live.join("WoWSP.py"), LEGACY_WOWSP_BODY).unwrap();
+        fs::write(live.join("PnFMods.py"), LEGACY_PNFMODS_BODY).unwrap();
+        fs::write(twin.join("WoWSP.py"), "# foreign twin WoWSP\n").unwrap();
+        fs::write(twin.join("PnFMods.py"), "# foreign twin loader\n").unwrap();
+        fs::write(twin.join(LOADER_MARKER), "foreign twin marker").unwrap();
+
+        tauri::async_runtime::block_on(install_overlay_mod(root.clone())).unwrap();
+        assert!(!live.join("WoWSP.py").exists());
+        assert!(!live.join("PnFMods.py").exists());
+        assert!(
+            twin.join("PnFMods").join(MOD_DIR).join(MOD_ENTRY).is_file(),
+            "the pre-release twin receives the loader mod"
+        );
+        assert_eq!(
+            fs::read_to_string(twin.join(LOADER_MARKER)).unwrap(),
+            "foreign twin marker",
+            "a twin's foreign loader marker is never overwritten"
+        );
+        assert_eq!(
+            fs::read_to_string(twin.join("WoWSP.py")).unwrap(),
+            "# foreign twin WoWSP\n",
+            "a foreign twin file must survive legacy cleanup"
+        );
+        assert_eq!(
+            fs::read_to_string(twin.join("PnFMods.py")).unwrap(),
+            "# foreign twin loader\n",
+            "a foreign twin loader entry must survive legacy cleanup"
+        );
+
+        tauri::async_runtime::block_on(uninstall_overlay_mod(root.clone())).unwrap();
+        assert!(!twin.join("PnFMods").join(MOD_DIR).exists());
+        assert_eq!(
+            fs::read_to_string(twin.join(LOADER_MARKER)).unwrap(),
+            "foreign twin marker"
+        );
         cleanup(&root);
     }
 
