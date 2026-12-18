@@ -19,6 +19,7 @@ import {
 import {
   clearReplayResourceContext,
   getResourceHealthReport,
+  noteResourceHealthSectionOpened,
   resetResourceHealthSession,
   runResourceHealthChecks,
   setReplayResourceContext,
@@ -618,6 +619,9 @@ describe("run queueing", () => {
 });
 
 describe("automatic run on replay-view open", () => {
+  // MUT:resource-autorun-once — the chain runs only when the resources
+  // section first opens (or a session ship-model failure exists), and a
+  // cached report is reused afterwards instead of re-running the probes.
   function stubFetchForAutoRun(): void {
     vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
       const url = String(input);
@@ -683,5 +687,88 @@ describe("automatic run on replay-view open", () => {
     });
     await Promise.resolve();
     expect(getResourceHealthReport()).toBeNull();
+  });
+});
+
+describe("the section-open auto-run gate", () => {
+  // The first probe fetch is issued synchronously inside runResourceHealthChecks,
+  // so a call counter is the oracle that sees a chain *starting*; a report
+  // identity check after one microtask is blind to it (a chain lands many
+  // ticks later). MUT:resource-reuse-counter — the counter pins the cached
+  // report reuse.
+  let calls: string[] = [];
+  function stubMisses(): void {
+    calls = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(statusResponse(404));
+    });
+  }
+
+  it("runs once on the first open and reuses the report afterwards", async () => {
+    stubMisses();
+    setReplayResourceContext({
+      mapId: "gate-map",
+      replayPath: "gate-1",
+      ships: [],
+    });
+    expect(getResourceHealthReport()).toBeNull();
+    noteResourceHealthSectionOpened();
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
+    const first = getResourceHealthReport()!;
+    expect(first.mapId).toBe("gate-map");
+    expect(calls.length).toBeGreaterThan(0);
+
+    // A later open reuses the cached report — no second probe storm.
+    const callsAfterFirstRun = calls.length;
+    noteResourceHealthSectionOpened();
+    await Promise.resolve();
+    expect(calls.length).toBe(callsAfterFirstRun);
+    expect(getResourceHealthReport()).toBe(first);
+
+    // A new replay view re-arms the gate.
+    setReplayResourceContext({
+      mapId: "gate-map-2",
+      replayPath: "gate-2",
+      ships: [],
+    });
+    expect(getResourceHealthReport()).toBeNull();
+    noteResourceHealthSectionOpened();
+    await vi.waitFor(() => {
+      expect(getResourceHealthReport()).not.toBeNull();
+      expect(getResourceHealthReport()).not.toBe(first);
+    });
+    expect(getResourceHealthReport()!.mapId).toBe("gate-map-2");
+  });
+
+  it("reuses a report an earlier trigger already produced", async () => {
+    stubMisses();
+    setReplayResourceContext({
+      mapId: "gate-map",
+      replayPath: "gate-3",
+      ships: [],
+    });
+    const manual = await runResourceHealthChecks(baseOverrides({}));
+    expect(getResourceHealthReport()).toBe(manual);
+    const callsAfterManualRun = calls.length;
+    noteResourceHealthSectionOpened();
+    await Promise.resolve();
+    expect(calls.length).toBe(callsAfterManualRun);
+    expect(getResourceHealthReport()).toBe(manual);
+  });
+
+  it("is a no-op until a replay view supplies the context", async () => {
+    stubMisses();
+    noteResourceHealthSectionOpened(); // no view open yet
+    await Promise.resolve();
+    expect(getResourceHealthReport()).toBeNull();
+
+    setReplayResourceContext({
+      mapId: "gate-map",
+      replayPath: "gate-4",
+      ships: [],
+    });
+    noteResourceHealthSectionOpened();
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
   });
 });

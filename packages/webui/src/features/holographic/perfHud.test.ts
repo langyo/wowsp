@@ -9,9 +9,13 @@
  * pin: it freezes the window into a dimmed click-through state
  * (`interactive: false`, only the pin left addressable) and releases it
  * again. The section switch beside it is hikari's standard
- * HkPillToggleGroup (timing / draws / gpu), translated through the app
- * i18n, and the card keeps a fixed width whatever is toggled off — report
- * lines WRAP instead of clipping. Visibility persists in the float's own
+ * HkPillToggleGroup (timing / draws / gpu / resources), translated through
+ * the app i18n, and the card keeps a fixed width whatever is toggled off —
+ * report lines WRAP instead of clipping. The 资源 section's 重新检查 action
+ * is an HkIconButton at the switch row's right end (lucide RefreshCw, the
+ * existing recheck wording as its aria-label), and the chain auto-runs once
+ * per replay view when the section is shown (a cached report is reused;
+ * the icon forces a fresh run). Visibility persists in the float's own
  * record (hk-debug-float:holo-perf, its `hidden` field). (Activation moved
  * to stores/perfHud — the session-only toggle; the URL parameters and the
  * stored flag are gone.)
@@ -34,6 +38,7 @@ import {
   type PerfHud,
 } from "./perfHud";
 import {
+  getResourceHealthReport,
   resetResourceHealthSession,
   runResourceHealthChecks,
   setReplayResourceContext,
@@ -101,6 +106,7 @@ afterEach(() => {
   for (const hud of mounted.splice(0)) hud.dispose();
   resetResourceHealthSession();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   // The float persists open/drag/hidden-section state under its
   // persistKey — clear this suite's record so tests stay hermetic.
   localStorage.removeItem(STORAGE_KEY);
@@ -540,8 +546,11 @@ describe("the 资源 tab", () => {
       );
       expect(detail).not.toBeNull();
       expect(detail!.textContent!.length).toBeGreaterThan(0);
-      // The detail is a code-styled block, not free inline text.
+      // The detail is a code-styled block, not free inline text — and its
+      // long paths/URLs WRAP inside the fixed card (narrow-width sanity).
       expect(detail!.getAttribute("style") ?? "").toContain("monospace");
+      expect(detail!.style.overflowWrap).toBe("anywhere");
+      expect(detail!.style.whiteSpace).toBe("pre-wrap");
       const hint = row.querySelector<HTMLElement>("[data-holo-resource-hint]");
       if (status === "pass") {
         expect(hint).toBeNull();
@@ -551,6 +560,13 @@ describe("the 资源 tab", () => {
         expect(hint!.textContent).toContain(
           i18nT(`replay.perf.checkHint.${row.dataset.holoResource}`),
         );
+        // The hint prose is a shrinkable flex child: it breaks onto the
+        // next line instead of overflowing the row.
+        const hintText = hint!.querySelector<HTMLElement>(
+          ".holo-perf-hud-resource-hint-text",
+        )!;
+        expect(hintText.style.minWidth).not.toBe("");
+        expect(hintText.style.overflowWrap).toBe("anywhere");
       }
     }
     // Labels go through the app i18n; details stay raw paths.
@@ -578,8 +594,9 @@ describe("the 资源 tab", () => {
     ).toContain("monospace");
     // No emoji/check glyphs anywhere in the panel.
     expect(tab!.textContent).not.toMatch(/[✓✗·]/);
-    // The manual re-run lives in the tab.
-    expect(tab!.querySelector("[data-holo-resource-recheck]")).not.toBeNull();
+    // The manual re-run is NOT a row of the section body anymore: it
+    // moved to the section-switch row's right end (see the head-row test).
+    expect(tab!.querySelector("[data-holo-resource-recheck]")).toBeNull();
   });
 
   it("says so when no report has been produced yet", () => {
@@ -589,22 +606,22 @@ describe("the 资源 tab", () => {
     expect(tab.textContent).toContain(i18nT("replay.perf.idle"));
     // No report → no structured check rows (and thus no status chips).
     expect(tab.querySelector("[data-holo-resource-status]")).toBeNull();
-    expect(tab.querySelector("[data-holo-resource-recheck]")).not.toBeNull();
+    // The recheck control stays reachable in the head row even in idle.
+    expect(
+      document.querySelector("[data-holo-perf-recheck]"),
+    ).not.toBeNull();
   });
 
   it("updates live when a run lands after the HUD is mounted", async () => {
     resetResourceHealthSession();
-    mountHud();
-    expect(
-      metric("resources")!.querySelector("[data-holo-resource]"),
-    ).toBeNull();
-
     setReplayResourceContext({
       mapId: "15_NE_north",
       replayPath: "live",
       ships: [],
     });
-    await runResourceHealthChecks({
+    // Start the run BEFORE the mount: the mount's section-open gate reuses
+    // this in-flight run for the same view instead of probing again.
+    const pending = runResourceHealthChecks({
       isTauri: false,
       cacheRoot: null,
       convertFileSrc: null,
@@ -613,6 +630,11 @@ describe("the 资源 tab", () => {
       shipCandidates: () => [],
       fetch: async () => new Response("gone", { status: 404 }),
     });
+    mountHud();
+    expect(
+      metric("resources")!.querySelector("[data-holo-resource]"),
+    ).toBeNull();
+    await pending;
     await nextTick();
     const row = metric("resources")!.querySelector<HTMLElement>(
       "[data-holo-resource='cacheRoot']",
@@ -622,6 +644,168 @@ describe("the 资源 tab", () => {
     expect(
       row!.querySelector("[data-holo-resource-status]")!.textContent,
     ).toBe(i18nT("replay.perf.status.info"));
+  });
+});
+
+describe("the switch-row 重新检查 icon", () => {
+  it("sits at the right end of the head row, after the pin and the pill group", () => {
+    mountHud();
+    const row = document.querySelector<HTMLElement>("[data-holo-perf-toggles]")!;
+    const pin = row.querySelector<HTMLElement>(".holo-perf-hud-pin")!;
+    const recheck = row.querySelector<HTMLButtonElement>(
+      "[data-holo-perf-recheck]",
+    )!;
+    expect(recheck).not.toBeNull();
+    // Right end of the row, after the pin (and the pill group between them).
+    expect(row.firstElementChild).toBe(pin);
+    expect(row.lastElementChild).toBe(recheck);
+    expect(
+      recheck.previousElementSibling!.classList.contains("holo-perf-hud-toggles"),
+    ).toBe(true);
+    // An HkIconButton carrying the lucide RefreshCw glyph; the accessible
+    // name is the EXISTING 重新检查 wording through the app i18n.
+    expect(recheck.className).toContain("hk-icon-button");
+    expect(recheck.getAttribute("aria-label")).toBe(i18nT("replay.perf.recheck"));
+    expect(recheck.getAttribute("title")).toBe(i18nT("replay.perf.recheck"));
+    expect(recheck.querySelector("svg")).not.toBeNull();
+    // Responsive head row: ONE flexible line — the pill strip is the only
+    // shrinking item and the icon's auto margin pins it to the right edge,
+    // so a narrow localization pans the pills instead of colliding.
+    expect(row.style.flexWrap).toBe("nowrap");
+    expect(recheck.style.marginLeft).toBe("auto");
+    expect(recheck.style.flex).toBe("0 0 auto");
+    const toggles = document.querySelector<HTMLElement>(".holo-perf-hud-toggles")!;
+    expect(toggles.style.minWidth).not.toBe("");
+    // The old in-section HkButton is gone.
+    expect(metric("resources")!.querySelector(".hk-button")).toBeNull();
+  });
+
+  it("is disabled only while a run is in flight", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal("fetch", async () => {
+      await gate;
+      return new Response("gone", { status: 404 });
+    });
+    setReplayResourceContext({ mapId: "m", replayPath: "busy", ships: [] });
+    mountHud();
+    const recheck = document.querySelector<HTMLButtonElement>(
+      "[data-holo-perf-recheck]",
+    )!;
+    // The section-open auto-run is in flight (the probe waits on the gate).
+    await nextTick();
+    expect(recheck.disabled).toBe(true);
+    expect(recheck.getAttribute("aria-busy")).toBe("true");
+    release();
+    await vi.waitFor(() => expect(recheck.disabled).toBe(false));
+    expect(recheck.hasAttribute("aria-busy")).toBe(false);
+  });
+});
+
+describe("the 资源 idle auto-run", () => {
+  /** A fetch stub good enough for the live probe environment: every rung
+   *  misses, so the chain still produces a report. */
+  function stubMisses(): { calls: string[] } {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return Promise.resolve(new Response("gone", { status: 404 }));
+    });
+    return { calls };
+  }
+
+  it("runs once when the section is first shown, even with no session failure", async () => {
+    const { calls } = stubMisses();
+    setReplayResourceContext({
+      mapId: "15_NE_north",
+      replayPath: "idle-1",
+      ships: [],
+    });
+    // A healthy session: no failure is logged, yet the section is visible
+    // by default, so mounting the HUD opens it and the chain runs.
+    expect(getResourceHealthReport()).toBeNull();
+    mountHud();
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
+    const first = getResourceHealthReport()!;
+    expect(first.mapId).toBe("15_NE_north");
+    expect(calls.length).toBeGreaterThan(0);
+
+    // Re-opening reuses the cached report: hide then show the section.
+    await clickToggle("resources");
+    expect(metric("resources")).toBeNull();
+    const settledCalls = calls.length;
+    await clickToggle("resources");
+    expect(metric("resources")).not.toBeNull();
+    await Promise.resolve();
+    expect(getResourceHealthReport()).toBe(first);
+    expect(calls.length).toBe(settledCalls);
+  });
+
+  it("waits for a section that starts hidden, and uses the open as the trigger", async () => {
+    const { calls } = stubMisses();
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ open: true, hidden: ["resources"] }),
+    );
+    setReplayResourceContext({
+      mapId: "15_NE_north",
+      replayPath: "idle-2",
+      ships: [],
+    });
+    mountHud();
+    expect(metric("resources")).toBeNull();
+    await Promise.resolve();
+    expect(getResourceHealthReport()).toBeNull();
+    expect(calls.length).toBe(0);
+
+    await clickToggle("resources");
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
+    expect(getResourceHealthReport()!.mapId).toBe("15_NE_north");
+  });
+
+  it("forces a fresh run from the switch-row icon", async () => {
+    stubMisses();
+    setReplayResourceContext({
+      mapId: "15_NE_north",
+      replayPath: "idle-3",
+      ships: [],
+    });
+    mountHud();
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
+    const first = getResourceHealthReport();
+    document
+      .querySelector<HTMLButtonElement>("[data-holo-perf-recheck]")!
+      .click();
+    await vi.waitFor(() => {
+      expect(getResourceHealthReport()).not.toBeNull();
+      expect(getResourceHealthReport()).not.toBe(first);
+    });
+  });
+
+  it("a new replay view re-arms the section-open run", async () => {
+    stubMisses();
+    setReplayResourceContext({
+      mapId: "15_NE_north",
+      replayPath: "idle-4a",
+      ships: [],
+    });
+    mountHud();
+    await vi.waitFor(() => expect(getResourceHealthReport()).not.toBeNull());
+    const first = getResourceHealthReport();
+    // The HUD stays mounted; a new view clears the report and re-arms the
+    // gate, so the still-visible section triggers exactly one new run.
+    setReplayResourceContext({
+      mapId: "44_NE_other",
+      replayPath: "idle-4b",
+      ships: [],
+    });
+    await vi.waitFor(() => {
+      expect(getResourceHealthReport()).not.toBeNull();
+      expect(getResourceHealthReport()).not.toBe(first);
+    });
+    expect(getResourceHealthReport()!.mapId).toBe("44_NE_other");
   });
 });
 

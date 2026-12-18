@@ -35,10 +35,14 @@
  * probed so the chain works there too.
  *
  * The report is module state (a shallowRef) because the dev stats HUD is its
- * own Vue app (perfHud.ts) while the replay view owns the context. The HUD
- * gains a 资源 tab; the checks run AUTOMATICALLY once when a replay view
- * opens IF any ship model failed to load this session, so the silent-scene
- * case self-reports without anyone opening the HUD.
+ * own Vue app (perfHud.ts) while the replay view owns the context. The chain
+ * auto-runs ONCE per replay view from two triggers, both gated per view:
+ *   - the 资源 section becomes visible (the HUD's default state) — so a
+ *     healthy session no longer sits on a permanent "not checked yet" note;
+ *   - any ship model failed to load this session — the silent-scene case
+ *     reports itself even when the 资源 section was toggled off.
+ * A cached report is reused by later section opens; only the 重新检查 icon
+ * (runResourceHealthChecks) forces a fresh run.
  */
 import { ref, shallowRef, type Ref } from "vue";
 
@@ -849,7 +853,11 @@ export function getResourceHealthReport(): ResourceHealthReport | null {
 }
 
 let activeViewKey = "";
-let autoRunConsumed = false;
+/** Per-view gates: the section-open run and the failure-triggered run are
+ *  each consumed once per replay view, so a re-open (or a second failure)
+ *  reuses the cached report instead of starting another probe storm. */
+let sectionAutoRunConsumed = false;
+let failureAutoRunConsumed = false;
 let inFlight: Promise<ResourceHealthReport> | null = null;
 let inFlightKey = "";
 
@@ -886,20 +894,41 @@ export function runResourceHealthChecks(
   return run;
 }
 
-function maybeAutoRun(): void {
-  if (autoRunConsumed) return;
+/** Kick the chain off without letting a failed probe surface as an
+ *  unhandled rejection. */
+function runAuto(): void {
+  void runResourceHealthChecks().catch(() => {});
+}
+
+/** Failure-triggered gate: the first ship model to fail in a replay view
+ *  runs the chain once, even when the 资源 section is hidden. */
+function maybeAutoRunOnFailure(): void {
+  if (failureAutoRunConsumed) return;
   if (!context.value) return;
   if (getShipModelLoadFailures().length === 0) return;
-  autoRunConsumed = true;
-  void runResourceHealthChecks().catch(() => {
-    // A failed probe must never surface as an unhandled rejection.
-  });
+  failureAutoRunConsumed = true;
+  runAuto();
+}
+
+/** The HUD's 资源 section became visible (mounted with the section shown, or
+ *  toggled back on). The FIRST open per replay view runs the chain; later
+ *  opens (and any view that already has a report from the failure trigger or
+ *  a manual recheck) reuse the cached report. The 重新检查 icon forces a
+ *  fresh run through runResourceHealthChecks. */
+export function noteResourceHealthSectionOpened(): void {
+  if (sectionAutoRunConsumed) return;
+  if (!context.value) return;
+  sectionAutoRunConsumed = true;
+  // A report already landed for this view (failure auto-run, a manual
+  // recheck, or an earlier open before the HUD remounted): reuse it.
+  if (report.value) return;
+  runAuto();
 }
 
 /** Failure notifications arm the auto-run for a replay view that is already
  *  open: the first ship model to fail this session triggers the chain once. */
 subscribeShipModelLoadFailures(() => {
-  maybeAutoRun();
+  maybeAutoRunOnFailure();
 });
 
 /** Hand the current replay view's map + roster to the checks (called from
@@ -923,16 +952,18 @@ export function setReplayResourceContext(next: ReplayResourceContext): void {
   context.value = nextContext;
   if (key === activeViewKey) return;
   activeViewKey = key;
-  autoRunConsumed = false;
+  sectionAutoRunConsumed = false;
+  failureAutoRunConsumed = false;
   report.value = null;
-  maybeAutoRun();
+  maybeAutoRunOnFailure();
 }
 
 /** Clear the replay context when its view unmounts. */
 export function clearReplayResourceContext(): void {
   context.value = null;
   activeViewKey = "";
-  autoRunConsumed = false;
+  sectionAutoRunConsumed = false;
+  failureAutoRunConsumed = false;
 }
 
 /** Test seam: drop the module's session state (report, context, in-flight
@@ -943,7 +974,8 @@ export function resetResourceHealthSession(): void {
   running.value = false;
   context.value = null;
   activeViewKey = "";
-  autoRunConsumed = false;
+  sectionAutoRunConsumed = false;
+  failureAutoRunConsumed = false;
   inFlight = null;
   inFlightKey = "";
 }
