@@ -29,13 +29,14 @@ export default defineComponent({
     ] as const;
 
     const cats = ["aux", "skins", "voice", "patches"] as const;
-    /* Roadmap mirrored from the app: everything but the version migrator
-       already ships in the Mod Hub (catalog, indexer, installer). */
+    /* Roadmap mirrored from the app: the version migrator row is the
+       shipped stale-bin migration wizard (detection, review, keep-new
+       carry-over), not the planned compatibility grading or rollback. */
     const roadmap = [
       { key: "manifest", shipped: true },
       { key: "indexer", shipped: true },
       { key: "installer", shipped: true },
-      { key: "migrator", shipped: false },
+      { key: "migrator", shipped: true },
       { key: "browser", shipped: true },
     ] as const;
 

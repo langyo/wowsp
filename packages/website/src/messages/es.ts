@@ -64,7 +64,7 @@ export default {
       eyebrow: "Gestión de mods",
       titleA: "Skins, voces, parches",
       titleB: "A un clic",
-      desc: "El Mod Hub reúne ayudas esenciales y un mar de packs de skins y voces: arrastra un archivo para instalar, un clic para cualquier recurso CC0 publicado en GitHub Discussions; tras cada actualización del juego, todo migra y se reverifica automáticamente",
+      desc: "El Mod Hub reúne ayudas esenciales y un mar de packs de skins y voces: arrastra un archivo para instalar, un clic para cualquier recurso CC0 publicado en GitHub Discussions; tras una actualización del juego, el asistente de migración ayuda a trasladar los mods rezagados",
       link: "Leer el plan de mods",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · gestión de mods",
       title: "Un hub de mods para World of Warships está en camino",
-      lede: "Las ayudas son el esqueleto; las skins y voces son la carne. El Mod Hub busca ser compatible con la estructura de Aslain, publicarse y distribuirse vía GitHub Discussions, y que skins CC0, voces y pequeños parches como la corrección IME se instalen con un clic y migren solos con cada versión",
+      lede: "Las ayudas son el esqueleto; las skins y voces son la carne. El Mod Hub busca ser compatible con la estructura de Aslain, publicarse y distribuirse vía GitHub Discussions, y que skins CC0, voces y pequeños parches como la corrección IME se instalen con un clic, y tras una actualización el asistente de migración ayude a trasladar los mods rezagados a la nueva versión",
       badgeAslain: "Compatible con Aslain",
       badgeGh: "Distribución por GitHub Discussions",
       badgeCc0: "Recursos CC0",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "Las actualizaciones ya no rompen nada",
-        desc: "Tras cada actualización, WoWSP compara cada mod instalado con la nueva versión: los seguros migran solos al nuevo res_mods, los no verificados se marcan, los conflictos vuelven a un punto de restauración",
+        desc: "Tras una actualización, WoWSP busca mods rezagados en carpetas de versiones anteriores: el asistente de migración revisa qué conservar, los traslada sin sobrescribir archivos existentes e informa qué quedó atrás",
       },
       content: {
         title: "Skins y voces son el plato fuerte",
@@ -179,8 +179,8 @@ export default {
       title: "Del descubrimiento a la migración, en cuatro pasos",
       discover: { title: "Descubrir", desc: "Un indexador de Discussions agrega los posts de recursos CC0, ordenados por categoría y popularidad." },
       install: { title: "Instalar", desc: "Escritura verificada por hash en una estructura res_mods compatible con Aslain, con punto de restauración automático." },
-      verify: { title: "Verificar", desc: "Comparación con la versión actual del juego: compatible / por verificar / incompatible, claramente marcado." },
-      migrate: { title: "Migrar", desc: "Tras una actualización, migra en lote los mods que funcionan y confirma cada diferencia." },
+      verify: { title: "Verificar", desc: "Comprueba el sello de versión del árbol y los avisos de archivos desactualizados frente al cliente actual." },
+      migrate: { title: "Migrar", desc: "Tras una actualización, revisa el plan de mods rezagados y traslada a la versión actual los archivos que decidas conservar." },
     },
     installer: {
       title: "El instalador, en vivo",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "Opciones",
       optRestore: "Crear punto de restauración",
       optHash: "Verificar hashes SHA-256",
-      optMigrate: "Migrar automáticamente al actualizar",
+      optMigrate: "Migrar mods rezagados tras actualizar",
       urlLabel: "URL del recurso",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "Acepta un post de Discussions o un enlace directo",
@@ -209,13 +209,13 @@ export default {
     },
     roadmap: {
       title: "Hoja de ruta",
-      desc: "El Mod Hub ya está disponible: manifiesto, indexador, instalador y catálogo en línea activos — el motor de migración, a continuación",
+      desc: "El Mod Hub ya está disponible: convenciones de manifiesto, indexador, instalador, catálogo en línea y asistente de migración de versiones antiguas activos",
       statusShipped: "Disponible",
       statusPlanned: "Planificado",
       manifest: { title: "Manifiesto y convenciones", desc: "Definir el manifiesto de mod (id, versión, rango de versiones del juego, hashes, mapa de archivos) y la plantilla de post de Discussions." },
       indexer: { title: "Indexador de Discussions", desc: "Rastrear los posts de recursos con plantilla para generar un índice JSON compartido por el sitio y la app." },
       installer: { title: "Instalador y estructura Aslain", desc: "Escribir en res_mods/<versión>/ según la convención, con archivos arrastrados, hashes y puntos de restauración." },
-      migrator: { title: "Motor de migración", desc: "Migración automática tras cada actualización con confirmación de compatibilidad por mod y reversión de un clic." },
+      migrator: { title: "Migración de versiones antiguas", desc: "Detecta los mods que quedaron en la carpeta res_mods de una versión anterior del juego tras una actualización, revisa qué conservar y los traslada a la versión actual sin sobrescribir archivos existentes." },
       browser: { title: "Catálogo en línea", desc: "Plugins de herramienta curados con filtros por categoría, búsqueda e instalación de un clic — cada entrada con versión y verificación SHA-256." },
     },
     cta: {

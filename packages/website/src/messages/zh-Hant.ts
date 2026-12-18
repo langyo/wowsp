@@ -64,7 +64,7 @@ export default {
       eyebrow: "模組管理",
       titleA: "塗裝、語音、修補程式，",
       titleB: "一鍵到位",
-      desc: "Mod Hub 匯聚基礎輔助模組與海量外觀、語音包：壓縮包拖入即裝，GitHub Discussions 發佈的 CC0 資源一鍵到位；遊戲版本更新後自動遷移並逐一確認相容性",
+      desc: "Mod Hub 匯聚基礎輔助模組與海量外觀、語音包：壓縮包拖入即裝，GitHub Discussions 發佈的 CC0 資源一鍵到位；遊戲版本更新後，遷移精靈可把舊版本殘留模組搬入新版本",
       link: "瞭解模組管理規劃",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · 模組管理",
       title: "戰艦世界的模組中樞，正在路上",
-      lede: "基礎輔助模組是骨架，外觀與語音包才是血肉。Mod Hub 的目標是：相容 Aslain 的佈局約定，用 GitHub Discussions 做發佈與分發，讓 CC0 塗裝、語音和 IME 修復這類小修補都能一鍵安裝、隨版本自動遷移",
+      lede: "基礎輔助模組是骨架，外觀與語音包才是血肉。Mod Hub 的目標是：相容 Aslain 的佈局約定，用 GitHub Discussions 做發佈與分發，讓 CC0 塗裝、語音和 IME 修復這類小修補都能一鍵安裝，遊戲更新後還能用遷移精靈把留在舊版本的模組搬到新版本",
       badgeAslain: "相容 Aslain",
       badgeGh: "GitHub Discussions 分發",
       badgeCc0: "CC0 資源",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "版本更新，不再翻車",
-        desc: "遊戲升級後自動比對模組清單與遊戲版本：可遷移的自動搬進新版 res_mods，待確認的明確標記，衝突的一鍵還原到還原點",
+        desc: "遊戲更新後掃描遺留在舊版本目錄中的模組：遷移精靈先列出計畫，由你確認保留哪些檔案，搬入新版本時不覆蓋已有檔案，並回報仍未遷移的部分",
       },
       content: {
         title: "外觀語音，才是大頭",
@@ -179,8 +179,8 @@ export default {
       title: "從發現到遷移，四步閉環",
       discover: { title: "發現", desc: "Discussions 索引器聚合 CC0 資源帖，按分類與熱度排序。" },
       install: { title: "安裝", desc: "校驗雜湊後按 Aslain 相容佈局寫入 res_mods，自動建還原點。" },
-      verify: { title: "校驗", desc: "與目前遊戲版本比對，標出已相容 / 待確認 / 不相容。" },
-      migrate: { title: "遷移", desc: "版本更新後批次遷移可用模組，差異逐項確認。" },
+      verify: { title: "校驗", desc: "對照目前用戶端檢查模組樹的遊戲版本標記與過期檔案警告。" },
+      migrate: { title: "遷移", desc: "版本更新後檢視舊版本殘留模組的遷移計畫，把確認保留的檔案遷入目前版本。" },
     },
     installer: {
       title: "安裝器長這樣",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "安裝選項",
       optRestore: "建立還原點",
       optHash: "校驗 SHA-256 雜湊",
-      optMigrate: "版本更新後自動遷移",
+      optMigrate: "版本更新後遷移舊版殘留模組",
       urlLabel: "資源連結",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "支援 Discussions 資源帖或直鏈壓縮包",
@@ -209,13 +209,13 @@ export default {
     },
     roadmap: {
       title: "落地路線",
-      desc: "插件中樞已上線：清單、索引器、安裝器與線上目錄就緒，版本遷移引擎在路上",
+      desc: "插件中樞已上線：清單約定、索引器、安裝器、線上目錄與舊版本遷移精靈均已就緒",
       statusShipped: "已上線",
       statusPlanned: "規劃中",
       manifest: { title: "清單格式與倉庫約定", desc: "定義 mod manifest（id、版本、遊戲版本區間、雜湊、檔案映射），確定 Discussions 資源帖的發佈範本。" },
       indexer: { title: "Discussions 索引器", desc: "抓取帶範本的資源帖生成索引 JSON，官網與應用內共用一份目錄。" },
       installer: { title: "安裝器與 Aslain 相容佈局", desc: "按 res_mods/<版本>/ 約定寫入，支援壓縮包拖裝、雜湊校驗與還原點。" },
-      migrator: { title: "版本遷移引擎", desc: "遊戲更新後自動遷移、逐項確認相容性，支援一鍵還原。" },
+      migrator: { title: "舊版本遷移精靈", desc: "遊戲更新後偵測遺留在舊遊戲版本 res_mods 目錄中的插件，逐項確認保留後遷入目前版本，已有檔案不會被覆蓋。" },
       browser: { title: "線上插件目錄", desc: "嚴選工具類插件：分類篩選、搜尋與一鍵安裝，全部附版本號與 SHA-256 驗證。" },
     },
     cta: {

@@ -64,7 +64,7 @@ export default {
       eyebrow: "Mod management",
       titleA: "Skins, voices, patches",
       titleB: "One click away",
-      desc: "The Mod Hub gathers essential helpers plus a sea of skin & voice packs: drop in an archive to install, one-click any CC0 resource published via GitHub Discussions, and let WoWSP migrate & re-verify everything when the game updates",
+      desc: "The Mod Hub gathers essential helpers plus a sea of skin & voice packs: drop in an archive to install, one-click any CC0 resource published via GitHub Discussions, and let the migration wizard carry stranded mods into the new version when the game updates",
       link: "Read the mod management plan",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · mod management",
       title: "A mod hub for World of Warships is on its way",
-      lede: "Helper mods are the skeleton; skins and voice packs are the flesh. The Mod Hub aims to be Aslain-layout compatible, published and distributed through GitHub Discussions, so CC0 skins, voices and little patches like the IME fix install in one click and migrate automatically with every game update",
+      lede: "Helper mods are the skeleton; skins and voice packs are the flesh. The Mod Hub aims to be Aslain-layout compatible, published and distributed through GitHub Discussions, so CC0 skins, voices and little patches like the IME fix install in one click, and after a game update the migration wizard helps carry stranded mods into the new version",
       badgeAslain: "Aslain compatible",
       badgeGh: "GitHub Discussions distribution",
       badgeCc0: "CC0 resources",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "Game updates without the fallout",
-        desc: "After each game update WoWSP diffs every installed mod against the new version: safe ones migrate into the new res_mods automatically, unverified ones get flagged, conflicts roll back to a restore point",
+        desc: "After a game update WoWSP scans for mods left in older game-version folders: the migration wizard reviews what to keep, carries the files over without overwriting existing ones, and reports what stayed behind",
       },
       content: {
         title: "Skins & voices are the main course",
@@ -179,8 +179,8 @@ export default {
       title: "Discover to migrate, in four steps",
       discover: { title: "Discover", desc: "A Discussions indexer aggregates CC0 resource posts, ranked by category and popularity." },
       install: { title: "Install", desc: "Hash-verified writes into an Aslain-compatible res_mods layout, with an automatic restore point." },
-      verify: { title: "Verify", desc: "Diff against the current game version: compatible / unverified / incompatible, clearly marked." },
-      migrate: { title: "Migrate", desc: "After a game update, migrate working mods in bulk and confirm every difference." },
+      verify: { title: "Verify", desc: "Check the tree's game-version stamp and stale-file warnings against the current client." },
+      migrate: { title: "Migrate", desc: "After a game update, review the stale-mod plan and carry the files you keep into the current version." },
     },
     installer: {
       title: "The installer, live",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "Options",
       optRestore: "Create a restore point",
       optHash: "Verify SHA-256 hashes",
-      optMigrate: "Auto-migrate on game updates",
+      optMigrate: "Migrate stale mods after game updates",
       urlLabel: "Resource URL",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "Accepts a Discussions resource post or a direct archive link",
@@ -209,13 +209,13 @@ export default {
     },
     roadmap: {
       title: "Roadmap",
-      desc: "The Mod Hub has shipped: manifest, indexer, installer and the online catalog are live — the migration engine is next",
+      desc: "The Mod Hub has shipped: manifest conventions, indexer, installer, online catalog and the stale-version migration wizard are live",
       statusShipped: "Shipped",
       statusPlanned: "Planned",
       manifest: { title: "Manifest & repo conventions", desc: "Define the mod manifest (id, version, game-version range, hashes, file map) and the Discussions post template." },
       indexer: { title: "Discussions indexer", desc: "Crawl templated resource posts into an index JSON shared by the site and the app." },
       installer: { title: "Installer & Aslain layout", desc: "Write into res_mods/<version>/ per convention, with drag-in archives, hash checks and restore points." },
-      migrator: { title: "Version migration engine", desc: "Auto-migrate after game updates with per-mod compatibility confirmation and one-click rollback." },
+      migrator: { title: "Stale-version migration", desc: "Detect mods left in an older game-version res_mods folder after a game update, review what to keep, and carry them into the current version without overwriting files already there." },
       browser: { title: "Online catalog", desc: "Curated tool-type plugins with category filters, search and one-click installs — every entry versioned and SHA-256 verified." },
     },
     cta: {

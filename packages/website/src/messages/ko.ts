@@ -64,7 +64,7 @@ export default {
       eyebrow: "모드 관리",
       titleA: "스킨, 보이스, 패치",
       titleB: "원클릭으로",
-      desc: "모드 허브는 필수 보조 모드와 방대한 스킨·보이스 팩을 모읍니다: 압축 파일을 끌어다 놓으면 설치되고, GitHub Discussions에 게시된 CC0 리소스도 원클릭 설치. 게임 업데이트 후에는 자동으로 이전하고 호환성을 하나씩 확인합니다",
+      desc: "모드 허브는 필수 보조 모드와 방대한 스킨·보이스 팩을 모읍니다: 압축 파일을 끌어다 놓으면 설치되고, GitHub Discussions에 게시된 CC0 리소스도 원클릭 설치. 게임 업데이트 후에는 이전 마법사로 구버전에 남은 모드를 새 버전으로 옮길 수 있습니다",
       link: "모드 관리 계획 읽기",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · 모드 관리",
       title: "World of Warships 모드 허브가 옵니다",
-      lede: "보조 모드는 뼈대이고 스킨과 보이스 팩이 살입니다. 모드 허브의 목표는: Aslain 레이아웃 규약과 호환되고, GitHub Discussions로 배포하며, CC0 스킨·보이스·IME 수정 같은 작은 패치도 원클릭 설치 후 버전 업데이트에 자동으로 이전되는 것입니다",
+      lede: "보조 모드는 뼈대이고 스킨과 보이스 팩이 살입니다. 모드 허브의 목표는: Aslain 레이아웃 규약과 호환되고, GitHub Discussions로 배포하며, CC0 스킨·보이스·IME 수정 같은 작은 패치도 원클릭으로 설치하고, 업데이트 후에는 이전 마법사로 구버전에 남은 모드를 새 버전으로 옮길 수 있는 것입니다",
       badgeAslain: "Aslain 호환",
       badgeGh: "GitHub Discussions 배포",
       badgeCc0: "CC0 리소스",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "버전 업데이트에도 끄떡없이",
-        desc: "게임 업데이트 후 설치된 모드를 새 버전과 자동 비교: 안전한 모드는 새 res_mods로 자동 이전, 미확인 모드는 표시, 충돌은 복원 지점으로 롤백",
+        desc: "게임 업데이트 후 구버전 폴더에 남은 모드를 감지: 이전 마법사가 남길 항목을 확인하고 기존 파일을 덮어쓰지 않고 옮기며, 남은 항목을 알려줍니다",
       },
       content: {
         title: "스킨과 보이스가 주력",
@@ -179,8 +179,8 @@ export default {
       title: "발견에서 이전까지, 4단계",
       discover: { title: "발견", desc: "Discussions 인덱서가 CC0 리소스 게시글을 모아 카테고리와 인기순으로 정렬." },
       install: { title: "설치", desc: "해시 검증 후 Aslain 호환 레이아웃으로 res_mods에 기록, 복원 지점 자동 생성." },
-      verify: { title: "검증", desc: "현재 게임 버전과 비교해 호환 / 미확인 / 비호환을 명확히 표시." },
-      migrate: { title: "이전", desc: "게임 업데이트 후 사용 가능한 모드를 일괄 이전하고 차이를 하나씩 확인." },
+      verify: { title: "검증", desc: "트리의 게임 버전 스탬프와 오래된 파일 경고를 현재 클라이언트와 비교합니다." },
+      migrate: { title: "이전", desc: "게임 업데이트 후 남은 모드 이전 계획을 확인하고, 남길 파일을 현재 버전으로 옮깁니다." },
     },
     installer: {
       title: "인스톨러, 실물 데모",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "옵션",
       optRestore: "복원 지점 생성",
       optHash: "SHA-256 해시 검증",
-      optMigrate: "게임 업데이트 시 자동 이전",
+      optMigrate: "게임 업데이트 후 남은 모드 이전",
       urlLabel: "리소스 URL",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "Discussions 리소스 게시글 또는 직접 링크 지원",
@@ -209,13 +209,13 @@ export default {
     },
     roadmap: {
       title: "로드맵",
-      desc: "모드 허브가 출시되었습니다: 매니페스트, 인덱서, 인스톨러, 온라인 카탈로그가 이미 동작하며 이전 엔진이 다음 단계입니다",
+      desc: "모드 허브가 출시되었습니다: 매니페스트 규약, 인덱서, 인스톨러, 온라인 카탈로그, 구버전 이전 마법사가 모두 동작합니다",
       statusShipped: "출시됨",
       statusPlanned: "계획됨",
       manifest: { title: "매니페스트와 저장소 규약", desc: "모드 매니페스트(id, 버전, 게임 버전 범위, 해시, 파일 매핑)와 Discussions 게시 템플릿 정의." },
       indexer: { title: "Discussions 인덱서", desc: "템플릿이 있는 리소스 게시글을 크롤링해 색인 JSON 생성. 사이트와 앱이 공유." },
       installer: { title: "인스톨러와 Aslain 호환 레이아웃", desc: "res_mods/<버전>/ 규약으로 기록. 압축 파일 드래그 설치, 해시 검증, 복원 지점 지원." },
-      migrator: { title: "버전 이전 엔진", desc: "게임 업데이트 후 자동 이전, 모드별 호환성 확인, 원클릭 롤백." },
+      migrator: { title: "구버전 이전 마법사", desc: "게임 업데이트 후 이전 게임 버전의 res_mods 폴더에 남은 모드를 감지하고, 남길 항목을 확인한 뒤 기존 파일을 덮어쓰지 않고 현재 버전으로 옮깁니다." },
       browser: { title: "온라인 카탈로그", desc: "엄선된 도구형 모드를 카테고리 필터·검색·원클릭 설치로 제공. 모든 항목에 버전과 SHA-256 검증 포함." },
     },
     cta: {
