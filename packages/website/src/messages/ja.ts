@@ -64,7 +64,7 @@ export default {
       eyebrow: "Mod 管理",
       titleA: "スキン、ボイス、パッチ",
       titleB: "ワンクリックで",
-      desc: "Mod Hub は基本補助 Mod と膨大なスキン・ボイスパックを集約：アーカイブをドラッグ&ドロップでインストール、GitHub Discussions で公開された CC0 リソースもワンクリック。ゲーム更新後は自動移行し、互換性を逐一確認します",
+      desc: "Mod Hub は基本補助 Mod と膨大なスキン・ボイスパックを集約：アーカイブをドラッグ&ドロップでインストール、GitHub Discussions で公開された CC0 リソースもワンクリック。ゲーム更新後は移行ウィザードで旧バージョンに残った Mod を新しいバージョンへ移せます",
       link: "Mod 管理の計画を読む",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · Mod 管理",
       title: "World of Warships の Mod ハブ、まもなく",
-      lede: "補助 Mod は骨格、スキンとボイスこそ血肉。Mod Hub の目標は：Aslain のレイアウト規約と互換を持ち、GitHub Discussions で公開・配布し、CC0 スキン・ボイス・IME フィックスのような小さなパッチをワンクリックでインストールし、バージョン更新とともに自動移行することです",
+      lede: "補助 Mod は骨格、スキンとボイスこそ血肉。Mod Hub の目標は：Aslain のレイアウト規約と互換を持ち、GitHub Discussions で公開・配布し、CC0 スキン・ボイス・IME フィックスのような小さなパッチをワンクリックでインストールし、更新後は移行ウィザードで旧バージョンに残った Mod を新しいバージョンへ移せることです",
       badgeAslain: "Aslain 互換",
       badgeGh: "GitHub Discussions 配布",
       badgeCc0: "CC0 リソース",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "バージョン更新でも、もう壊れない",
-        desc: "ゲーム更新後、インストール済み Mod を新バージョンと自動で差分比較：安全なものは新しい res_mods へ自動移行、未確認のものは明示、競合は復元ポイントへロールバック",
+        desc: "ゲーム更新後、旧バージョンのフォルダーに残った Mod を検出：移行ウィザードで残す項目を確認し、既存ファイルを上書きせずに移し、残った項目を報告します",
       },
       content: {
         title: "スキンとボイスが主役",
@@ -179,8 +179,8 @@ export default {
       title: "発見から移行まで、4 ステップ",
       discover: { title: "発見", desc: "Discussions インデクサーが CC0 リソース投稿を集約し、カテゴリと人気で並べ替え。" },
       install: { title: "インストール", desc: "ハッシュ検証後、Aslain 互換レイアウトで res_mods に書き込み、復元ポイントを自動作成。" },
-      verify: { title: "検証", desc: "現在のゲームバージョンと差分比較：対応 / 未確認 / 非対応を明確に表示。" },
-      migrate: { title: "移行", desc: "ゲーム更新後、利用可能な Mod を一括移行し、差分を逐一確認。" },
+      verify: { title: "検証", desc: "ツリーのゲームバージョン印と古いファイルの警告を、現在のクライアントと照合します。" },
+      migrate: { title: "移行", desc: "ゲーム更新後、旧バージョンに残った Mod の移行計画を確認し、残すファイルを現在のバージョンへ移します。" },
     },
     installer: {
       title: "インストーラー、実機デモ",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "オプション",
       optRestore: "復元ポイントを作成",
       optHash: "SHA-256 ハッシュを検証",
-      optMigrate: "ゲーム更新時に自動移行",
+      optMigrate: "ゲーム更新後に残った Mod を移行",
       urlLabel: "リソース URL",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "Discussions のリソース投稿または直リンクを受け付けます",

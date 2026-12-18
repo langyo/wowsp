@@ -64,7 +64,7 @@ export default {
       eyebrow: "插件管理",
       titleA: "涂装、语音、补丁，",
       titleB: "一键到位",
-      desc: "Mod Hub 汇聚基础辅助插件与海量皮肤、语音包：压缩包拖入即装，GitHub Discussions 发布的 CC0 资源一键到位；游戏版本更新后自动迁移并逐一确认兼容性",
+      desc: "Mod Hub 汇聚基础辅助插件与海量皮肤、语音包：压缩包拖入即装，GitHub Discussions 发布的 CC0 资源一键到位；游戏版本更新后，迁移向导可把旧版本残留插件搬入新版本",
       link: "了解插件管理规划",
       win: {
         title: "WoWSP · Mod Hub",
@@ -156,7 +156,7 @@ export default {
     hero: {
       eyebrow: "Mod Hub · 插件管理",
       title: "战舰世界的插件中枢，正在路上",
-      lede: "基础辅助插件是骨架，皮肤与语音包才是血肉。Mod Hub 的目标是：兼容 Aslain 的布局约定，用 GitHub Discussions 做发布与分发，让 CC0 涂装、语音和 IME 修复这类小补丁都能一键安装、随版本自动迁移",
+      lede: "基础辅助插件是骨架，皮肤与语音包才是血肉。Mod Hub 的目标是：兼容 Aslain 的布局约定，用 GitHub Discussions 做发布与分发，让 CC0 涂装、语音和 IME 修复这类小补丁都能一键安装，游戏更新后还能用迁移向导把留在旧版本的插件搬到新版本",
       badgeAslain: "兼容 Aslain",
       badgeGh: "GitHub Discussions 分发",
       badgeCc0: "CC0 资源",
@@ -168,7 +168,7 @@ export default {
       },
       compat: {
         title: "版本更新，不再翻车",
-        desc: "游戏升级后自动比对插件清单与游戏版本：可迁移的自动搬进新版 res_mods，待确认的明确标记，冲突的一键回滚到还原点",
+        desc: "游戏更新后扫描遗留在旧版本目录中的插件：迁移向导先列出计划，由你确认保留哪些文件，搬入新版本时不覆盖已有文件，并报告仍未迁移的部分",
       },
       content: {
         title: "皮肤语音，才是大头",
@@ -179,8 +179,8 @@ export default {
       title: "从发现到迁移，四步闭环",
       discover: { title: "发现", desc: "Discussions 索引器聚合 CC0 资源帖，按分类与热度排序。" },
       install: { title: "安装", desc: "校验哈希后按 Aslain 兼容布局写入 res_mods，自动建还原点。" },
-      verify: { title: "校验", desc: "与当前游戏版本比对，标出已兼容 / 待确认 / 不兼容。" },
-      migrate: { title: "迁移", desc: "版本更新后批量迁移可用插件，差异逐项确认。" },
+      verify: { title: "校验", desc: "对照当前客户端检查插件树的游戏版本标记与过期文件警告。" },
+      migrate: { title: "迁移", desc: "版本更新后查看旧版本残留插件的迁移计划，把确认保留的文件迁入当前版本。" },
     },
     installer: {
       title: "安装器长这样",
@@ -192,7 +192,7 @@ export default {
       optionsLabel: "安装选项",
       optRestore: "创建还原点",
       optHash: "校验 SHA-256 哈希",
-      optMigrate: "版本更新后自动迁移",
+      optMigrate: "版本更新后迁移旧版残留插件",
       urlLabel: "资源链接",
       urlPlaceholder: "https://github.com/langyo/wowsp/discussions/…",
       urlHint: "支持 Discussions 资源帖或直链压缩包",
