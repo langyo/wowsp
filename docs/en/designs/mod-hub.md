@@ -111,8 +111,8 @@ problem with its field path (`files[1].to`) instead of stopping at the first.
 `-`/`_`, starting alphanumeric), `name`, a semver-ish `version` (no leading
 zeros), one of the four categories, `license` and a non-empty `authors[]`;
 `[compat] game` must be `*` or a conjunction of version comparators
-(`>=14.3 <14.6`; evaluating the range against a game version is out of
-scope); `[[files]]` requires at least one entry whose `from`/`to` follow the
+(`>=14.3 <14.6`; operators `>=`, `<=`, `>`, `<`, `==`, versions of 2–4 numeric
+parts; evaluating the range against a game version is out of scope); `[[files]]` requires at least one entry whose `from`/`to` follow the
 mod_hub safe-relative-path policy (no absolute paths, drive letters, `..`/`.`
 components, empty segments, backslashes or control characters; a bare
 `from = "."` is the one allowed package-root spelling, and segments ending in

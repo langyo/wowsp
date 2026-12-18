@@ -710,6 +710,7 @@ fn check_safe_relative_path(path: &str, allow_dot: bool) -> anyhow::Result<()> {
             .split('.')
             .next()
             .unwrap_or(segment)
+            .trim_end_matches(' ')
             .to_ascii_uppercase()
             .chars()
             .map(|ch| match ch {
@@ -786,6 +787,9 @@ fn is_prerelease_part(part: &str) -> bool {
 /// A package id is a lowercase slug: ASCII letters/digits and `-`/`_`,
 /// starting with an alphanumeric character.
 fn is_valid_slug(id: &str) -> bool {
+    if id.len() > 64 {
+        return false;
+    }
     let mut chars = id.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -806,7 +810,7 @@ fn is_valid_game_range(game: &str) -> bool {
     if game.trim() == "*" {
         return true;
     }
-    const OPERATORS: [&str; 8] = [">=", "<=", "==", ">", "<", "=", "~", "^"];
+    const OPERATORS: [&str; 5] = [">=", "<=", "==", ">", "<"];
     let tokens: Vec<&str> = game
         .split(|ch: char| ch.is_whitespace() || ch == ',')
         .filter(|token| !token.is_empty())
@@ -842,7 +846,7 @@ fn is_valid_game_range(game: &str) -> bool {
             return false;
         }
         let parts: Vec<&str> = version.split('.').collect();
-        if parts.len() < 2 || !parts.iter().all(|part| is_semver_number(part)) {
+        if !(2..=4).contains(&parts.len()) || !parts.iter().all(|part| is_semver_number(part)) {
             return false;
         }
     }
@@ -1185,6 +1189,7 @@ to = "GUI/Flash"
             "con",
             "nul",
             "com1",
+            &"a".repeat(65),
         ] {
             let raw = MINIMAL.replace("id = \"tiny\"", &format!("id = {id:?}"));
             let report = validate_package_manifest(&raw);
@@ -1201,9 +1206,8 @@ to = "GUI/Flash"
             ">= 14.3 < 14.6",
             ">=14.3, <14.6",
             "14.3",
-            "=14.3",
-            "~14.3",
-            "^14.3",
+            ">=14.3.0",
+            ">=14.3.0.0",
         ] {
             let raw = MINIMAL.replace("game = \"*\"", &format!("game = {game:?}"));
             assert!(
@@ -1220,6 +1224,10 @@ to = "GUI/Flash"
             ">=14.3 <14.6 || >15",
             ">= >=14.3",
             ">= >14.3",
+            "=14.3",
+            "~14.3",
+            "^14.3",
+            ">=14.3.0.0.0",
         ] {
             let raw = MINIMAL.replace("game = \"*\"", &format!("game = {game:?}"));
             let report = validate_package_manifest(&raw);
@@ -1456,6 +1464,9 @@ to = "/abs"
             "gui/Lpt9.txt",
             "gui/COM¹.dds",
             "gui/LPT².txt",
+            "gui/CON .dds",
+            "gui/NUL .txt",
+            "gui/COM1 .log",
         ] {
             let raw = MINIMAL.replace("to = \"gui/flash\"", &format!("to = {path:?}"));
             let report = validate_package_manifest(&raw);
