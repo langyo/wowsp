@@ -251,12 +251,12 @@ jobs:
             # History: the 2026-11-10..12 outage was the org self-hosted
             # type-escapes node sitting QUEUED for days (its started_at was
             # set even though no runner ever picked it up, so elapsed time
-            # is the only sound discriminator); that job now runs on a
-            # hosted runner, so a non-final check here is runner
-            # infrastructure of some other shape. Any job that actually runs carries
-            # its own timeout-minutes (<= 30) and would have been marked
-            # failed long before this budget expires, so a non-final check
-            # here is by elimination a runner-infrastructure state. The
+            # is the only sound discriminator); that job runs on a hosted
+            # runner now. Any job that actually runs carries its own
+            # timeout-minutes (<= 30) and would have been marked failed
+            # long before this budget expires, so a non-final check here is
+            # by elimination a runner-infrastructure state of some other
+            # shape. The
             # digest doc is machine-generated JSON plus one wrangler.toml
             # line and carries its own gates (publish_digests.py
             # --require-signed, the release-API asset byte-match, the

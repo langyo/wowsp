@@ -23,7 +23,8 @@
      c3        legacy streak counter, still accepted / 旧连三计数，门禁仍接受
      lanes     the work kinds a closure covers (e.g. 123 = adv+mut+seam) / 收口覆盖的三类活
      models    provider/model families behind the reviews, joined with |
-               (models=a/x|b/y; gate-shaped work needs two) / 复核所用模型族（门禁类改动须两家）
+               (models=a/x|b/y — never a comma, which the gate would read
+               as one family; gate-shaped work needs two) / 复核所用模型族（门禁类改动须两家）
      parallel, parallel-kinds  the three-reviewer parallel batch and the kinds
                they covered (1 full-diff, 2 mutation+intent, 3 closing seam)
      head      the SHA the reviews covered, 7-64 hex / 被复核的提交 SHA -->
