@@ -692,8 +692,10 @@ describe("automatic run on replay-view open", () => {
 
 describe("the section-open auto-run gate", () => {
   // The first probe fetch is issued synchronously inside runResourceHealthChecks,
-  // so a call counter is the only oracle that sees a chain *starting* — a report
-  // identity check after one microtask cannot (a chain never lands that fast).
+  // so a call counter is the oracle that sees a chain *starting*; a report
+  // identity check after one microtask is blind to it (a chain lands many
+  // ticks later). MUT:resource-reuse-counter — the counter pins the cached
+  // report reuse.
   let calls: string[] = [];
   function stubMisses(): void {
     calls = [];
