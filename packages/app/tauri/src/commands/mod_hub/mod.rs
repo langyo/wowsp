@@ -225,7 +225,7 @@ const PART_SUFFIX: &str = ".wowsp-part";
 
 /// Safe-mode quarantine suffix: enabling safe mode renames the current
 /// `res_mods` to `res_mods.wowsp-disabled` — one atomic move takes every
-/// mod (including the overlay stub and Aslain leftovers) out of the load
+/// mod (including the overlay loader and Aslain leftovers) out of the load
 /// path so the player can bisect "is it the mods or the game?".
 pub(crate) const SAFE_MODE_SUFFIX: &str = ".wowsp-disabled";
 

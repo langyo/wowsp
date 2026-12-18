@@ -243,6 +243,12 @@ check:
 check-ingame-plugin:
     python scripts/check_ingame_plugin.py
 
+# Offline sandbox-conformance harness for the bundled overlay loader mod:
+# execs it under the crippled builtins set, drives load -> battle -> quit and
+# asserts heartbeat.json/status.json plus the [tools."overlay.loader"] read.
+check-overlay-loader:
+    python scripts/check_overlay_loader.py
+
 # ── pairing relay ─────────────────────────────────────────────────────
 # The pairing gateway (packages/pairing-relay) is a STANDALONE Rust
 # workspace excluded from the root workspace (tracked Cargo.lock), with
