@@ -24,23 +24,31 @@
  *
  * NO in-window close (user direction 2026-11-20): `closable: false`
  * drops hikari's hover-revealed ×, and the HUD owns its own chrome
- * instead. The FIRST ROW is the pin control plus the section switch: a
- * left-aligned HkIconButton pins the window — the "frozen" click-through
- * state (`interactive: false`) where the window stops taking pointers
- * and dims to FROZEN_OPACITY, with only the pin itself left addressable
- * (`data-hk-debug-float-pointer`) so it can always be released; the pin
- * keeps its own constant PIN_OPACITY in both states. The section switch
- * is hikari's HkPillToggleGroup (the standard grouped control — the old
- * hand-styled per-section HkButtons are gone) and its labels are
- * translated through the app i18n (`replay.perf.*`).
+ * instead. The FIRST ROW is the pin control, the section switch and — at
+ * the row's right end — the 重新检查 icon: a left-aligned HkIconButton pins
+ * the window — the "frozen" click-through state (`interactive: false`)
+ * where the window stops taking pointers and dims to FROZEN_OPACITY, with
+ * only the pin itself left addressable (`data-hk-debug-float-pointer`) so
+ * it can always be released; the pin keeps its own constant PIN_OPACITY in
+ * both states. The section switch is hikari's HkPillToggleGroup (the
+ * standard grouped control — the old hand-styled per-section HkButtons are
+ * gone) and its labels are translated through the app i18n
+ * (`replay.perf.*`). The head row is one flexible line: the pill strip
+ * shrinks (its own pan/wrap takes over) and `margin-left: auto` keeps the
+ * recheck icon at the right edge, so narrow localizations cannot collide
+ * with the switch. The recheck icon (lucide RefreshCw) carries the
+ * existing `replay.perf.recheck` wording as its translated accessible
+ * name; the old in-section HkButton is gone.
  * The 资源 section is not a text line: it renders the resource-health
  * check chain (features/holographic/resourceHealth.ts) as STRUCTURED rows —
  * a coloured status chip (pass / fallback / fail / info, no emoji glyphs),
  * the check label, the detail in a mono code block, extras as their own
  * mono blocks and the fix hint as a labelled hint row — plus the per-ship
- * missing/fallback lists and a 重新检查 button. The chain runs automatically
- * once when a replay view opens with a session ship-model failure, so a
- * silent empty scene explains itself here.
+ * missing/fallback lists. The chain auto-runs once per replay view when
+ * the section is shown (or when a session ship-model failure arms it), so
+ * a healthy session no longer sits on a permanent idle note and a silent
+ * empty scene still explains itself; later opens reuse the cached report
+ * and the recheck icon forces a fresh run.
  * The card is a FIXED width (PERF_HUD_WIDTH, applied to the slot root) so
  * toggling sections can never reflow/resize the window; with every
  * section off the button row stays and the metric area keeps a reserved
@@ -85,21 +93,22 @@ import {
   h,
   onBeforeUnmount,
   ref,
+  watch,
   watchSyncEffect,
   type CSSProperties,
   type Ref,
 } from "vue";
 import {
-  HkButton,
   HkDebugFloat,
   HkIconButton,
   HkPillToggleGroup,
 } from "@celestia-island/hikari";
-import { Pin, PinOff } from "@lucide/vue";
+import { Pin, PinOff, RefreshCw } from "@lucide/vue";
 
 import { t as i18nT } from "@/i18n";
 
 import {
+  noteResourceHealthSectionOpened,
   runResourceHealthChecks,
   useResourceHealth,
   type ResourceCheckStatus,
@@ -162,7 +171,7 @@ export const PERF_HUD_SECTIONS = [
 type PerfHudSectionKey = (typeof PERF_HUD_SECTIONS)[number]["key"];
 
 /** Sections whose body is a direct-DOM text line. The 资源 tab is a
- *  component subtree (rows + recheck button), not a text line. */
+ *  component subtree (the structured rows), not a text line. */
 type PerfHudTextSectionKey = Exclude<PerfHudSectionKey, "resources">;
 
 /** Section keys in display/persistence order. */
@@ -277,13 +286,16 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
     // it (pre-wrap) instead of widening the card or clipping.
     minWidth: 0,
   };
-  // Row 1: the pin at the leading edge, the pill switch beside it. The
-  // pin keeps a fixed slot, so it can never overlap the switch whatever
-  // the labels measure.
+  // Row 1: the pin at the leading edge, the pill switch beside it and the
+  // 重新检查 icon at the right edge. The pin keeps a fixed slot, so it can
+  // never overlap the switch whatever the labels measure; the switch is the
+  // only shrinking item (its pill strip clamps and pans), and the recheck's
+  // auto left margin pins it to the row's right end on every localization.
   const headStyle: CSSProperties = {
     display: "flex",
     alignItems: "center",
     gap: "var(--space-4)",
+    flexWrap: "nowrap",
     minWidth: 0,
   };
   // Always semi-transparent (user direction) and never stretched into the
@@ -292,13 +304,27 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
     flex: "0 0 auto",
     opacity: String(PIN_OPACITY),
   };
-  /** The dimmed half of the window: while frozen the switch and the stats
-   *  fade to FROZEN_OPACITY; the pin stays at PIN_OPACITY above them so it
-   *  can always be found and pressed to release the lock. */
+  /** The dimmed half of the window: while frozen the switch, the recheck
+   *  and the stats fade to FROZEN_OPACITY; the pin stays at PIN_OPACITY
+   *  above them so it can always be found and pressed to release the lock. */
   const dimStyle = (frozen: boolean): CSSProperties => ({
     minWidth: 0,
     opacity: frozen ? FROZEN_OPACITY : 1,
     transition: "opacity var(--duration-short) ease",
+  });
+  /** The pill strip's slot: it may shrink under a narrow localization, and
+   *  HkPillToggleGroup's own max-width/overflow pan keeps the pills legible
+   *  instead of pushing the recheck icon out of the row. */
+  const togglesStyle = (frozen: boolean): CSSProperties => ({
+    ...dimStyle(frozen),
+    flex: "0 1 auto",
+  });
+  /** The section-switch row's right-end action: fixed slot, pushed right by
+   *  the auto margin (never over the pill strip). */
+  const recheckStyle = (frozen: boolean): CSSProperties => ({
+    ...dimStyle(frozen),
+    flex: "0 0 auto",
+    marginLeft: "auto",
   });
   const statsStyle: CSSProperties = {
     display: "flex",
@@ -318,9 +344,10 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
 
   // ── 资源 tab: the resource-health check chain ─────────────────────────
   // The report itself is module state in resourceHealth.ts (the auto-run
-  // and the replay view own it); this panel only renders the last report
-  // and offers the manual re-run. Details are paths/URLs and stay raw;
-  // labels, chips, hints and the list titles go through the app i18n.
+  // and the replay view own it); this panel only renders the last report.
+  // The manual re-run lives in the section-switch row (right end). Details
+  // are paths/URLs and stay raw; labels, chips, hints and the list titles
+  // go through the app i18n.
   const health = useResourceHealth();
   /** Status tone per check — the badge colour is the ONLY state marker; no
    *  ✓/✗/!/· glyphs are scattered through the text anymore. */
@@ -370,6 +397,7 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
     minWidth: 0,
   };
   const resourceLabelStyle: CSSProperties = {
+    flex: "1 1 auto",
     fontWeight: 600,
     minWidth: 0,
     overflowWrap: "anywhere",
@@ -402,7 +430,17 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
     gap: "var(--space-2)",
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
+    minWidth: 0,
     color: "rgb(var(--color-warning, 238 214 119))",
+  };
+  /** The hint prose beside the Fix chip: it must be able to shrink below
+   *  its min-content floor, or a long translated sentence would push the
+   *  row past the card's fixed width. */
+  const resourceHintTextStyle: CSSProperties = {
+    flex: "1 1 auto",
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
   };
 
   /** One badge — the structured replacement for the old glyph span. */
@@ -519,7 +557,10 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
                 ),
                 h(
                   "span",
-                  { class: "holo-perf-hud-resource-hint-text" },
+                  {
+                    class: "holo-perf-hud-resource-hint-text",
+                    style: resourceHintTextStyle,
+                  },
                   i18nT(`replay.perf.checkHint.${check.id}`),
                 ),
               ],
@@ -603,22 +644,6 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
         );
       }
     }
-    rows.push(
-      h(
-        HkButton,
-        {
-          class: "holo-perf-hud-resource-recheck",
-          "data-holo-resource-recheck": "",
-          variant: "ghost",
-          size: "xs",
-          loading: health.running.value,
-          onClick: () => {
-            void runResourceHealthChecks().catch(() => {});
-          },
-        },
-        () => i18nT("replay.perf.recheck"),
-      ),
-    );
     return h(
       "div",
       {
@@ -655,6 +680,23 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
         hidden.value = toggleHiddenSection(hidden.value, key);
         writeHiddenSections(hidden.value);
       };
+
+      // 资源 idle auto-run gate: the FIRST time the section is visible for a
+      // replay view, run the chain once — so a healthy session no longer
+      // shows a permanent "not checked yet" note — and reuse the cached
+      // report on later opens. The context ref is watched too: the HUD can
+      // mount before HolographicMap hands the view over, and the section
+      // may be toggled back on later. The 重新检查 icon still forces a run.
+      watch(
+        // The context OBJECT is the source (not a non-null boolean): a new
+        // replay view hands over a fresh object, and the section must run
+        // again for it while the HUD stays mounted.
+        [() => health.context.value, () => isVisible("resources")],
+        ([current, visible]) => {
+          if (current != null && visible) noteResourceHealthSectionOpened();
+        },
+        { immediate: true },
+      );
 
       watchSyncEffect(() => {
         // Read every section ref FIRST (unconditionally): at setup the
@@ -746,11 +788,13 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
                 style: cardStyle,
               },
               [
-                // Row 1 — the pin and the grouped section switch. The pin
-                // is the ONLY control that stays addressable while the
-                // window is frozen (the user's release affordance) and
-                // always sits at PIN_OPACITY; the switch is hikari's
-                // standard HkPillToggleGroup.
+                // Row 1 — the pin, the grouped section switch and the
+                // 重新检查 icon at the right end. The pin is the ONLY
+                // control that stays addressable while the window is
+                // frozen (the user's release affordance) and always sits
+                // at PIN_OPACITY; the switch is hikari's standard
+                // HkPillToggleGroup and the recheck forces a fresh probe
+                // run for the 资源 section.
                 h(
                   "div",
                   {
@@ -788,7 +832,7 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
                       "div",
                       {
                         class: "holo-perf-hud-toggles",
-                        style: dimStyle(frozen.value),
+                        style: togglesStyle(frozen.value),
                       },
                       h(HkPillToggleGroup, {
                         label: i18nT("replay.perf.sections"),
@@ -806,6 +850,31 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
                         },
                       }),
                     ),
+                    // The section-switch row's right-end action: the old
+                    // in-section 重新检查 button moved here as an icon
+                    // button. It forces a FRESH run (the section open
+                    // itself reuses the cached report); disabled while a
+                    // run is in flight (the in-flight dedupe would
+                    // otherwise just hand the same promise back).
+                    h(
+                      HkIconButton,
+                      {
+                        class: "holo-perf-hud-recheck",
+                        "data-holo-perf-recheck": "",
+                        "data-holo-resource-recheck": "",
+                        size: 24,
+                        variant: "ghost",
+                        disabled: health.running.value,
+                        "aria-busy": health.running.value ? "true" : undefined,
+                        "aria-label": i18nT("replay.perf.recheck"),
+                        title: i18nT("replay.perf.recheck"),
+                        style: recheckStyle(frozen.value),
+                        onClick: () => {
+                          void runResourceHealthChecks().catch(() => {});
+                        },
+                      },
+                      () => h(RefreshCw, { size: 14, "aria-hidden": "true" }),
+                    ),
                   ],
                 ),
                 // The visible report lines. Stable per-section hooks for
@@ -820,8 +889,8 @@ export function createPerfHud(enabled: boolean): PerfHud | null {
                   },
                   PERF_HUD_SECTIONS.filter(({ key }) => isVisible(key)).map(
                     ({ key }) => {
-                      // The 资源 tab is a component subtree (rows + the
-                      // recheck button), not a direct-DOM text line.
+                      // The 资源 tab is a component subtree (the
+                      // structured rows), not a direct-DOM text line.
                       if (key === "resources") return renderResourceSection();
                       return h("div", {
                         key,
