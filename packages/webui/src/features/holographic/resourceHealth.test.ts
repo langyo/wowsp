@@ -619,6 +619,9 @@ describe("run queueing", () => {
 });
 
 describe("automatic run on replay-view open", () => {
+  // MUT:resource-autorun-once — the chain runs only when the resources
+  // section first opens (or a session ship-model failure exists), and a
+  // cached report is reused afterwards instead of re-running the probes.
   function stubFetchForAutoRun(): void {
     vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
       const url = String(input);
