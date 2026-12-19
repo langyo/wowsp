@@ -74,6 +74,17 @@ export default defineConfig({
     emptyOutDir: false,
     target: "es2020",
   },
+  // The site's own test lane (2026-12-19 sweep): the two showcase tables were
+  // migrated onto HkTable while this package had NO test runner at all, so a
+  // hardcoded title or a reordered column had no gate to fail against. Same
+  // happy-dom environment and include shape as packages/webui.
+  test: {
+    environment: "happy-dom",
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    globals: true,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+  },
 });
 
 // WOWSP_SITE_ASSET_BASE (absolute URL, e.g. the GitHub Pages mirror
