@@ -113,7 +113,18 @@ describe("useLiveWinprob", () => {
   });
 
   it("refuses a co-op battle", () => {
-    const wp = make({ arena: arena({ matchGroup: "pve_coop", scenario: "cooperative" }) });
+    // Real co-op fields a bot enemy: a HUMAN enemy would (correctly) keep the
+    // battle two-sided, so the fixture's enemy side is bot-labelled.
+    const coop: ArenaInfo = {
+      ...arena({ matchGroup: "pve_coop", scenario: "cooperative" }),
+      vehicles: [
+        { id: 1, name: "me", relation: 0, shipId: 1 },
+        { id: 2, name: "mate", relation: 1, shipId: 2 },
+        { id: -1, name: ":Bot0:", relation: 2, shipId: 3 },
+        { id: -2, name: ":Bot1:", relation: 2, shipId: 4 },
+      ],
+    } as ArenaInfo;
+    const wp = make({ arena: coop });
     wp.accept(frame());
     expect(wp.eligible.value).toBe(false);
   });
@@ -156,5 +167,52 @@ describe("useLiveWinprob", () => {
         expect(v).toBeLessThanOrEqual(1);
       }
     }
+  });
+
+  it("keeps the curve through the arena clearing between battles", () => {
+    // The panel's arena prop goes null on a battle end. That must not count
+    // as a battle identity, or the next battle would start with a stale curve
+    // and then wipe it again on the first frame.
+    let current: ArenaInfo | null = arena();
+    const wp = useLiveWinprob({
+      arena: () => current,
+      stats: () => NO_STATS as never,
+      elapsed: () => 300,
+    });
+    wp.accept(frame());
+    expect(wp.history.value).toHaveLength(1);
+    // Arena clears (battle ended) and the same frame is re-delivered.
+    current = null;
+    wp.accept(frame());
+    expect(wp.frame.value).toBeNull();
+    // A new battle starts: the curve resets exactly once.
+    current = arena({ dateTime: "02.01.2026 13:00:00" });
+    wp.accept(frame({ battle: "02.01.2026 13:00:00", t: 30 }));
+    expect(wp.history.value.map((p) => p.t)).toEqual([30]);
+  });
+
+  it("accepts a frame whose stamp is spelled differently from the arena's", () => {
+    // The container descriptor and tempArenaInfo are two writers; the app's
+    // own battle-identity tolerance must bridge their spellings, or the
+    // number would never appear on the probe-stamped client class.
+    let current: ArenaInfo | null = arena({ dateTime: "20260909_164844" });
+    const wp = useLiveWinprob({
+      arena: () => current,
+      stats: () => NO_STATS as never,
+      elapsed: () => 300,
+    });
+    wp.accept(frame({ battle: "09.09.2026 16:48:44" }));
+    expect(wp.frame.value).not.toBeNull();
+    expect(wp.current.value).not.toBeNull();
+  });
+
+  it("drops a frame from a different battle even when both stamps parse", () => {
+    const wp = useLiveWinprob({
+      arena: () => arena({ dateTime: "20260909_164844" }),
+      stats: () => NO_STATS as never,
+      elapsed: () => 300,
+    });
+    wp.accept(frame({ battle: "09.09.2026 20:48:44" }));
+    expect(wp.frame.value).toBeNull();
   });
 });

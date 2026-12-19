@@ -350,11 +350,6 @@
     "selfKillMark": "SUNK",
     "selfKillHint": "You sank this ship",
     "selfCompTitle": "Damage composition",
-    "winprob": "Chance de vitória",
-    "winprobTitle": "Chance de vitória estimada",
-    "winprobCurve": "Histórico estimado",
-    "winprobPaper": "Vantagem de carreira",
-    "winprobWait": "Aguardando o estado da batalha…",
     "winprobHint": "Estimada ao vivo a partir dos navios à tona, do casco restante, dos pontos controlados e das estatísticas das duas equipes. É uma estimativa, não um veredito: nos primeiros minutos só a força das equipes conta."
   },
   "postbattle": {

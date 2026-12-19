@@ -82,9 +82,18 @@ describe("overlay win-probability", () => {
     expect(
       overlayWinprob(roster({ eventType: "PCVO011_OP_10_s10_USS_CL" }), noStats, noBots),
     ).toBeNull();
-    expect(
-      overlayWinprob(roster({ matchGroup: "pve_coop", scenario: "cooperative" }), noStats, noBots),
-    ).toBeNull();
+    // Co-op fields a BOT enemy; the default roster's human enemies are the
+    // mixed-roster veto (a human enemy keeps a battle two-sided).
+    const coop: OverlayRoster = {
+      ...roster({ matchGroup: "pve_coop", scenario: "cooperative" }),
+      vehicles: [
+        { name: "me", relation: 0 },
+        { name: "mate", relation: 1 },
+        { name: ":Bot0:", relation: 2 },
+        { name: ":Bot1:", relation: 2 },
+      ],
+    };
+    expect(overlayWinprob(coop, noStats, (n) => n.startsWith(":"))).toBeNull();
   });
 
   it("carries the roster's own career numbers into the estimate", () => {

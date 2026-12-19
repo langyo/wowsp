@@ -25,6 +25,7 @@ import {
   type TeamPaper,
   type WinprobSide,
 } from "@/features/replay/winProb";
+import { sameBattle } from "@/stores/liveBuilds";
 
 /** Cross-window event carrying the folded battle state from Rust. */
 export const WINPROB_STATE_EVENT = "wowsp://winprob-state";
@@ -72,7 +73,9 @@ export function resetWinprob(): void {
 /** Drop a frame belonging to a battle the page is no longer showing. */
 export function syncWinprobBattle(dateTime: string | null | undefined): void {
   if (state == null) return;
-  if (state.battle !== (dateTime ?? "")) state = null;
+  // The frame's stamp and the arena's come from two writers that may spell
+  // one battle differently; compare with the app's identity tolerance.
+  if (dateTime == null || !sameBattle(state.battle, dateTime)) state = null;
 }
 
 /** The estimate for the battle on screen, or null when there is none to

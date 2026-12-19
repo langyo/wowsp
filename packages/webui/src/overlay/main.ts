@@ -1854,8 +1854,11 @@ function render() {
   // Skipped for a single-team table (an operation has no second head to sit
   // between, and its model reading is refused anyway) and whenever Rust has
   // not published a state frame for this battle.
+  // The PvE verdict decides whether there is a number at all (an operation's
+  // scripted opposition has no meaningful odds); the two-head requirement
+  // only decides whether the CENTRE GAP exists to put it in.
   const winprobText =
-    paintedSides.size === 2
+    paintedSides.size === 2 && !storyLayout
       ? formatWinprob(
           overlayWinprob(
             arena,

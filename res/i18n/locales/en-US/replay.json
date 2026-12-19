@@ -350,11 +350,6 @@
     "selfKillMark": "SUNK",
     "selfKillHint": "You sank this ship",
     "selfCompTitle": "Damage composition",
-    "winprob": "Win chance",
-    "winprobTitle": "Estimated win chance",
-    "winprobCurve": "Estimated history",
-    "winprobPaper": "Career edge",
-    "winprobWait": "Waiting for the battle state…",
     "winprobHint": "Read live off the ships afloat, the hull left, the points held and each team’s career numbers. An estimate, never a verdict — the opening minutes lean on team strength alone."
   },
   "postbattle": {

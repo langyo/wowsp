@@ -350,11 +350,6 @@
     "selfKillMark": "COULÉ",
     "selfKillHint": "Vous avez coulé ce navire",
     "selfCompTitle": "Composition des dégâts",
-    "winprob": "Chances de victoire",
-    "winprobTitle": "Chances de victoire estimées",
-    "winprobCurve": "Historique estimé",
-    "winprobPaper": "Écart de carrière",
-    "winprobWait": "En attente de l'état de la bataille…",
     "winprobHint": "Estimées en direct à partir des navires à flot, de la coque restante, des points contrôlés et des statistiques des deux équipes. Une estimation, pas un verdict : dans les premières minutes, seule la force des équipes compte."
   },
   "postbattle": {

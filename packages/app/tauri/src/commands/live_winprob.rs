@@ -30,13 +30,15 @@
 //! late-battle container yields thousands of samples per ship, and shipping
 //! them to two windows every five seconds would dwarf the number they feed.
 //!
-//! Gating mirrors every other live tail:
+//! Gating mirrors every other live tail, and adds the model's own by design:
 //! - the arena watcher must have seen an arena file recently, so a stray
 //!   temp container from an old session never feeds a phantom battle;
 //! - the decode is skipped while the container size is unchanged;
 //! - an undecodable read stays silent (debug log only) until the file grows;
-//! - PvE battles are refused by the CONSUMERS (the model refuses an operation's
-//!   scripted opposition); this source simply reports the state it sees.
+//! - a PvE battle is not decoded at all (`meta::is_pve_battle`): an operation's
+//!   or co-op's opposition is scripted, so a win probability over it would be
+//!   a number about nothing — cheaper to never produce than to produce and
+//!   discard on both windows.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -109,8 +111,8 @@ fn container_changed(progress: &TailProgress, current: &TempContainer) -> bool {
 }
 
 /// Decode one container read into the compact frame. `None` when the read is
-/// mid-write / undecodable / has no usable roster join — the caller keeps its
-/// last frame and retries on the next growth.
+/// mid-write / undecodable / has no usable roster join / is a PvE battle —
+/// the caller keeps its last frame and retries on the next growth.
 fn decode_frame(path: &Path, bytes: &[u8]) -> Option<WinprobFrame> {
     let descriptor = wowsp_replay_core::meta::extract_descriptor_json(bytes)?;
     let raw: serde_json::Value = serde_json::from_str(&descriptor).ok()?;
@@ -125,7 +127,40 @@ fn decode_frame(path: &Path, bytes: &[u8]) -> Option<WinprobFrame> {
         .is_some_and(wowsp_replay_core::is_lesta_replay_extension);
     let client_version =
         wowsp_replay_core::meta::client_version_for_decode(raw.get("clientVersionFromExe"));
-    let roster = wowsp_replay_core::meta::roster_from_raw(path, &raw);
+    let match_group = raw.get("matchGroup").and_then(|v| v.as_str());
+    let scenario = raw.get("scenario").and_then(|v| v.as_str());
+    let event_type = raw.get("eventType").and_then(|v| v.as_str());
+    let mut roster = wowsp_replay_core::meta::roster_from_raw(path, &raw);
+    if roster.is_empty() {
+        // The Lesta LIVE descriptor carries no roster at all (its block[1]
+        // `playersPublicInfo` only lands when the battle settles). Without the
+        // join the entity-create ship ids never resolve and the fold has no
+        // sides, so the estimate would be absent for every Lesta battle. The
+        // in-game probe's roster file is fresh and complete mid-battle, so it
+        // stands in exactly as it does for the live self-stats path (see
+        // `replay/streams.rs`'s identical fallback). The freshness gate anchors
+        // on the temp container's CREATION time: its mtime advances with every
+        // append, while the probe's write-once roster would read as stale in
+        // any quiet phase.
+        let battle_start = std::fs::metadata(path)
+            .and_then(|m| m.created().or_else(|_| m.modified()))
+            .ok();
+        if let Some(synth) = super::probe_roster::synthesize_for_arena_since(
+            path,
+            raw.get("playerName").and_then(|v| v.as_str()),
+            battle_start,
+        ) {
+            roster = synth;
+        }
+    }
+    // PvE is refused HERE, before the decode: the model has no meaning for a
+    // scripted opposition, and skipping the work keeps an operation or co-op
+    // battle from costing a seconds-scale decode every growth step on top of
+    // emitting a frame nobody may paint. Uses the app's own whole-battle
+    // verdict, so the two can never disagree about which battles are PvE.
+    if wowsp_replay_core::meta::is_pve_battle(match_group, scenario, event_type, &roster) {
+        return None;
+    }
     let mut candidates = std::collections::HashSet::new();
     for v in &roster {
         if v.ship_id > 0 {
@@ -144,38 +179,70 @@ fn decode_frame(path: &Path, bytes: &[u8]) -> Option<WinprobFrame> {
     wowsp_replay_core::winprob::fold_state(&snapshot, &battle)
 }
 
-/// One tick: observe the container, decode only when it grew, fold and emit.
-/// Every failure is silent (debug level at most) — an absent or unreadable
-/// container is the normal no-battle path, not an error.
-fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
+/// The per-tick decision resolved from stats only (cheap, async-safe): either
+/// nothing to do, or a grown container whose read + decode must move to a
+/// blocking thread so the runtime's workers are never held for the decode.
+enum Tick {
+    Idle,
+    /// A grown container to read and decode. A step that yields no frame
+    /// (mid-write, or a PvE battle) is silent until the file grows again —
+    /// `decode_frame` answering `None` is that case.
+    Decode {
+        path: PathBuf,
+        size: u64,
+    },
+}
+
+/// Resolve one tick's work from the arena gate and the container's size. Never
+/// blocks on the container's contents.
+fn plan_tick(progress: &mut TailProgress) -> Tick {
     if !super::arena_info::arena_seen_within(ARENA_LIVE_WINDOW_SECS) {
         // No live arena → nothing to fold. Drop the tail so a later battle
         // starts from a clean size gate (a reused path must re-decode).
         progress.path = None;
         progress.last_size = 0;
-        return;
+        return Tick::Idle;
     }
     let Some(container) = find_container() else {
         progress.path = None;
         progress.last_size = 0;
-        return;
+        return Tick::Idle;
     };
     if !container_changed(progress, &container) {
-        return;
+        return Tick::Idle;
     }
-    // A failed read must NOT consume the size gate: the next tick has to
-    // retry the same growth step, or one transient I/O error would leave the
-    // frame stale until the game happened to write again.
-    let Ok(bytes) = std::fs::read(&container.path) else {
+    Tick::Decode {
+        path: container.path,
+        size: container.size,
+    }
+}
+
+/// One tick. The read + decode run on a blocking thread (`spawn_blocking`), so
+/// the async worker is never held for the seconds-scale parse. Every failure is
+/// silent (debug level at most) — an absent, mid-write or PvE container is the
+/// normal path, not an error.
+async fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
+    let Tick::Decode { path, size } = plan_tick(progress) else {
         return;
     };
-    progress.path = Some(container.path.clone());
-    progress.last_size = container.size;
-    let Some(frame) = decode_frame(&container.path, &bytes) else {
+    let decode_path = path.clone();
+    // A failed read must NOT consume the size gate: the next tick has to retry
+    // the same growth step, or one transient I/O error would leave the frame
+    // stale until the game happened to write again.
+    let Ok(joined) = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&decode_path).ok()?;
+        decode_frame(&decode_path, &bytes)
+    })
+    .await
+    else {
+        return;
+    };
+    progress.path = Some(path);
+    progress.last_size = size;
+    let Some(frame) = joined else {
         tracing::debug!(
-            path = %container.path.display(),
-            size = container.size,
-            "live win-probability container not decodable yet (mid-write read)"
+            size,
+            "live win-probability container yielded no frame (mid-write or PvE)"
         );
         return;
     };
@@ -193,7 +260,7 @@ pub(crate) fn spawn(app: AppHandle) {
         let mut ticker = tokio::time::interval(TICK);
         loop {
             ticker.tick().await;
-            tick_once(&app, &mut progress);
+            tick_once(&app, &mut progress).await;
         }
     }));
 }

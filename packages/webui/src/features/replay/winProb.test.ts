@@ -246,3 +246,104 @@ describe("winProbEligible", () => {
     expect(winProbEligible(null)).toBe(false);
   });
 });
+
+describe("coverage gaps pinned by review", () => {
+  it("pins the time gate's pace to the trainer's tau", () => {
+    // The trainer saves tau = 420 s; a drift here would silently rescale
+    // every state feature's weight against the paper term.
+    expect(stateGate(420)).toBeCloseTo(1 - Math.exp(-1), 12);
+  });
+
+  it("normalises caps by the points in play, not by a constant", () => {
+    // A 3-vs-2 reading on a five-point map is +1/5, while a 2-vs-1 reading on
+    // a three-point map is +1/3 — the same +1 difference is NOT the same
+    // claim, so a fixed denominator would have to fail one of them.
+    const three = winprobFeatures(
+      state({ us: side(5, 5, 50_000, 50_000, 2), them: side(5, 5, 50_000, 50_000, 1) }),
+      NEUTRAL,
+      NEUTRAL,
+    );
+    const five = winprobFeatures(
+      state({ us: side(5, 5, 50_000, 50_000, 3), them: side(5, 5, 50_000, 50_000, 2) }),
+      NEUTRAL,
+      NEUTRAL,
+    );
+    expect(three[2]).toBeCloseTo(1 / 3, 10);
+    expect(five[2]).toBeCloseTo(1 / 5, 10);
+  });
+
+  it("keeps the state feature finite when one side reports no starting hull", () => {
+    // A live container can carry a side whose ships never received an HP
+    // sample (the arena synthesis runs before any property update). That must
+    // read as a zero hull differential, never NaN.
+    const s = state({ us: side(4, 4, 0, 0), them: side(4, 4, 40_000, 40_000) });
+    expect(winprobFeatures(s, NEUTRAL, NEUTRAL).every((v) => Number.isFinite(v))).toBe(true);
+    expect(Number.isFinite(winProbability(s, NEUTRAL, NEUTRAL))).toBe(true);
+  });
+
+  it("refuses the PvE shapes the per-surface classifiers let through", () => {
+    // Each of these used to return true (a number for a scripted battle).
+    const shapes: Array<Record<string, unknown>> = [
+      {
+        matchGroup: "pve",
+        scenario: "escort_first_battle_1",
+        eventType: "StandardBattle",
+        vehicles: [
+          { id: 1, name: "me", relation: 0 },
+          { id: -1, name: "IDS_OP_15_DUMMY_01", relation: 2 },
+        ],
+      },
+      {
+        matchGroup: "pve",
+        scenario: "cooperative",
+        eventType: "StandardBattle",
+        vehicles: [
+          { id: 1, name: "me", relation: 0 },
+          { id: -1, name: "IDS_SCENARIO_X", relation: 2 },
+        ],
+      },
+      {
+        matchGroup: "event",
+        scenario: "some_event",
+        eventType: "PCVE054",
+        vehicles: [
+          { id: 1, name: "me", relation: 0 },
+          { id: -1, name: "#Boss01", relation: 2 },
+        ],
+      },
+      {
+        matchGroup: "event",
+        scenario: "bermuda",
+        eventType: "",
+        vehicles: [{ id: 1, name: "me", relation: 0 }],
+      },
+    ];
+    for (const shape of shapes) {
+      expect(
+        winProbEligible({
+          matchGroup: "x",
+          scenario: "x",
+          eventType: "x",
+          vehicles: [],
+          ...shape,
+        } as never),
+      ).toBe(false);
+    }
+  });
+
+  it("accepts a battle whose enemy side is human", () => {
+    // The mixed-roster veto: a human on the enemy side keeps a pve-labelled
+    // battle a real two-sided fight.
+    expect(
+      winProbEligible({
+        matchGroup: "pve",
+        scenario: "cooperative",
+        eventType: "StandardBattle",
+        vehicles: [
+          { id: 1, name: "me", relation: 0 },
+          { id: 2, name: "human", relation: 2 },
+        ],
+      } as never),
+    ).toBe(true);
+  });
+});

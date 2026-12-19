@@ -436,11 +436,22 @@ export default defineComponent({
     // the container once per growth step, independent of which tabs are
     // open). A listener at the panel level is fine here: the overlay window
     // has its own.
-    let winprobUnlisten: (() => void) | null | undefined = null;
+    let winprobUnlisten: (() => void) | null = null;
+    // A tab flip can unmount the panel while the listener is still being
+    // registered: without this latch the late handle would stay attached to a
+    // dead component for the rest of the session.
+    let winprobMounted = false;
     onMounted(async () => {
-      winprobUnlisten = await api.listenWinprobState((f) => winprob.accept(f));
+      winprobMounted = true;
+      const off = await api.listenWinprobState((f) => winprob.accept(f));
+      if (winprobMounted) winprobUnlisten = off ?? null;
+      else off?.();
     });
-    onBeforeUnmount(() => winprobUnlisten?.());
+    onBeforeUnmount(() => {
+      winprobMounted = false;
+      winprobUnlisten?.();
+      winprobUnlisten = null;
+    });
 
     // ── Secondary seals (成分章 → the horizontal StampTag face) ──────────
     // The composition verdicts' secondary face, fetched behind the roster

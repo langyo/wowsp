@@ -350,11 +350,6 @@
     "selfKillMark": "SUNK",
     "selfKillHint": "You sank this ship",
     "selfCompTitle": "Damage composition",
-    "winprob": "Siegeschance",
-    "winprobTitle": "Geschätzte Siegeschance",
-    "winprobCurve": "Verlauf der Schätzung",
-    "winprobPaper": "Karrierevorsprung",
-    "winprobWait": "Warte auf den Schlachtstatus…",
     "winprobHint": "Live geschätzt aus verbleibenden Schiffen, Rest-Rumpfpunkten, gehaltenen Zonen und den Karrieredaten beider Teams. Eine Schätzung, kein Urteil — in den ersten Minuten zählt nur die Teamstärke."
   },
   "postbattle": {

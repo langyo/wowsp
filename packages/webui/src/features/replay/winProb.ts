@@ -49,7 +49,6 @@
 import type { ArenaInfo } from "@/api";
 import {
   hasSingleTeamRoster,
-  isCoopBattle,
   isOperationBattle,
   isTutorialPveBattle,
 } from "@/utils/modeColors";
@@ -177,21 +176,57 @@ export function teamPaper<T extends { name: string; relation: number }>(
   return { wr: battles > 0 ? wins / battles : null, known };
 }
 
-/** PvE verdict for the estimate — an operation's opposition is scripted, so a
- *  win probability over it would be a number about nothing. Covers every
- *  family the app already classifies as PvE: story operations, the scripted
- *  tutorial shapes, and co-op. */
+/** Whether a roster nickname is a bot / scripted unit — the TS twin of
+ *  `wowsp_replay_core::meta::is_bot_nickname`: the `:Name:` co-op fills AND
+ *  the `IDS_*` / `#Name` scripted scenario units. */
+function isBotNickname(name: string): boolean {
+  const n = name;
+  return n.startsWith("IDS_") || (n.length >= 2 && n.startsWith("#")) ||
+    (n.length >= 2 && n.startsWith(":") && n.endsWith(":"));
+}
+
+/** PvE verdict for the estimate.
+ *
+ * An operation's or co-op's opposition is scripted, so a win probability over
+ * it would be a number about nothing. This mirrors the app's own whole-battle
+ * verdict (`wowsp_replay_core::meta::is_pve_battle`) rather than composing the
+ * per-surface classifiers: those deliberately return false for the tutorial
+ * shapes (`isOperationBattle`) and for any co-op roster carrying a scripted
+ * nickname (`isCoopBattle`), which left three real PvE families passing.
+ *
+ * Order matters, exactly as in the Rust original:
+ *  1. an operation fingerprint wins outright;
+ *  2. a HUMAN enemy vetoes PvE — a two-sided battle stays two-sided whatever
+ *     its descriptor family says;
+ *  3. then the leftovers that can only be scripted: the `pve*` / `coop*` /
+ *     `intro` families, the `PCVE*` event scripts, and the event-family
+ *     single-team shape (no enemy-side roster entry at all). */
 export function winProbEligible(
   arena: Pick<ArenaInfo, "matchGroup" | "scenario" | "eventType" | "vehicles"> | null,
 ): boolean {
   if (!arena) return false;
   const names = arena.vehicles.map((v) => v.name);
   const single = hasSingleTeamRoster(arena.vehicles);
-  const mg = arena.matchGroup;
-  const sc = arena.scenario;
-  const et = arena.eventType;
-  if (isOperationBattle(mg, sc, et, names, single)) return false;
-  if (isTutorialPveBattle(mg, sc, et)) return false;
-  if (isCoopBattle(mg, sc, et, names, single)) return false;
+  const mgRaw = arena.matchGroup;
+  const scRaw = arena.scenario;
+  const etRaw = arena.eventType;
+  if (isOperationBattle(mgRaw, scRaw, etRaw, names, single)) return false;
+  // The mixed-roster veto: a human on the enemy side keeps this a real
+  // two-sided battle, whatever the descriptor family says. A negative roster
+  // id is the wire's own bot sentinel (the Rust rule's `id >= 0`).
+  const hasHumanEnemy = arena.vehicles.some(
+    (v) => v.relation >= 2 && !isBotNickname(v.name) && (v.id == null || v.id >= 0),
+  );
+  if (hasHumanEnemy) return true;
+  const mg = (mgRaw ?? "").toLowerCase();
+  const sc = (scRaw ?? "").toLowerCase();
+  const et = (etRaw ?? "").toLowerCase();
+  if (isTutorialPveBattle(mgRaw, scRaw, etRaw)) return false;
+  if (mg.startsWith("pve") || mg.includes("coop") || mg === "intro") return false;
+  if (sc.includes("coop") || et.startsWith("pcve")) return false;
+  // The event-family single-team shape: no enemy-side roster entry at all.
+  if (mg.includes("event") && arena.vehicles.length > 0 && !arena.vehicles.some((v) => v.relation >= 2)) {
+    return false;
+  }
   return true;
 }

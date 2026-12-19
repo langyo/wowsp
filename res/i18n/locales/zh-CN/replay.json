@@ -350,11 +350,6 @@
     "selfKillMark": "击沉",
     "selfKillHint": "已击沉该舰",
     "selfCompTitle": "伤害组成",
-    "winprob": "胜率推测",
-    "winprobTitle": "推测胜率",
-    "winprobCurve": "推测走势",
-    "winprobPaper": "实力差",
-    "winprobWait": "正在等待对局状态…",
     "winprobHint": "根据存活舰船、剩余血量、占据据点和双方的生涯数据实时推算。这是推测，不是定论——开局只有队伍实力可依。"
   },
   "postbattle": {

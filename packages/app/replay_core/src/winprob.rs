@@ -405,4 +405,20 @@ mod tests {
         let frame = fold_state(&s, "b").expect("folds");
         assert_eq!(frame.them.hp, 100_000.0);
     }
+
+    #[test]
+    fn a_sunk_ships_stale_hull_is_not_counted() {
+        // The fixture's sunk ship ends at 0, which would hide a regression
+        // that kept adding hull after death. Give it a stale NON-zero last
+        // sample so only the death check can keep it out of the sum.
+        let mut s = stream();
+        s.trajectories[0] = ship(1, &[(0.0, 50_000), (300.0, 40_000)], Some(300.0));
+        let frame = fold_state(&s, "b").expect("folds");
+        assert_eq!(frame.us.alive, 1, "the sunk ship must not count as afloat");
+        assert_eq!(
+            frame.us.hp, 45_000.0,
+            "only the living ship's hull counts: {}",
+            frame.us.hp
+        );
+    }
 }

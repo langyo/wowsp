@@ -6,8 +6,9 @@
  *  - **battle state** from the Rust live-state source
  *    (`commands/live_winprob.rs` → `wowsp://winprob-state`), which tails the
  *    in-progress replay container once per growth step, folds it to per-side
- *    counts (`wowsp_replay_core::winprob`) and broadcasts. It runs whether or
- *    not any window is open, so neither surface depends on the other.
+ *    counts (`wowsp_replay_core::winprob`), refuses PvE, and broadcasts. It
+ *    runs whether or not any window is open, so neither surface depends on
+ *    the other.
  *  - **paper strength** off the roster's own career numbers — the very stats
  *    each surface already fetched for its columns.
  *  - **the battle clock**, for the model's time gate and the curve's axis.
@@ -18,12 +19,13 @@ import { computed, ref, type ComputedRef } from "vue";
 
 import type { ArenaInfo } from "@/api";
 import { isAiName, type RosterStat } from "@/composables/useRosterStats";
+import { sameBattle } from "@/stores/liveBuilds";
 import { teamPaper, winProbEligible, winProbability, type WinprobSide } from "./winProb";
 
 /** One live-state frame on the wire, as `WinprobFrame` serializes. */
 export interface WinprobStateFrame {
-  /** Battle stamp (the arena's dateTime) — a frame for another battle is
-   *  dropped by the consumer. */
+  /** Battle stamp (the replay descriptor's dateTime) — a frame for another
+   *  battle is dropped by the consumer. */
   battle: string;
   /** Newest battle second the container carries. */
   t: number;
@@ -78,8 +80,11 @@ export function useLiveWinprob(input: {
    *  same second replaces rather than duplicates. */
   const history = ref<WinprobPoint[]>([]);
   let lastSampleT = -1;
-  /** The battle the history belongs to — a switch starts a new curve. */
-  let historyBattle = "";
+  /** The battle stamp the history belongs to. `null` while the arena has not
+   *  arrived yet — an empty stamp must NOT count as a battle, or the panel's
+   *  arena clearing between battles would wipe the curve and then re-wipe it
+   *  on the next battle's first frame. */
+  let historyBattle: string | null = null;
 
   const eligible = computed(() => winProbEligible(input.arena()));
 
@@ -90,6 +95,13 @@ export function useLiveWinprob(input: {
     const byName = new Map<string, RosterStat | undefined>();
     for (const v of vehicles) byName.set(v.name, stats.get(v.id));
     return teamPaper(vehicles, (name) => byName.get(name), isAiName, allies);
+  }
+
+  /** Start a fresh curve for `battle`. */
+  function resetCurve(battle: string | null): void {
+    historyBattle = battle;
+    history.value = [];
+    lastSampleT = -1;
   }
 
   const current = computed<number | null>(() => {
@@ -107,24 +119,22 @@ export function useLiveWinprob(input: {
   });
 
   function accept(next: WinprobStateFrame | null): void {
-    const battle = input.arena()?.dateTime ?? "";
-    if (next == null || next.battle !== battle) {
+    const arena = input.arena();
+    const battle = arena?.dateTime ?? null;
+    // The frame and the arena stamp come from two writers (the replay
+    // container's descriptor vs tempArenaInfo / the probe's synthesized
+    // stamp), which may spell the same battle differently — compare them with
+    // the app's battle-identity tolerance, not string equality.
+    if (next == null || battle == null || !sameBattle(next.battle, battle)) {
       frame.value = null;
-      // A different battle starts a fresh curve: keeping the old one would
-      // draw the previous battle's story onto this one's axis.
-      if (historyBattle !== battle) {
-        history.value = [];
-        lastSampleT = -1;
-        historyBattle = battle;
-      }
+      if (battle != null && historyBattle !== battle) resetCurve(battle);
       return;
     }
     frame.value = next;
-    if (historyBattle !== battle) {
-      history.value = [];
-      lastSampleT = -1;
-      historyBattle = battle;
-    }
+    if (historyBattle == null) historyBattle = battle;
+    else if (!sameBattle(historyBattle, battle)) resetCurve(battle);
+    // Only battles the model speaks about grow the curve.
+    if (!eligible.value) return;
     // Sample onto the model's 30 s grid: the time gate is smooth, so a
     // reading between grid points would only add noise to the curve.
     const slot = Math.floor(next.t / SAMPLE_STEP_S) * SAMPLE_STEP_S;
