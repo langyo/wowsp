@@ -115,9 +115,12 @@ export default defineComponent({
         {/* group table */}
         <div class="stats-win__sect">
           <span class="stats-win__sect-title">{t("stats.overall")}</span>
+          {/* copyCells is OFF for the same reason as the lookup window: a
+              content-first site with no toast host — see LookupWindow. */}
           <HkTable
             size="sm"
             class="stats-win__table"
+            copyCells={false}
             columns={groupColumns.value}
             rows={groupRows.value}
             rowKey="key"
@@ -137,6 +140,7 @@ export default defineComponent({
           <HkTable
             size="sm"
             class="stats-win__table"
+            copyCells={false}
             columns={shipColumns.value}
             rows={MOCK.ships}
             rowKey="name"

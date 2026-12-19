@@ -495,22 +495,35 @@
     color: rgb(var(--color-muted));
   }
 
+  /* The install plan's ledger. The table is the standard HkTable now, and
+     the class lands on its HOST root (attr fallthrough) — so the rules below
+     reach through the library's own cell class. */
   &__files {
     width: 100%;
     margin-top: 0.625rem;
     font-size: var(--text-xs);
     color: rgb(var(--color-muted));
 
-    caption {
-      text-align: left;
-      color: rgb(var(--color-muted) / 70%);
-      padding-bottom: 0.25rem;
+    /* The hand-rolled table had no header row: HkTable always draws one,
+       and every title here is empty, so the band is hidden rather than
+       shown blank above the ledger. */
+    thead {
+      display: none;
     }
 
-    td {
+    .hk-table-cell {
       padding: 0.125rem 0.375rem 0.125rem 0;
       font-family: var(--font-mono, monospace);
     }
+  }
+
+  /* The ledger's visible title (the table's own caption is clipped to
+     screen readers by the library). */
+  &__files-label {
+    margin-top: 0.625rem;
+    font-size: var(--text-xs);
+    color: rgb(var(--color-muted) / 70%);
+    padding-bottom: 0.25rem;
   }
 
   &__warnings {

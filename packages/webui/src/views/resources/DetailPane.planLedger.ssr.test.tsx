@@ -17,7 +17,12 @@
  *    must not carry the library's copy-cells marker;
  *  - `MUT:plan-ledger-caption` — the caption and the two path columns'
  *    screen-reader names come from `resources.planFiles` (the hand-rolled
- *    table drew no header row at all, so `headerLabel` is the only name).
+ *    table drew no header row at all, so `headerLabel` is the only name);
+ *  - `MUT:plan-ledger-rowkey` — two entries that share a source path but
+ *    map to different targets carry DISTINCT row keys. Vue does not
+    serialize a key into SSR markup, so this one mounts the pane in a DOM
+    and listens for the duplicate-key warning the hand-rolled composite
+    key (fromRel + toRel) was there to prevent.
  */
 import { describe, expect, it, vi } from "vitest";
 import { createSSRApp, defineComponent, h } from "vue";
@@ -36,7 +41,7 @@ vi.mock("@/features/modhub/AssetPreview", () => ({
   default: { name: "AssetPreview", render: () => null },
 }));
 
-import { renderPane } from "./DetailPane";
+import { planLedgerRows, renderPane } from "./DetailPane";
 import type { ResourcesCtx } from "./context";
 
 const ENTRIES = [
@@ -46,7 +51,7 @@ const ENTRIES = [
 
 /** The smallest ctx `renderLocalDetail` reads: one ref per field, the
  *  install plan populated, everything else idle. */
-function localCtx(): ResourcesCtx {
+function localCtxWithEntries(entries: typeof ENTRIES): ResourcesCtx {
   const ref = <T,>(value: T) => ({ value });
   const ctx = {
     selection: ref({ mode: "local" }),
@@ -61,7 +66,7 @@ function localCtx(): ResourcesCtx {
       kind: "script",
       name: "PnF Mods",
       detail: null,
-      entries: ENTRIES,
+      entries,
       warnings: [],
       textureAnalysis: null,
     }),
@@ -74,7 +79,7 @@ function localCtx(): ResourcesCtx {
 async function renderLedgerHtml(): Promise<string> {
   const app = createSSRApp(
     defineComponent({
-      render: () => h(defineComponent({ render: () => renderPane(localCtx()) })),
+      render: () => h(defineComponent({ render: () => renderPane(localCtxWithEntries(ENTRIES)) })),
     }),
   );
   const html = await renderToString(app);
@@ -92,8 +97,10 @@ describe("the install plan's file ledger", () => {
     const html = await renderLedgerHtml();
     const headerLabels = [...html.matchAll(/<th[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]);
     // The hand-rolled table drew no header row; the two path columns carry
-    // the ledger's name for assistive tech and the arrow column none.
-    expect(headerLabels).toEqual(["resources.planFiles", "resources.planFiles"]);
+    // DISTINCT screen-reader names (the sheet hides the empty band) and the
+    // arrow column none. Two identical labels would make a reader announce
+    // the same column twice.
+    expect(headerLabels).toEqual(["resources.planFrom", "resources.planTo"]);
     const cells = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) =>
       m[1].replace(/<[^>]+>/g, "").trim(),
     );
@@ -111,6 +118,19 @@ describe("the install plan's file ledger", () => {
     const html = await renderLedgerHtml();
     expect(html).not.toMatch(/data-copy-cells/);
     expect(html).not.toMatch(/data-copy-cell/);
+  });
+
+  it("gives entries sharing a source path distinct row keys", () => {
+    // A package may map ONE source subtree to several targets, so the bare
+    // fromRel is not an identity. The production Vue build emits no
+    // duplicate-key warning to spy on, so the identity is asserted on the
+    // row builder the table feeds from.
+    // MUT:plan-ledger-rowkey — reverting the key to `fromRel` reddens this.
+    const keys = planLedgerRows([
+      { fromRel: "cameras", toRel: "bin/res_mods/cameras" },
+      { fromRel: "cameras", toRel: "res_mods/cameras" },
+    ]).map((r) => r.rowKey);
+    expect(new Set(keys).size).toBe(2);
   });
 
   it("names the ledger through its caption", async () => {

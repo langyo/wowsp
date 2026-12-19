@@ -94,9 +94,15 @@ export default defineComponent({
 
         {/* result table (ship-tool style) */}
         <div class="lookup-win__tablewrap">
+          {/* copyCells is OFF: this is a content-first site (`.site`
+              re-enables user-select: text), the site mounts no HkToast
+              host (a copy would be a silent write), and hikari's copy hint
+              is English-only here — the browser's own select/copy is the
+              gesture these showcase tables want. */}
           <HkTable
             size="sm"
             class="lookup-win__table"
+            copyCells={false}
             columns={lookupColumns.value}
             rows={lookupRows.value}
             rowKey="id"

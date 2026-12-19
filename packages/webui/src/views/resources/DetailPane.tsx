@@ -1272,27 +1272,25 @@ function renderLocalDetail(ctx: ResourcesCtx) {
                 as user-select: text — the library's click-to-copy layer would
                 fight the select-the-path gesture the window wants. */}
             {ctx.plan.value.entries.length > 0 && (
-              <HkTable
-                class="plan-card__files"
-                size="sm"
-                copyCells={false}
-                caption={t("resources.planFiles")}
+              <>
+                {/* The visible label. The hand-rolled table's <caption> was
+                    seen; HkTable clips its caption to screen readers only, so
+                    the visible title lives just above the table. */}
+                <div class="plan-card__files-label">{t("resources.planFiles")}</div>
+                <HkTable
+                  class="plan-card__files"
+                  size="sm"
+                  copyCells={false}
+                  caption={t("resources.planFiles")}
                 columns={[
                   // The install plan is a "copy these trees" ledger: the
                   // hand-rolled table drew no header row at all, so the
                   // three columns carry screen-reader names only.
-                  { key: "fromRel", title: "", headerLabel: t("resources.planFiles"), copyable: false },
+                  { key: "fromRel", title: "", headerLabel: t("resources.planFrom"), copyable: false },
                   { key: "arrow", title: "", copyable: false },
-                  { key: "toRel", title: "", headerLabel: t("resources.planFiles"), copyable: false },
+                  { key: "toRel", title: "", headerLabel: t("resources.planTo"), copyable: false },
                 ]}
-                rows={ctx.plan.value.entries.map((e) => ({
-                  ...e,
-                  // HkTable reads ONE field for the row identity, so the
-                  // hand-rolled composite key (fromRel + toRel) is
-                  // materialized: a package may map one source subtree to
-                  // several targets.
-                  rowKey: e.fromRel + e.toRel,
-                }))}
+                rows={planLedgerRows(ctx.plan.value.entries)}
                 rowKey="rowKey"
               >
                 {{
@@ -1304,7 +1302,8 @@ function renderLocalDetail(ctx: ResourcesCtx) {
                     <span>{row.toRel}/</span>
                   ),
                 }}
-              </HkTable>
+                </HkTable>
+              </>
             )}
             {ctx.plan.value.warnings.length > 0 && (
               <ul class="plan-card__warnings">
@@ -1336,6 +1335,15 @@ function renderLocalDetail(ctx: ResourcesCtx) {
       </div>
     </div>
   );
+}
+
+/** HkTable reads ONE field for the row identity, so the hand-rolled
+ *  composite key (fromRel + toRel) is materialized: a package may map one
+ *  source subtree to several targets, and the bare source path would then
+ *  collide. A module-scope export so the identity is testable directly —
+ *  the production Vue build emits no duplicate-key warning to spy on. */
+export function planLedgerRows(entries: PackagePlanEntry[]) {
+  return entries.map((e) => ({ ...e, rowKey: e.fromRel + e.toRel }));
 }
 
 export function renderPane(ctx: ResourcesCtx) {

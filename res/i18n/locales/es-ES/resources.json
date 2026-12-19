@@ -16,6 +16,8 @@
   "planKind": "Tipo",
   "planDetail": "Identificador",
   "planFiles": "Mapeo de archivos",
+  "planFrom": "Desde",
+  "planTo": "Hasta",
   "warnings": "Notas",
   "installedOk": "«{name}» instalado — {count} archivos escritos en bin/{version}.",
   "mirroredBins": "También sincronizado con la compilación preliminar bin/{version}.",

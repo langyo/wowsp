@@ -16,6 +16,8 @@
   "planKind": "類型",
   "planDetail": "識別碼",
   "planFiles": "檔案對應",
+  "planFrom": "來源路徑",
+  "planTo": "目標路徑",
   "warnings": "提示",
   "installedOk": "「{name}」安裝完成 —— 已寫入 {count} 個檔案到 bin/{version}。",
   "mirroredBins": "已同步到預載版本 bin/{version}。",
