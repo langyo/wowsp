@@ -825,14 +825,15 @@ pub struct ReplayStream {
     pub battle_tasks: Vec<BattleTaskEvent>,
 }
 
-/// Slim battle snapshot for the live self-stats view (我的战绩): the
-/// [`ReplayStream`] families the personal report reads — ship trajectories,
-/// hit events, the recorder's damage stream, achievements, the arena join
-/// and the post-battle payload — with every other family (camera, net
-/// stats, squadrons, chat, weather, diagnostics…) and every non-ship
-/// trajectory dropped before serialization. The view polls this against the
-/// in-progress temp replay every few seconds, so the IPC payload stays
-/// proportional to what it renders instead of the full decode's output.
+/// Slim battle snapshot for the live battle views: the [`ReplayStream`]
+/// families the personal report and the live win-probability readout need —
+/// ship trajectories, the CAPTURE-ZONE ones, hit events, the recorder's
+/// damage stream, achievements, the arena join and the post-battle payload —
+/// with every other family (camera, net stats, squadrons, chat, weather,
+/// diagnostics…) and every other trajectory dropped before serialization.
+/// The view polls this against the in-progress temp replay every few
+/// seconds, so the IPC payload stays proportional to what it renders instead
+/// of the full decode's output.
 ///
 /// `Default` is the "nothing decodable yet" snapshot: the live temp
 /// container exists but its header blocks are not fully flushed (battle
@@ -842,8 +843,13 @@ pub struct ReplayStream {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveSelfStream {
-    /// Ship trajectories only (entity type 2), positions + HP timelines +
-    /// death times — the hit-attribution substrate.
+    /// Ship trajectories (entity type 2: positions + HP timelines + death
+    /// times — the hit-attribution substrate) PLUS the capture-zone ones
+    /// (the decoder's per-version InteractiveZone index, carrying the
+    /// ownership / progress streams). The zones are what lets a live
+    /// win-probability readout see points change hands; they cost a handful
+    /// of samples each (zones never stream positions), so the payload stays
+    /// proportional. Every other type is dropped.
     pub trajectories: Vec<EntityTrajectory>,
     /// Entity id of the recorder's own vehicle — the authoritative self
     /// anchor for the personal report's identity join, carried over from
@@ -881,12 +887,63 @@ pub struct LiveSelfStream {
     pub battle_results: Option<String>,
 }
 
+/// Live win-probability battle state.
+///
+/// The estimate's container half, folded to per-side counts before it crosses
+/// the wire: the consumers (the /live roster panel and the click-through Tab
+/// overlay) need a handful of integers, not thousands of position samples.
+/// The fold itself is `wowsp_replay_core::winprob::fold_state`.
+/// One side's aggregate at the container's newest battle second.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinprobSideState {
+    /// Ships still in the fight.
+    pub alive: u32,
+    /// Ships the side started with (the denominator for `alive`).
+    pub roster: u32,
+    /// Hull still afloat, summed over the living ships.
+    pub hp: f64,
+    /// The side's total starting health (the denominator for `hp`).
+    pub hp_max: f64,
+    /// Capture points this side holds right now.
+    pub caps: u32,
+}
+
+/// One live-state frame broadcast to every window that renders the estimate.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinprobFrame {
+    /// The arena descriptor's `dateTime` — a frame for another battle must
+    /// never paint over the one on screen.
+    pub battle: String,
+    /// Newest battle second the container carries.
+    pub t: f32,
+    /// The recorder's side.
+    pub us: WinprobSideState,
+    /// The other side.
+    pub them: WinprobSideState,
+    /// Ships the fold could not place on a side (an arena-join miss).
+    /// Diagnostic only: `us.roster + them.roster + unjoined` is the ship
+    /// count the container carried.
+    pub unjoined: u32,
+}
 impl LiveSelfStream {
     /// Project a full decoded stream down to the slim shape (see the struct
-    /// doc): ships-only trajectories, personal-combat families only.
+    /// doc): ship + capture-zone trajectories, personal-combat families only.
     pub fn from_full(mut full: ReplayStream) -> Self {
-        full.trajectories
-            .retain(|t| t.kind.as_ref().map(|k| k.entity_type) == Some(2));
+        // Ships carry the hit-attribution substrate; the CAPTURE ZONES carry
+        // the point-ownership / progress streams a live win-probability
+        // readout folds in. Zones are identified by their own streams rather
+        // than by an entity-type constant: the InteractiveZone index is
+        // VERSION-dependent (13 before client 14.5.0, 14 after) and this slim
+        // projection has no decode profile to consult — but no other entity
+        // family streams `cap_samples` / `cap_progress`, and a zone's few
+        // samples keep the payload proportional.
+        full.trajectories.retain(|t| {
+            t.kind.as_ref().map(|k| k.entity_type) == Some(2)
+                || !t.cap_samples.is_empty()
+                || !t.cap_progress.is_empty()
+        });
         Self {
             trajectories: full.trajectories,
             recorder_vehicle_id: full.recorder_vehicle_id,

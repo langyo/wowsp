@@ -119,6 +119,14 @@ import { splitLiveRosterSides, type RosterSides } from "@/utils/rosterSides";
 import { AI_NAME } from "@/utils/aiNames";
 import { installNativeMenuBlock } from "@/utils/nativeMenu";
 import type { HostWindow } from "@/utils/typing";
+import {
+  acceptWinprobState,
+  formatWinprob,
+  overlayWinprob,
+  syncWinprobBattle,
+  WINPROB_STATE_EVENT,
+  type OverlayWinprobState,
+} from "./winprobState";
 import "./overlay.scss";
 
 // Desktop surface: the WebView's own right-click menu must never appear
@@ -183,6 +191,9 @@ interface OverlayMessages {
    *  the CJK locales (单排胜率 concatenates), one space for the spaced
    *  scripts ("Solo WR"). */
   colHeaderJoin: string;
+  /** Caption of the live win-probability chip (the gap between the two
+   *  column heads) — the figure beside it is the estimate itself. */
+  winprobLabel: string;
 }
 const MESSAGES = import.meta.glob<OverlayMessages>(
   "../../../../res/i18n/locales/*/overlay.json",
@@ -1835,6 +1846,42 @@ function render() {
       root.appendChild(el);
     }
   }
+  // The live win-probability chip, in the gap BETWEEN the two column heads.
+  // Those heads sit one row pitch above each side's first row, outside the
+  // game table's own left/right edges — so the space between them is the
+  // overlay's version of the /live panel's centre band, and the number
+  // straddles the table rather than belonging to either team's column.
+  // Skipped for a single-team table (an operation has no second head to sit
+  // between, and its model reading is refused anyway) and whenever Rust has
+  // not published a state frame for this battle.
+  const winprobText =
+    paintedSides.size === 2
+      ? formatWinprob(
+          overlayWinprob(
+            arena,
+            (name) => stats.get(cacheKey(name)),
+            (name) => AI_NAME.test(name),
+          ),
+        )
+      : null;
+  if (winprobText != null) {
+    const firstRow = allyBlock[0];
+    const el = document.createElement("div");
+    el.className = "overlay-chip overlay-chip--winprob";
+    el.innerHTML =
+      `<span class="overlay-chip__winprob-label">${localized("winprobLabel")}</span>` +
+      `<b class="overlay-chip__winprob-value">${winprobText}</b>`;
+    // Same baseline band as the two head rows (one pitch above the first
+    // row), centered on the table's own horizontal midpoint.
+    const top =
+      firstRow != null
+        ? Math.max(fontSize * 0.75, firstRow / dpr - pitch)
+        : fontSize * 0.75;
+    el.style.top = `${top}px`;
+    el.style.left = `${(tableLeft + tableRight) / 2}px`;
+    el.style.fontSize = `${fontSize.toFixed(1)}px`;
+    root.appendChild(el);
+  }
   // One width per METRIC column first (the widest face across the roster —
   // chipFit.ts), then one stat column width per side around those cells:
   // the numbers sit in evenly separated columns on ONE alignment line, the
@@ -2472,6 +2519,9 @@ async function start() {
     // Whether the page held a roster BEFORE this delivery — the repaint at the
     // end of this handler only fires on the empty↔filled TRANSITION.
     const hadRoster = (arena?.vehicles.length ?? 0) > 0;
+    // A frame for another battle must never paint over this one (the overlay
+    // can outlive a battle switch while the main window re-computes).
+    syncWinprobBattle(next?.dateTime ?? null);
     // A different battle's roster: drop the remembered sets (they belong
     // to the old battle) and reset the retry cadence — the new battle's
     // lookups start fresh.
@@ -2538,6 +2588,16 @@ async function start() {
     // cheap no-op otherwise (cached answers, existing backoffs respected).
     refreshPrefs();
     scheduleBatch();
+    render();
+  });
+  await listen(WINPROB_STATE_EVENT, (e: { payload: unknown }) => {
+    // The Rust live-state source's battle frame (commands/live_winprob.rs).
+    // This page is click-through and runs no decode of its own, so it simply
+    // folds the frame with its OWN roster stats and repaints. A frame for a
+    // battle this page is no longer showing paints nothing (the render path
+    // re-checks the stamp), so an unconditional render here is safe and keeps
+    // the chip current the moment the state moves.
+    acceptWinprobState((e.payload ?? null) as OverlayWinprobState | null);
     render();
   });
   await listen("wowsp://stamps-changed", () => {

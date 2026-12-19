@@ -1591,6 +1591,19 @@ export const replayApi = {
   stopArenaWatcher: () => transport.invoke<null>(RPC.stop_arena_watcher),
   listenArenaInfo: (handler: (info: ArenaInfo) => void) =>
     transport.listen?.<ArenaInfo>("wowsp://arena-info", handler),
+  /** The live win-probability BATTLE STATE (commands/live_winprob.rs): the
+   *  in-progress container folded to per-side counts, broadcast once per
+   *  container growth step. Optional — an older shell never fires it, and
+   *  the estimate then simply has no state to read. */
+  listenWinprobState: (
+    handler: (frame: {
+      battle: string;
+      t: number;
+      us: { alive: number; roster: number; hp: number; hpMax: number; caps: number };
+      them: { alive: number; roster: number; hp: number; hpMax: number; caps: number };
+      unjoined: number;
+    }) => void,
+  ) => transport.listen?.<never>("wowsp://winprob-state", handler),
   /** Probe-sourced ally ship builds: one frame per content change while the
    *  in-game bridge observes a battle (wowsp://ingame-builds). Optional
    *  source — an older shell simply never fires it. */

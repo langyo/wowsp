@@ -349,7 +349,13 @@
     "selfKiller": "Hundido por {name}",
     "selfKillMark": "HUNDIDO",
     "selfKillHint": "Hundiste este barco",
-    "selfCompTitle": "Composición del daño"
+    "selfCompTitle": "Composición del daño",
+    "winprob": "Prob. de victoria",
+    "winprobTitle": "Probabilidad de victoria estimada",
+    "winprobCurve": "Historial estimado",
+    "winprobPaper": "Ventaja de carrera",
+    "winprobWait": "Esperando el estado de la batalla…",
+    "winprobHint": "Estimada en vivo a partir de los barcos a flote, el casco restante, los puntos controlados y las estadísticas de ambos equipos. Una estimación, no un veredicto: en los primeros minutos solo cuenta la fuerza de cada equipo."
   },
   "postbattle": {
     "loadingGlobal": "Cargando las estadísticas globales de {name}",

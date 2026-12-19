@@ -349,7 +349,13 @@
     "selfKiller": "被 {name} 擊沉",
     "selfKillMark": "擊沉",
     "selfKillHint": "已擊沉該艦",
-    "selfCompTitle": "傷害組成"
+    "selfCompTitle": "傷害組成",
+    "winprob": "勝率推測",
+    "winprobTitle": "推測勝率",
+    "winprobCurve": "推測走勢",
+    "winprobPaper": "實力差",
+    "winprobWait": "正在等待對局狀態…",
+    "winprobHint": "根據存活艦船、剩餘血量、佔據據點和雙方的生涯數據即時推算。這是推測，不是定論——開局只有隊伍實力可依。"
   },
   "postbattle": {
     "loadingGlobal": "載入 {name} 的全域戰績",

@@ -349,7 +349,13 @@
     "selfKiller": "Sunk by {name}",
     "selfKillMark": "SUNK",
     "selfKillHint": "You sank this ship",
-    "selfCompTitle": "Damage composition"
+    "selfCompTitle": "Damage composition",
+    "winprob": "فرصة الفوز",
+    "winprobTitle": "فرصة الفوز المقدَّرة",
+    "winprobCurve": "سجل التقدير",
+    "winprobPaper": "تفوّق السجل",
+    "winprobWait": "في انتظار حالة المعركة…",
+    "winprobHint": "تقدير مباشر اعتمادًا على السفن الباقية وما تبقّى من الهيكل والنقاط المسيطَر عليها وإحصاءات الفريقين. إنه تقدير لا حكم قاطع، وفي الدقائق الأولى يعتمد على قوة الفريقين وحدها."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

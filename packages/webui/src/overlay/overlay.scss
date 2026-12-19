@@ -245,6 +245,40 @@ html.overlay-hidden body {
   color: rgb(165 175 185);
 }
 
+/* The live win-probability chip — the ONE chip that is not per-player and
+   not per-side: it sits in the gap between the two column heads, centered
+   on the game table, and carries the estimate for the recorder's side.
+   Anchored by its own centre (left = the table's midpoint) so a long
+   localized label grows symmetrically instead of drifting right; the
+   transform is what makes that centering independent of the label's
+   measured width. Quieter than a row chip: the label is a caption, the
+   figure is the content. */
+.overlay-chip--winprob {
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 0.4em;
+  white-space: nowrap;
+  /* Not a hover target and never a row sort key — the window is
+     click-through, so this only keeps the fit pass from trimming it as if
+     it were a stat chip. */
+  pointer-events: none;
+}
+
+.overlay-chip__winprob-label {
+  font-family: var(--overlay-text-font);
+  font-weight: 400;
+  font-size: 0.85em;
+  color: rgb(165 175 185);
+}
+
+/* The figure is the chip's content: the numbers face (so a column of
+   percentages keeps one width) at full row volume. */
+.overlay-chip__winprob-value {
+  font-family: var(--overlay-num-font);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The ONE transient-status card — spinner + copy, centered over the table
    (both axes). Every settling notice renders as this card; it only ever
    crosses the table's own columns (chips live outside the left/right

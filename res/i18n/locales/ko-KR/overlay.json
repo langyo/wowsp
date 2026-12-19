@@ -35,5 +35,6 @@
     "teamTag": "[팀]",
     "selfTag": "나",
     "lineOriginalA11y": "{name}님의 원문"
-  }
+  },
+  "winprobLabel": "예측 승률"
 }

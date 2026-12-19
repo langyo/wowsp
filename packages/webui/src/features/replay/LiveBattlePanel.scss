@@ -171,6 +171,21 @@
     gap: 10px;
     padding: 0 1.5rem 1rem 0;
 
+    /* The win-probability band spans both roster columns: it speaks for the
+       whole battle, not for one list, and the header's centre is where the
+       eye already is (the two column titles sit at the same height on
+       either side of it). */
+    .live-battle__winprob {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: center;
+      /* A hairline under the number separates it from the roster beneath
+         without drawing a box around a single figure; the column titles
+         carry their own rule at the same weight. */
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgb(var(--color-text) / 0.1);
+    }
+
     /* Single-sided battle (operations): the enemy list hides (its side is
        all scripted spawns) and the allies column keeps the two-column
        layout's column width, centered on the page — a full-width roster of

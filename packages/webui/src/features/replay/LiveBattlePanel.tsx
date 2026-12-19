@@ -159,6 +159,8 @@ import { useRosterStats, isAiName, type RosterStat } from "@/composables/useRost
 import { useLiveCompositions } from "@/composables/useLiveCompositions";
 import { SunkTracker, type SunkSide } from "@/utils/sunkTracker";
 import { useBattleClock } from "./useBattleClock";
+import { useLiveWinprob } from "./useLiveWinprob";
+import WinprobChip from "./WinprobChip";
 import KarmaSup from "@/components/base/KarmaSup";
 import RatingStamp from "@/components/base/RatingStamp";
 import { useMarkersStore } from "@/stores/markers";
@@ -389,7 +391,10 @@ export default defineComponent({
         dataBranch.value,
       );
     });
-    const { label: clockLabel } = useBattleClock(
+    // The battle clock: `label` is the head's mm:ss pill, `elapsed` is the
+    // very same reading in seconds — the axis the win-probability estimate
+    // samples on, so the two can never disagree about how far in we are.
+    const { label: clockLabel, elapsed: battleElapsed } = useBattleClock(
       () => props.arena?.dateTime ?? null,
     );
 
@@ -415,6 +420,27 @@ export default defineComponent({
       // (older build / roster mode without the plugin).
       realms: () => (plugin.installed ? plugin.playerRealms : null),
     });
+
+    // ── Live win-probability estimate ────────────────────────────────────
+    // The head's center chip: one number for the recorder's side, read off
+    // the battle state the live temp container carries plus the two teams'
+    // career numbers (this panel's own roster stats — the same rows the
+    // columns below print). The composable owns the shared container poll
+    // and refuses PvE shapes outright.
+    const winprob = useLiveWinprob({
+      arena: () => props.arena ?? null,
+      stats: () => stats,
+      elapsed: () => battleElapsed.value,
+    });
+    // The battle state arrives from the Rust live-state source (which tails
+    // the container once per growth step, independent of which tabs are
+    // open). A listener at the panel level is fine here: the overlay window
+    // has its own.
+    let winprobUnlisten: (() => void) | null | undefined = null;
+    onMounted(async () => {
+      winprobUnlisten = await api.listenWinprobState((f) => winprob.accept(f));
+    });
+    onBeforeUnmount(() => winprobUnlisten?.());
 
     // ── Secondary seals (成分章 → the horizontal StampTag face) ──────────
     // The composition verdicts' secondary face, fetched behind the roster
@@ -1977,6 +2003,24 @@ export default defineComponent({
             ]}
           >
             <div class="live-battle__matrix__inner">
+              {/* The live estimate, in ONE band straddling both columns —
+                  the list header's center. It sits above the two column
+                  titles (not inside either) because the number speaks for
+                  the recorder's whole battle, not for one roster. Hidden
+                  until the model has a reading: a placeholder would eat
+                  the header's first line for the few seconds a container
+                  takes to yield a state, and mid-write reads are routine.
+                  PvE is refused outright — an operation's opposition is
+                  scripted, so an odds figure over it would be about
+                  nothing. */}
+              {winprob.current.value != null ? (
+                <div class="live-battle__winprob">
+                  <WinprobChip
+                    value={winprob.current.value}
+                    history={winprob.history.value}
+                  />
+                </div>
+              ) : null}
               {/* hk-selectable: live mirror of the post-battle report —
                   roster names and stat numbers are content users copy
                   (hikari 0.55.224 selection policy opt-in). */}
