@@ -127,6 +127,9 @@ export function useLiveWinprob(input: {
     // the app's battle-identity tolerance, not string equality.
     if (next == null || battle == null || next.battle === "" || !sameBattle(next.battle, battle)) {
       frame.value = null;
+      // Both sides of this comparison are arena-sourced stamps (same writer),
+      // so plain inequality is exact here — unlike the frame-vs-arena join
+      // above, which spans two writers.
       if (battle != null && historyBattle !== battle) resetCurve(battle);
       return;
     }

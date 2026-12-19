@@ -156,8 +156,10 @@ fn decode_frame(path: &Path, bytes: &[u8]) -> Option<WinprobFrame> {
     // PvE is refused HERE, before the decode: the model has no meaning for a
     // scripted opposition, and skipping the work keeps an operation or co-op
     // battle from costing a seconds-scale decode every growth step on top of
-    // emitting a frame nobody may paint. Uses the app's own whole-battle
-    // verdict, so the two can never disagree about which battles are PvE.
+    // emitting a frame nobody may paint. This uses the app's own whole-battle
+    // verdict; the frontend gate adds the scripted-tutorial check on top, so
+    // the two agree on every shape this source actually emits — and the
+    // frontend is the stricter of the pair by design.
     if wowsp_replay_core::meta::is_pve_battle(match_group, scenario, event_type, &roster) {
         return None;
     }
