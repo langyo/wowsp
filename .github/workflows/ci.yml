@@ -79,19 +79,19 @@ jobs:
         # leaving it out meant `pnpm -r test` could run it while CI could not
         # (issue #2257).
         run: |
-          pnpm --filter @wowsp/webui test
-          pnpm --filter @wowsp/relay-vercel test
-          pnpm --filter @wowsp/website test
-          # A lane can vanish without failing: `pnpm --filter <missing> test`
-          # exits 0 ('No projects matched'), and so does a package whose
-          # `test` script was renamed or deleted. Either way the step would
-          # stay green while running nothing, so assert BOTH that each filter
-          # resolves and that it really carries a `test` script.
-          for pkg in @wowsp/webui @wowsp/relay-vercel @wowsp/website; do
-            if pnpm --filter "$pkg" list --depth -1 2>&1 | grep -q 'No projects matched'; then
-              echo "::error::pnpm filter $pkg matched no project"; exit 1; fi
+          # One list drives BOTH the check and the run, so a lane cannot be
+          # dropped by editing only one of them.
+          lanes="@wowsp/webui @wowsp/relay-vercel @wowsp/website"
+          for pkg in $lanes; do
+            # A lane can vanish without failing: `pnpm --filter <missing> test`
+            # exits 0, and so does a package whose `test` script was renamed
+            # or deleted. Check the script first, then RUN with
+            # --fail-if-no-match so a mistyped package name fails here too
+            # (that flag is only honoured by `run`, not the shorthand).
             if ! pnpm --filter "$pkg" exec node -e "const s=require('./package.json').scripts; process.exit(s && s.test ? 0 : 1)"; then
               echo "::error::$pkg has no test script"; exit 1; fi
+            if ! pnpm --filter "$pkg" run --fail-if-no-match test; then
+              echo "::error::$pkg test lane failed"; exit 1; fi
           done
       - name: Bake writer unit tests
         # Locks the GLB container contract on every writer in
