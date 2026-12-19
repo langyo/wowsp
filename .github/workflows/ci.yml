@@ -88,7 +88,8 @@ jobs:
             # exits 0, and so does a package whose `test` script was renamed
             # or deleted. Check the script first, then RUN with
             # --fail-if-no-match so a mistyped package name fails here too
-            # (that flag is only honoured by `run`, not the shorthand).
+            # (the flag must sit BEFORE the script name; it is read as a
+            # vitest argument if placed after).
             if ! pnpm --filter "$pkg" exec node -e "const s=require('./package.json').scripts; process.exit(s && s.test ? 0 : 1)"; then
               echo "::error::$pkg has no test script"; exit 1; fi
             if ! pnpm --filter "$pkg" run --fail-if-no-match test; then
