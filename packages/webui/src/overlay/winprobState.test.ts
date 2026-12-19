@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   acceptWinprobState,
   formatWinprob,
+  WINPROB_STATE_EVENT,
   overlayWinprob,
   resetWinprob,
   syncWinprobBattle,
@@ -130,5 +131,13 @@ describe("overlay win-probability", () => {
     acceptWinprobState(frame());
     acceptWinprobState(null);
     expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+  });
+
+  it("pins the event name the Rust source emits", () => {
+    // The channel is spelled once per language: the Rust constant
+    // (`commands/live_winprob.rs`, pinned by its own unit test), this
+    // module, the overlay page, and the main window's API wrapper. A rename
+    // on either side compiles everywhere and silently never paints.
+    expect(WINPROB_STATE_EVENT).toBe("wowsp://winprob-state");
   });
 });

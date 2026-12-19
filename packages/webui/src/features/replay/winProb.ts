@@ -46,7 +46,6 @@
  * probability over it would be a number about nothing. Every entry point here
  * refuses PvE shapes (see [`winProbEligible`]).
  */
-import type { ArenaInfo } from "@/api";
 import {
   hasSingleTeamRoster,
   isOperationBattle,
@@ -201,9 +200,26 @@ function isBotNickname(name: string): boolean {
  *  3. then the leftovers that can only be scripted: the `pve*` / `coop*` /
  *     `intro` families, the `PCVE*` event scripts, and the event-family
  *     single-team shape (no enemy-side roster entry at all). */
-export function winProbEligible(
-  arena: Pick<ArenaInfo, "matchGroup" | "scenario" | "eventType" | "vehicles"> | null,
-): boolean {
+/** The roster entry fields the PvE verdict reads. `id` is the wire's bot
+ *  sentinel on the arena payloads (negative = scripted); callers that carry
+ *  no id simply cannot be identified as bots by id, so the nickname decides. */
+export interface WinprobRosterEntry {
+  name: string;
+  relation: number;
+  id?: number | null;
+}
+
+/** The battle identity + roster the PvE verdict reads. Both the main
+ *  window's `ArenaInfo` and the Tab overlay's own roster mirror satisfy it,
+ *  so no caller needs a type escape to ask the question. */
+export interface WinprobBattleShape {
+  matchGroup?: string | null;
+  scenario?: string | null;
+  eventType?: string | null;
+  vehicles: readonly WinprobRosterEntry[];
+}
+
+export function winProbEligible(arena: WinprobBattleShape | null): boolean {
   if (!arena) return false;
   const names = arena.vehicles.map((v) => v.name);
   const single = hasSingleTeamRoster(arena.vehicles);

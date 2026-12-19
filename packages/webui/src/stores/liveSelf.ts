@@ -2,7 +2,6 @@ import { defineStore } from "pinia";
 import { ref, watch } from "vue";
 
 import { api, type ArenaInfo, type PlayerBuild } from "@/api";
-import type { LiveSelfStream } from "@/api";
 import { useLanguage } from "@/i18n/useLanguage";
 import { buildSelfStats, type SelfStatsModel } from "@/features/replay/liveSelfStats";
 import { sanitizeReplayStream } from "@/features/replay/streamSanitize";
@@ -45,11 +44,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
 
   /** Temp-file size at last decode — the growth gate. */
   let lastSize: number | null = null;
-  /** The last decoded snapshot, kept for consumers that read the battle
-   *  STATE rather than the personal report (the live win-probability
-   *  readout). Both tabs share ONE decode: the container parse is
-   *  seconds-scale CPU work and the game has first claim on it. */
-  const snapshot = ref<LiveSelfStream | null>(null);
   /** The settled replay path already parsed (re-arm per battle). */
   let settledPath: string | null = null;
   /** Async reads belong to one battle/session, even if paths are reused. */
@@ -66,7 +60,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
       if (stamp != null && stamp !== battleStamp.value) {
         generation += 1;
         model.value = null;
-        snapshot.value = null;
         error.value = null;
         phase.value = arena.value ? "waiting" : "idle";
         battleStamp.value = stamp;
@@ -98,7 +91,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
     generation += 1;
     arena.value = null;
     model.value = null;
-    snapshot.value = null;
     phase.value = "idle";
     error.value = null;
     battleStamp.value = null;
@@ -143,10 +135,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
       // grown yet (otherwise one transient failure pins the gate shut
       // until the battle happens to write more).
       lastSize = temp.size;
-      // Publish the snapshot for state readers (the live win-probability
-      // readout) BEFORE the personal-report projection: a mid-battle snapshot
-      // whose self report is still empty can already carry the battle state.
-      snapshot.value = stream;
       // Loadouts are static per battle: once a decoded snapshot carries them,
       // keep the set (an early snapshot can predate the create states, and a
       // later one simply repeats the same builds).
@@ -206,9 +194,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
       // see them.
       sanitizeReplayStream(stream);
       if (seq !== generation || settledPath !== path) return;
-      // The settled parse is the authoritative state too: the live readout
-      // must not keep the last truncated snapshot after the battle ends.
-      snapshot.value = stream;
       if (stream.allyBuilds?.length) {
         allyBuilds.value = stream.allyBuilds;
         allyBuildsBattle.value = battleStamp.value;
@@ -286,7 +271,6 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
 
   return {
     model,
-    snapshot,
     phase,
     error,
     allyBuilds,

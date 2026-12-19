@@ -264,3 +264,17 @@ pub(crate) fn spawn(app: AppHandle) {
         }
     }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The event name is spelled in one place per language (this constant,
+    /// the overlay page's listener, and the main window's API wrapper).
+    /// Pinning it here catches a rename on either side that would otherwise
+    /// compile everywhere and silently never paint.
+    #[test]
+    fn event_name_is_the_shared_winprob_channel() {
+        assert_eq!(WINPROB_STATE_EVENT, "wowsp://winprob-state");
+    }
+}

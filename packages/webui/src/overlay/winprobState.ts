@@ -54,7 +54,7 @@ export interface OverlayRoster {
   scenario?: string | null;
   eventType?: string | null;
   dateTime?: string | null;
-  vehicles: { name: string; relation: number }[];
+  vehicles: { id?: number | null; name: string; relation: number }[];
 }
 
 let state: OverlayWinprobState | null = null;
@@ -75,7 +75,7 @@ export function syncWinprobBattle(dateTime: string | null | undefined): void {
   if (state == null) return;
   // The frame's stamp and the arena's come from two writers that may spell
   // one battle differently; compare with the app's identity tolerance.
-  if (dateTime == null || !sameBattle(state.battle, dateTime)) state = null;
+  if (dateTime == null || state.battle === "" || !sameBattle(state.battle, dateTime)) state = null;
 }
 
 /** The estimate for the battle on screen, or null when there is none to
@@ -86,7 +86,7 @@ export function overlayWinprob(
   aiName: (name: string) => boolean,
 ): number | null {
   if (arena == null || state == null) return null;
-  if (!winProbEligible(arena as never)) return null;
+  if (!winProbEligible(arena)) return null;
   const lookup = (name: string) => statOf(name) ?? undefined;
   const paperUs: TeamPaper = teamPaper(arena.vehicles, lookup, aiName, true);
   const paperThem: TeamPaper = teamPaper(arena.vehicles, lookup, aiName, false);

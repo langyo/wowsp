@@ -125,7 +125,7 @@ export function useLiveWinprob(input: {
     // container's descriptor vs tempArenaInfo / the probe's synthesized
     // stamp), which may spell the same battle differently — compare them with
     // the app's battle-identity tolerance, not string equality.
-    if (next == null || battle == null || !sameBattle(next.battle, battle)) {
+    if (next == null || battle == null || next.battle === "" || !sameBattle(next.battle, battle)) {
       frame.value = null;
       if (battle != null && historyBattle !== battle) resetCurve(battle);
       return;
