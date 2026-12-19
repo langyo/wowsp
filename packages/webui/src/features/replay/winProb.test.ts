@@ -99,8 +99,9 @@ describe("stateGate", () => {
 
 describe("winProbability", () => {
   it("is exactly antisymmetric", () => {
-    // Swapping the two teams must flip p to 1 - p: every feature is a
-    // differential and there is no intercept. MUT:antisymmetry
+    // Swapping the two teams must flip p to 1 - p exactly: every feature is
+    // a differential and there is no intercept, so an asymmetric weight can
+    // never hide here. MUT:antisymmetry
     const us: TeamPaper = { wr: 0.61, known: 7 };
     const them: TeamPaper = { wr: 0.44, known: 7 };
     const s = state({
