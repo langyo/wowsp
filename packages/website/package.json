@@ -10,6 +10,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -25,8 +26,10 @@
     "@types/three": "^0.187",
     "@vitejs/plugin-vue": "^6",
     "@vitejs/plugin-vue-jsx": "^5",
+    "happy-dom": "^21",
     "sass": "^1",
     "typescript": "^7",
-    "vite": "^8"
+    "vite": "^8",
+    "vitest": "^5"
   }
 }

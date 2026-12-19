@@ -1,5 +1,7 @@
 import { resolve } from "path";
-import { defineConfig, type Plugin } from "vite";
+// `vitest/config` (not `vite`): the `test` block below is a vitest key, and
+// the node project's typecheck reads this file.
+import { defineConfig, type Plugin } from "vitest/config";
 import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 
 import vueSfc from "@vitejs/plugin-vue";
@@ -73,6 +75,23 @@ export default defineConfig({
     outDir: resolve(pkgDir, "../../dist/website"),
     emptyOutDir: false,
     target: "es2020",
+  },
+  // The site's own test lane (2026-12-19 sweep): the two showcase tables were
+  // migrated onto HkTable while this package had NO test runner at all, so a
+  // hardcoded title or a reordered column had no gate to fail against. Same
+  // happy-dom environment and include shape as packages/webui.
+  test: {
+    environment: "happy-dom",
+    // The showcase rosters format numbers with toLocaleString(), and the
+    // suite pins the rendered text ("96,300"). Without a fixed locale the
+    // grouping separator follows the PROCESS locale, so the same correct
+    // tree went red under de_DE / fr_FR ("96.300") — a false red CI would
+    // never see (it runs C.UTF-8) but every non-English dev machine would.
+    env: { LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    globals: true,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });
 
