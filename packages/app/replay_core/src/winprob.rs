@@ -44,11 +44,17 @@ pub fn fold_state(stream: &LiveSelfStream, battle: &str) -> Option<WinprobFrame>
         .filter(|t| is_ship(t))
         .collect::<Vec<_>>();
     // The newest battle second the container carries — the frame's own clock.
+    // Ships alone are not enough: a capture flip can be the latest thing that
+    // happened (a quiet phase at the end of a battle), and a frame clock that
+    // ignored it would under-read the time gate on the last state it ever
+    // sees.
     let mut t = 0f32;
-    for traj in &ships {
-        if let Some(last) = traj.hp_samples.last() {
-            t = t.max(last.time);
-        }
+    let latest =
+        |samples: &[wowsp_tauri_shared::HpSample]| samples.last().map(|s| s.time).unwrap_or(0.0);
+    for traj in &stream.trajectories {
+        t = t.max(latest(&traj.hp_samples));
+        t = t.max(latest(&traj.cap_samples));
+        t = t.max(latest(&traj.cap_progress));
         if let Some(death) = traj.death_time {
             t = t.max(death);
         }
@@ -274,6 +280,26 @@ mod tests {
         assert_eq!(frame.us.roster, 2);
         assert_eq!(frame.them.roster, 2);
         assert_eq!(frame.unjoined, 0);
+    }
+
+    #[test]
+    fn the_clock_advances_on_a_capture_flip_too() {
+        // A quiet phase can leave the last capture change as the newest
+        // thing in the container; the frame clock has to see it or the time
+        // gate under-reads the state it is scoring.
+        let mut s = stream();
+        s.trajectories = vec![
+            ship(1, &[(0.0, 50_000)], None),
+            ship(3, &[(0.0, 50_000)], None),
+            capture(90, &[(0.0, 1), (1_200.0, 0)], &[]),
+        ];
+        s.arena_players = vec![player(1, 0, true), player(3, 1, false)];
+        let frame = fold_state(&s, "b").expect("folds");
+        assert_eq!(
+            frame.t, 1_200.0,
+            "the capture flip is the newest event: {}",
+            frame.t
+        );
     }
 
     #[test]
