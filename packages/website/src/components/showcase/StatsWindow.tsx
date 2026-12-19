@@ -1,7 +1,7 @@
-import { defineComponent } from "vue";
+import { computed, defineComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { Activity, Crosshair, Gauge, Star, Swords, Trophy } from "@lucide/vue";
-import { HkTag } from "@celestia-island/hikari";
+import { HkTable, HkTag } from "@celestia-island/hikari";
 import "./WindowFrames.scss";
 
 /** Mock player water-meter for the homepage intro module (anonymised sample). */
@@ -34,6 +34,39 @@ export default defineComponent({
   name: "StatsWindow",
   setup() {
     const { t } = useI18n();
+
+    /* Standard HkTable column sets + rows (2026-12-19 sweep): the showcase
+     * stat windows were hand-rolled tables. The old `is-num` class flag is
+     * the library's own align field now. */
+    const groupColumns = computed(() => [
+      { key: "key", title: "" },
+      { key: "battles", title: t("stats.cols.battles"), align: "right" as const },
+      { key: "pr", title: t("stats.cols.pr") },
+      { key: "winRate", title: t("stats.cols.winRate"), align: "right" as const },
+      { key: "dmg", title: t("stats.cols.dmg"), align: "right" as const },
+      { key: "kills", title: t("stats.cols.kills"), align: "right" as const },
+      { key: "xp", title: t("stats.cols.xp"), align: "right" as const },
+    ]);
+    const groupRows = computed(() =>
+      MOCK.groups.map((g) => ({
+        key: g.key,
+        battles: g.battles ?? "-",
+        pr: g.pr ?? "-",
+        winRate: g.winRate ?? "-",
+        dmg: g.dmg?.toLocaleString() ?? "-",
+        kills: g.kills ?? "-",
+        xp: g.xp?.toLocaleString() ?? "-",
+      })),
+    );
+    const shipColumns = computed(() => [
+      { key: "name", title: t("stats.cols.ship") },
+      { key: "battles", title: t("stats.cols.battles"), align: "right" as const },
+      { key: "pr", title: t("stats.cols.pr") },
+      { key: "winRate", title: t("stats.cols.winRate"), align: "right" as const },
+      { key: "dmg", title: t("stats.cols.dmg"), align: "right" as const },
+      { key: "survival", title: t("stats.cols.survival"), align: "right" as const },
+      { key: "hitRate", title: t("stats.cols.hitRate"), align: "right" as const },
+    ]);
     const metricIcons = [Trophy, Swords, Crosshair, Activity, Star];
 
     return () => (
@@ -82,63 +115,42 @@ export default defineComponent({
         {/* group table */}
         <div class="stats-win__sect">
           <span class="stats-win__sect-title">{t("stats.overall")}</span>
-          <table class="stats-win__table">
-            <thead>
-              <tr>
-                <th></th>
-                <th class="is-num">{t("stats.cols.battles")}</th>
-                <th>{t("stats.cols.pr")}</th>
-                <th class="is-num">{t("stats.cols.winRate")}</th>
-                <th class="is-num">{t("stats.cols.dmg")}</th>
-                <th class="is-num">{t("stats.cols.kills")}</th>
-                <th class="is-num">{t("stats.cols.xp")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {MOCK.groups.map((g) => (
-                <tr key={g.key}>
-                  <td><HkTag variant="default">{t(`stats.groups.${g.key}`)}</HkTag></td>
-                  <td class="is-num">{g.battles ?? "-"}</td>
-                  <td>{g.pr ?? "-"}</td>
-                  <td class="is-num">{g.winRate ?? "-"}</td>
-                  <td class="is-num">{g.dmg?.toLocaleString() ?? "-"}</td>
-                  <td class="is-num">{g.kills ?? "-"}</td>
-                  <td class="is-num">{g.xp?.toLocaleString() ?? "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <HkTable
+            size="sm"
+            class="stats-win__table"
+            columns={groupColumns.value}
+            rows={groupRows.value}
+            rowKey="key"
+            total={groupRows.value.length}
+          >
+            {{
+              "cell-key": ({ row }: { row: { key: string } }) => (
+                <HkTag variant="default">{t(`stats.groups.${row.key}`)}</HkTag>
+              ),
+            }}
+          </HkTable>
         </div>
 
         {/* per-ship table */}
         <div class="stats-win__sect">
           <span class="stats-win__sect-title">{t("stats.perShip")}</span>
-          <table class="stats-win__table">
-            <thead>
-              <tr>
-                <th>{t("stats.cols.ship")}</th>
-                <th class="is-num">{t("stats.cols.battles")}</th>
-                <th>{t("stats.cols.pr")}</th>
-                <th class="is-num">{t("stats.cols.winRate")}</th>
-                <th class="is-num">{t("stats.cols.dmg")}</th>
-                <th class="is-num">{t("stats.cols.survival")}</th>
-                <th class="is-num">{t("stats.cols.hitRate")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {MOCK.ships.map((s) => (
-                <tr key={s.name}>
-                  <td class="stats-win__shipname">{s.name}</td>
-                  <td class="is-num">{s.battles}</td>
-                  <td>{s.pr}</td>
-                  <td class="is-num">{s.winRate}</td>
-                  <td class="is-num">{s.dmg.toLocaleString()}</td>
-                  <td class="is-num">{s.survival}</td>
-                  <td class="is-num">{s.hitRate}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <HkTable
+            size="sm"
+            class="stats-win__table"
+            columns={shipColumns.value}
+            rows={MOCK.ships}
+            rowKey="name"
+            total={MOCK.ships.length}
+          >
+            {{
+              "cell-name": ({ row }: { row: { name: string } }) => (
+                <span class="stats-win__shipname">{row.name}</span>
+              ),
+              "cell-dmg": ({ row }: { row: { dmg: number } }) => (
+                <span>{row.dmg.toLocaleString()}</span>
+              ),
+            }}
+          </HkTable>
         </div>
       </div>
     );

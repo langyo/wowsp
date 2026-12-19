@@ -1864,8 +1864,10 @@
 
   /* Long relative paths in the install plan's file table wrap instead
      of pushing the card past the sheet edge (mono paths have no break
-     opportunities of their own). */
-  .plan-card__files td {
+     opportunities of their own). The table itself is the standard
+     HkTable now (2026-12-19 sweep), so the rule reaches its cells
+     through the library's own class. */
+  .plan-card__files .hk-table-cell {
     overflow-wrap: anywhere;
   }
 

@@ -29,10 +29,11 @@ import {
   HkScrollContainer,
   HkSpinner,
   HkSwitch,
+  HkTable,
   HkTabs,
 } from "@celestia-island/hikari";
 
-import type { CatalogEntry, InstalledMod, ForeignModUnit, ModInstallRecord, TextureAnalysis } from "@/api";
+import type { CatalogEntry, InstalledMod, ForeignModUnit, ModInstallRecord, PackagePlanEntry, TextureAnalysis } from "@/api";
 import AppTag from "@/components/base/AppTag";
 import ErrorCard from "@/components/base/ErrorCard";
 import { KIND_META, catIcon, isCatalogCat } from "@/features/modhub/taxonomy";
@@ -1266,19 +1267,37 @@ function renderLocalDetail(ctx: ResourcesCtx) {
               {ctx.plan.value.detail && <span class="plan-card__detail">{ctx.plan.value.detail}</span>}
             </div>
             {ctx.plan.value.textureAnalysis && renderTexAnalysis(ctx.plan.value.textureAnalysis)}
+            {/* The install plan's file ledger. copyCells is OFF: these are
+                file PATHS, and theme.scss already declares .plan-card__files
+                as user-select: text — the library's click-to-copy layer would
+                fight the select-the-path gesture the window wants. */}
             {ctx.plan.value.entries.length > 0 && (
-              <table class="plan-card__files">
-                <caption>{t("resources.planFiles")}</caption>
-                <tbody>
-                  {ctx.plan.value.entries.map((e) => (
-                    <tr key={e.fromRel + e.toRel}>
-                      <td>{e.fromRel === "." ? "." : `${e.fromRel}/`}</td>
-                      <td>→</td>
-                      <td>{e.toRel}/</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <HkTable
+                class="plan-card__files"
+                size="sm"
+                copyCells={false}
+                caption={t("resources.planFiles")}
+                columns={[
+                  // The install plan is a "copy these trees" ledger: the
+                  // hand-rolled table drew no header row at all, so the
+                  // three columns carry screen-reader names only.
+                  { key: "fromRel", title: "", headerLabel: t("resources.planFiles"), copyable: false },
+                  { key: "arrow", title: "", copyable: false },
+                  { key: "toRel", title: "", headerLabel: t("resources.planFiles"), copyable: false },
+                ]}
+                rows={ctx.plan.value.entries}
+                rowKey="fromRel"
+              >
+                {{
+                  "cell-fromRel": ({ row }: { row: PackagePlanEntry }) => (
+                    <span>{row.fromRel === "." ? "." : `${row.fromRel}/`}</span>
+                  ),
+                  "cell-arrow": () => <span>→</span>,
+                  "cell-toRel": ({ row }: { row: PackagePlanEntry }) => (
+                    <span>{row.toRel}/</span>
+                  ),
+                }}
+              </HkTable>
             )}
             {ctx.plan.value.warnings.length > 0 && (
               <ul class="plan-card__warnings">
