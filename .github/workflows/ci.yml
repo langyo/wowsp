@@ -74,10 +74,27 @@ jobs:
       - name: Frontend unit tests
         # The ~500 vitest cases (webui, happy-dom; no game assets) plus
         # the relay-vercel edge-adapter suite (node env, no DOM) -- the
-        # policy fixture parity cases ride the same step.
+        # policy fixture parity cases ride the same step. The website's own
+        # lane rides here too: it pins the showcase rosters cell by cell, and
+        # leaving it out meant `pnpm -r test` could run it while CI could not
+        # (issue #2257).
         run: |
-          pnpm --filter @wowsp/webui test
-          pnpm --filter @wowsp/relay-vercel test
+          # One list drives BOTH the check and the run, so a lane cannot be
+          # dropped by editing only one of them.
+          lanes="@wowsp/webui @wowsp/relay-vercel @wowsp/website"
+          [ -n "$lanes" ] || { echo "::error::the lane list is empty"; exit 1; }
+          for pkg in $lanes; do
+            # A lane can vanish without failing: `pnpm --filter <missing> test`
+            # exits 0, and so does a package whose `test` script was renamed
+            # or deleted. Check the script first, then RUN with
+            # --fail-if-no-match so a mistyped package name fails here too
+            # (the flag must sit BEFORE the script name; it is read as a
+            # vitest argument if placed after).
+            if ! pnpm --filter "$pkg" exec node -e "const s=require('./package.json').scripts; process.exit(s && s.test ? 0 : 1)"; then
+              echo "::error::$pkg has no test script"; exit 1; fi
+            if ! pnpm --filter "$pkg" run --fail-if-no-match test; then
+              echo "::error::$pkg test lane failed"; exit 1; fi
+          done
       - name: Bake writer unit tests
         # Locks the GLB container contract on every writer in
         # scripts/model_convert/bake_model.py (JSON chunk space-padded, BIN
