@@ -1,5 +1,7 @@
 import { resolve } from "path";
-import { defineConfig, type Plugin } from "vite";
+// `vitest/config` (not `vite`): the `test` block below is a vitest key, and
+// the node project's typecheck reads this file.
+import { defineConfig, type Plugin } from "vitest/config";
 import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 
 import vueSfc from "@vitejs/plugin-vue";

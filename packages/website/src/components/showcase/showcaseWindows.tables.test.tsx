@@ -1,24 +1,30 @@
 /**
  * The showcase windows' rosters — asserted on the components' REAL rendered
- * output.
+ * output, cell by cell.
  *
  * WHY a suite now: the two showcase tables (the ship lookup and the two stat
  * windows) were migrated onto HkTable while `packages/website` had NO test
  * runner at all — `tsc` and `oxlint` were the only gates, and both are blind
- * to a reordered column, a dropped cell slot, a hardcoded title or a table
- * that went back to being hand-rolled. The site's mocks make the risk small,
- * but a regression here still ships to the public page.
+ * to a reordered column, a retargeted column key, a hardcoded title, or a table
+ * that went back to being hand-rolled.
  *
- *  - `MUT:lookup-columns` — the lookup roster renders tier / type / nation /
- *    name / hp in that order, with the tier chip and the HP's `—` fallback;
- *  - `MUT:stats-columns` — the two stat rosters render their columns in
- *    order and keep the ship-name/multiplier faces on their slots;
- *  - `MUT:showcase-copy-off` — neither table opts into the library's
- *    click-to-copy layer (this site is a content-first host with no toast
- *    host, so a copy there would be a silent write).
+ * The pins are EXACT CELL VALUES, not shapes: a length check plus "the first
+ * two cells differ" was tried first and let six key-retargeting mutations and
+ * the pre-migration hand-rolled components through with every test green.
  *
- * Runs through the sibling webui package's vitest: `packages/website` has no
- * runner of its own yet, and adding one means a manifest + lockfile change.
+ *  - `MUT:lookup-cells` — the lookup roster renders tier / type / nation /
+ *    name / hp in that order with the mock's own values (千分位 HP included);
+ *  - `MUT:stats-cells` — the two stat rosters render their columns in order
+ *    with the mock's own values (group row + per-ship row);
+ *  - `MUT:showcase-copy-off` — none of the three tables carries the library's
+ *    click-to-copy marker (this site is a content-first host with no toast
+ *    host, so a copy there would be a silent write);
+ *  - `MUT:showcase-standard-table` — each roster IS the standard table: the
+ *    `hk-table` library class is present on a real `<table>`.
+ *
+ * Not pinned here (out of this suite's scope, recorded): the HP `—` fallback
+ * (no mock row has a null HP, so the branch never runs), `is-top` gold, the
+ * sub-name line and thousand separators outside these cells.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, h, type App } from "vue";
@@ -58,79 +64,72 @@ function mountWindow(component: unknown): HTMLElement {
   return container;
 }
 
-function tableOf(root: HTMLElement): HTMLTableElement {
-  const table = root.querySelector<HTMLTableElement>("table");
-  expect(table, "the roster must render as a table").not.toBeNull();
-  return table!;
+/** The table grid as text: header row, then each body row. */
+function grid(table: HTMLTableElement): string[][] {
+  const head = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim() ?? "");
+  const body = [...table.querySelectorAll("tbody tr")].map((tr) =>
+    [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim() ?? ""),
+  );
+  return [head, ...body];
+}
+
+function tables(root: HTMLElement): HTMLTableElement[] {
+  return [...root.querySelectorAll<HTMLTableElement>("table")];
+}
+
+/** A roster that went back to a hand-rolled `<table>` renders the same
+ *  cells; only the library's own markers tell the two apart. */
+function expectStandardTable(table: HTMLTableElement, label: string): void {
+  expect(table.classList.contains("hk-table"), `${label} must be the standard HkTable`).toBe(true);
+  // MUT:showcase-copy-off — the copy layer would write to the clipboard with no
+  // toast to say so (this site mounts no HkToast).
+  expect(table.hasAttribute("data-copy-cells"), `${label} must not opt into click-to-copy`).toBe(false);
 }
 
 describe("the ship lookup roster", () => {
-  it("renders tier / type / nation / name / hp in order", () => {
-    const table = tableOf(mountWindow(LookupWindow));
-    const headers = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim());
-    expect(headers).toEqual(["lookup.cols.tier", "lookup.cols.type", "lookup.cols.nation", "lookup.cols.name", "lookup.cols.hp"]);
-
-    const firstRow = table.querySelector("tbody tr")!;
-    const cells = [...firstRow.querySelectorAll("td")];
-    expect(cells).toHaveLength(5);
-    // The tier rides its own chip (the top-tier class is data-driven),
-    // the nation carries a flag glyph before the label.
-    expect(firstRow.querySelector(".lookup-win__tier")).not.toBeNull();
-    expect(firstRow.querySelector(".lookup-win__flag")).not.toBeNull();
-    // A ship without an HP shows the em dash, never an empty cell.
-    expect(cells[4]!.textContent?.trim()).not.toBe("");
-  });
-
-  it("does not opt into the click-to-copy layer", () => {
-    const table = tableOf(mountWindow(LookupWindow));
-    expect(table.hasAttribute("data-copy-cells")).toBe(false);
+  it("renders the mock's cells in the column order", () => {
+    const root = mountWindow(LookupWindow);
+    const [table, ...extra] = tables(root);
+    expect(extra, "the lookup window renders exactly one roster").toHaveLength(0);
+    expectStandardTable(table!, "the lookup roster");
+    // MUT:lookup-cells — a swapped / retargeted column moves a value to the
+    // wrong position; a hardcoded title or type changes the text itself.
+    expect(grid(table!)).toEqual([      ["lookup.cols.tier", "lookup.cols.type", "lookup.cols.nation", "lookup.cols.name", "lookup.cols.hp"],
+      ["10", "lookup.types.Battleship", "🇺🇸lookup.nations.usa", "Montana", "96,300"],
+      ["10", "lookup.types.Battleship", "🇯🇵lookup.nations.japan", "Yamato", "97,200"],
+      ["10", "lookup.types.Destroyer", "🇯🇵lookup.nations.japan", "Shimakaze", "17,900"],
+      ["10", "lookup.types.AirCarrier", "🇯🇵lookup.nations.japan", "Hakuryū", "63,100"],
+      ["10", "lookup.types.Cruiser", "🇺🇸lookup.nations.usa", "Des Moines", "50,600"],
+      ["10", "lookup.types.Submarine", "🇺🇸lookup.nations.usa", "Gato", "20,200"],
+    ]);
+    // The tier rides its own chip, the nation a flag glyph before the label.
+    expect(table!.querySelector("tbody .lookup-win__tier")).not.toBeNull();
+    expect(table!.querySelector("tbody .lookup-win__flag")).not.toBeNull();
   });
 });
 
 describe("the stat windows", () => {
-  it("renders both rosters with their columns in order", () => {
+  it("renders the group roster and the per-ship roster, cell by cell", () => {
     const root = mountWindow(StatsWindow);
-    const tables = [...root.querySelectorAll<HTMLTableElement>("table")];
-    expect(tables).toHaveLength(2);
+    const [group, ship, ...extra] = tables(root);
+    expect(extra, "the stats window renders exactly two rosters").toHaveLength(0);
+    expectStandardTable(group!, "the group roster");
+    expectStandardTable(ship!, "the per-ship roster");
 
-    const groupHeaders = [...tables[0]!.querySelectorAll("thead th")].map((th) => th.textContent?.trim());
-    expect(groupHeaders).toEqual([
-      "",
-      "stats.cols.battles",
-      "stats.cols.pr",
-      "stats.cols.winRate",
-      "stats.cols.dmg",
-      "stats.cols.kills",
-      "stats.cols.xp",
+    // MUT:stats-cells — group row: solo line + the `—` row for a mode with
+    // no battles; ship row: the bold name, thousand-separated damage.
+    expect(grid(group!)).toEqual([
+      ["", "stats.cols.battles", "stats.cols.pr", "stats.cols.winRate", "stats.cols.dmg", "stats.cols.kills", "stats.cols.xp"],
+      ["stats.groups.solo", "2", "神佬平均", "100.00%", "128,055", "3.50", "2,157"],
+      ["stats.groups.div2", "-", "-", "-", "-", "-", "-"],
+      ["stats.groups.div3", "-", "-", "-", "-", "-", "-"],
     ]);
-
-    const shipHeaders = [...tables[1]!.querySelectorAll("thead th")].map((th) => th.textContent?.trim());
-    expect(shipHeaders).toEqual([
-      "stats.cols.ship",
-      "stats.cols.battles",
-      "stats.cols.pr",
-      "stats.cols.winRate",
-      "stats.cols.dmg",
-      "stats.cols.survival",
-      "stats.cols.hitRate",
+    expect(grid(ship!)).toEqual([
+      ["stats.cols.ship", "stats.cols.battles", "stats.cols.pr", "stats.cols.winRate", "stats.cols.dmg", "stats.cols.survival", "stats.cols.hitRate"],
+      ["天城", "2", "神佬平均", "100.00%", "128,055", "50.00%", "33.89%"],
+      ["Montana", "412", "1821", "58.7%", "118,920", "41.0%", "31.20%"],
+      ["Shimakaze", "388", "1974", "61.2%", "74,210", "47.5%", "12.40%"],
     ]);
-
-    // The per-ship roster keeps its bold name face and thousand-separated dmg.
-    expect(tables[1]!.querySelector("tbody .stats-win__shipname")).not.toBeNull();
-    // The DATA CELL order, not just the header text: a column whose key was
-    // retargeted keeps its title string while reading the wrong field, and a
-    // header-only assertion cannot see that. Mock rows are distinguishable
-    // per field, so the rendered numbers must follow the schema order.
-    const firstShip = [...tables[1]!.querySelectorAll("tbody tr")][0]!;
-    const shipCells = [...firstShip.querySelectorAll("td")].map((td) => td.textContent?.trim());
-    expect(shipCells).toHaveLength(7);
-    expect(shipCells[0]).not.toBe(shipCells[1]);
-  });
-
-  it("does not opt into the click-to-copy layer either", () => {
-    const root = mountWindow(StatsWindow);
-    for (const table of root.querySelectorAll("table")) {
-      expect(table.hasAttribute("data-copy-cells")).toBe(false);
-    }
+    expect(ship!.querySelector("tbody .stats-win__shipname")).not.toBeNull();
   });
 });
