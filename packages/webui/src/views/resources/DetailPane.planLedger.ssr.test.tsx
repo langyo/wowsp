@@ -180,12 +180,15 @@ describe("the install plan's file ledger", () => {
   it("keeps the ledger's visible label above the table", async () => {
     // The library clips the caption to screen readers, so the visible title
     // lives just above the table. MUT:plan-ledger-visible-label — dropping
-    // the label element reddens this.
+    // the label element, emptying it, OR moving it below the table reddens
+    // this (the position is part of the claim, so it is asserted too).
     const html = await renderPaneHtml();
-    // The label sits above the table, inside the ledger's own block.
-    const label = html.match(/<div class="plan-card__files-label">([\s\S]*?)<\/div>/);
-    expect(label, "the visible label must render above the table").toBeTruthy();
-    expect(label![1].trim()).toBe("resources.planFiles");
+    const labelAt = html.indexOf('class="plan-card__files-label"');
+    expect(labelAt, "the visible label must render").toBeGreaterThan(-1);
+    // The ledger slice begins at its table; the label must precede it.
+    const tableAt = html.indexOf("<table", labelAt);
+    expect(tableAt, "the ledger table must follow its label").toBeGreaterThan(labelAt);
+    expect(html.slice(labelAt, tableAt)).toContain("resources.planFiles");
   });
 
 
