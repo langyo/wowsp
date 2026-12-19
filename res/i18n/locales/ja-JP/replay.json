@@ -349,7 +349,8 @@
     "selfKiller": "{name} に撃沈された",
     "selfKillMark": "撃沈",
     "selfKillHint": "この艦を撃沈しました",
-    "selfCompTitle": "ダメージ内訳"
+    "selfCompTitle": "ダメージ内訳",
+    "winprobHint": "残存艦艇、残り耐久力、確保した制圧地点、両チームの戦績からリアルタイムに算出した推定値です。断定的なものではなく、開始直後は戦力差のみを根拠にしています。"
   },
   "postbattle": {
     "loadingGlobal": "{name} の全体戦績を読み込み中",

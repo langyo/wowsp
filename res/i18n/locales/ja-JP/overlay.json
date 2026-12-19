@@ -35,5 +35,6 @@
     "teamTag": "[チーム]",
     "selfTag": "自分",
     "lineOriginalA11y": "{name} の原文"
-  }
+  },
+  "winprobLabel": "予測勝率"
 }

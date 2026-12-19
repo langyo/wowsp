@@ -4237,3 +4237,48 @@ fn gateway_event_and_step_dtos_speak_camel_case() {
     });
     assert_exact_keys(&res, &["step", "kvId"]);
 }
+
+/// The live win-probability frame's WIRE contract: the webui reads these
+/// exact camelCase names (`features/replay/useLiveWinprob.ts` mirrors them),
+/// and a rename here would silently null every field on the far side of the
+/// IPC boundary instead of failing to compile.
+#[test]
+fn winprob_frame_serializes_camel_case() {
+    let frame = WinprobFrame {
+        battle: "01.01.2026 12:00:00".into(),
+        t: 300.0,
+        us: WinprobSideState {
+            alive: 6,
+            roster: 7,
+            hp: 40_000.0,
+            hp_max: 70_000.0,
+            caps: 2,
+        },
+        them: WinprobSideState {
+            alive: 5,
+            roster: 7,
+            hp: 30_000.0,
+            hp_max: 70_000.0,
+            caps: 1,
+        },
+        unjoined: 0,
+    };
+    let value = serde_json::to_value(&frame).expect("serializes");
+    // Top level.
+    for key in ["battle", "t", "us", "them", "unjoined"] {
+        assert!(
+            value.get(key).is_some(),
+            "missing top-level key {key}: {value}"
+        );
+    }
+    // The per-side block — `hp_max` MUST arrive as `hpMax`, which is what the
+    // TypeScript `WinprobSide` declares.
+    let us = value.get("us").expect("us block");
+    for key in ["alive", "roster", "hp", "hpMax", "caps"] {
+        assert!(us.get(key).is_some(), "missing side key {key}: {us}");
+    }
+    assert!(
+        us.get("hp_max").is_none(),
+        "snake_case leaked onto the wire: {us}"
+    );
+}

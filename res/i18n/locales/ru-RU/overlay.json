@@ -35,5 +35,6 @@
     "teamTag": "[Команда]",
     "selfTag": "я",
     "lineOriginalA11y": "Оригинал от {name}"
-  }
+  },
+  "winprobLabel": "Шанс на победу"
 }

@@ -32,6 +32,7 @@ pub mod meta;
 pub mod method_tables;
 pub mod method_tables_lesta;
 pub mod packets;
+pub mod winprob;
 
 pub use assemble::live_self_stream_from_settled;
 pub use packets::{

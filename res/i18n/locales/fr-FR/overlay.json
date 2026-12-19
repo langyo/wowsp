@@ -35,5 +35,6 @@
     "teamTag": "[Équipe]",
     "selfTag": "moi",
     "lineOriginalA11y": "Message original de {name}"
-  }
+  },
+  "winprobLabel": "Chances de victoire"
 }

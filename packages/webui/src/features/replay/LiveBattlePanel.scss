@@ -171,6 +171,21 @@
     gap: 10px;
     padding: 0 1.5rem 1rem 0;
 
+    /* The win-probability band spans both roster columns: it speaks for the
+       whole battle, not for one list, and the header's centre is where the
+       eye already is (the two column titles sit at the same height on
+       either side of it). */
+    .live-battle__winprob {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: center;
+      /* A hairline under the number separates it from the roster beneath
+         without drawing a box around a single figure; the column titles
+         carry their own rule at the same weight. */
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgb(var(--color-text) / 0.1);
+    }
+
     /* Single-sided battle (operations): the enemy list hides (its side is
        all scripted spawns) and the allies column keeps the two-column
        layout's column width, centered on the page — a full-width roster of
@@ -553,3 +568,25 @@
 /* Player markers (玩家标记) on the live roster now ride the NAME itself
    as an animated tint (features/markers/markerTint) — the former
    .live-battle__mk-dot bead was retired. */
+
+/* The live win-probability chip (the header band's centre figure). The chip
+   itself carries the number and its tier colour; the hover card renders the
+   estimated history curve BELOW the hikari tooltip's own text block, so it
+   only needs to sit flush with it. */
+.winprob-chip {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  cursor: default;
+}
+
+/* The hover card's curve: a fixed-height plot, no chrome of its own — the
+   tooltip bubble already provides the surface and the padding. */
+.winprob-hint__curve {
+  width: 300px;
+  max-width: 100%;
+  margin-top: var(--space-4);
+  color: rgb(var(--color-text) / 0.85);
+}

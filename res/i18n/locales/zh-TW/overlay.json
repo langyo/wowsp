@@ -35,5 +35,6 @@
     "teamTag": "[隊]",
     "selfTag": "我",
     "lineOriginalA11y": "來自 {name} 的原文"
-  }
+  },
+  "winprobLabel": "推測勝率"
 }

@@ -349,7 +349,8 @@
     "selfKiller": "Coulé par {name}",
     "selfKillMark": "COULÉ",
     "selfKillHint": "Vous avez coulé ce navire",
-    "selfCompTitle": "Composition des dégâts"
+    "selfCompTitle": "Composition des dégâts",
+    "winprobHint": "Estimées en direct à partir des navires à flot, de la coque restante, des points contrôlés et des statistiques des deux équipes. Une estimation, pas un verdict : dans les premières minutes, seule la force des équipes compte."
   },
   "postbattle": {
     "loadingGlobal": "Chargement des statistiques globales de {name}",

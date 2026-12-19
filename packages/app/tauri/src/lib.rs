@@ -355,6 +355,11 @@ pub fn run() {
             // tails the running client's in-progress temp replay and broadcasts
             // the chat overlay panel's wowsp://chat-translate snapshots.
             commands::chat_translate::spawn_live_chat_source(app.handle().clone());
+            // The live win-probability state source (commands/live_winprob):
+            // tails the in-progress replay container once per growth step and
+            // broadcasts the compact per-side battle state on
+            // wowsp://winprob-state to every window that renders the estimate.
+            commands::live_winprob::spawn(app.handle().clone());
             // The session hub's process poller (commands/session): the
             // Rust-side source of truth for "what is running / who is
             // playing", broadcast to every window as wowsp://session-changed.

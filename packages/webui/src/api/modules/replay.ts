@@ -2,6 +2,7 @@
  *  streams, the overlay/arena watcher surface and their event payloads
  *  (composed into `api` by client.ts). */
 import { transport } from "@/transport";
+import { WINPROB_STATE_EVENT } from "@/features/replay/winprobEvents";
 import { RPC } from "@/rpc";
 import type { GameInstallKind, TelemetryPayload } from "./game";
 import { decode as msgpackDecode } from "@msgpack/msgpack";
@@ -1591,6 +1592,19 @@ export const replayApi = {
   stopArenaWatcher: () => transport.invoke<null>(RPC.stop_arena_watcher),
   listenArenaInfo: (handler: (info: ArenaInfo) => void) =>
     transport.listen?.<ArenaInfo>("wowsp://arena-info", handler),
+  /** The live win-probability BATTLE STATE (commands/live_winprob.rs): the
+   *  in-progress container folded to per-side counts, broadcast once per
+   *  container growth step. Optional — an older shell never fires it, and
+   *  the estimate then simply has no state to read. */
+  listenWinprobState: (
+    handler: (frame: {
+      battle: string;
+      t: number;
+      us: { alive: number; roster: number; hp: number; hpMax: number; caps: number };
+      them: { alive: number; roster: number; hp: number; hpMax: number; caps: number };
+      unjoined: number;
+    }) => void,
+  ) => transport.listen?.<never>(WINPROB_STATE_EVENT, handler),
   /** Probe-sourced ally ship builds: one frame per content change while the
    *  in-game bridge observes a battle (wowsp://ingame-builds). Optional
    *  source — an older shell simply never fires it. */
