@@ -16,6 +16,8 @@
   "planKind": "Тип",
   "planDetail": "Идентификатор",
   "planFiles": "Сопоставление файлов",
+  "planFrom": "Из",
+  "planTo": "В",
   "warnings": "Примечания",
   "installedOk": "«{name}» установлен — в bin/{version} записано файлов: {count}.",
   "mirroredBins": "Также синхронизировано с предварительной сборкой bin/{version}.",

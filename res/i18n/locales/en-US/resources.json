@@ -16,6 +16,8 @@
   "planKind": "Type",
   "planDetail": "Identifier",
   "planFiles": "File mappings",
+  "planFrom": "From",
+  "planTo": "To",
   "warnings": "Notes",
   "installedOk": "Installed \"{name}\" — {count} files written to bin/{version}.",
   "mirroredBins": "Also synced to the pre-release build bin/{version}.",

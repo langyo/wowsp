@@ -16,6 +16,8 @@
   "planKind": "種類",
   "planDetail": "識別子",
   "planFiles": "ファイルマッピング",
+  "planFrom": "変換元",
+  "planTo": "変換先",
   "warnings": "注意事項",
   "installedOk": "「{name}」をインストールしました — {count} 個のファイルを bin/{version} に書き込みました。",
   "mirroredBins": "リリース前ビルド bin/{version} にも同期しました。",

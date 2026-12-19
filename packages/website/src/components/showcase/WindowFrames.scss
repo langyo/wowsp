@@ -61,7 +61,11 @@
     tbody tr:nth-child(even) td { background: rgb(var(--color-border) / 5%); }
     tbody tr:last-child td { border-bottom: none; }
 
-    .is-num { text-align: right; }
+    /* The tables are the standard HkTable now: a numeric column's alignment
+       rides the library's `hk-text-right` on both cells, but this block's
+       own `th { text-align: left }` outranks that single class — so the
+       header is re-aligned explicitly to keep the column reading as one. */
+    th.hk-text-right { text-align: right; }
   }
 
   &__tier {
@@ -219,7 +223,7 @@
     tbody tr:nth-child(even) td { background: rgb(var(--color-border) / 5%); }
     tbody tr:last-child td { border-bottom: none; }
 
-    .is-num { text-align: right; }
+    th.hk-text-right { text-align: right; }
   }
 
   &__shipname { font-weight: 700; }

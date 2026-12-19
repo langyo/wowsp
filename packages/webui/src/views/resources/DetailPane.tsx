@@ -29,10 +29,11 @@ import {
   HkScrollContainer,
   HkSpinner,
   HkSwitch,
+  HkTable,
   HkTabs,
 } from "@celestia-island/hikari";
 
-import type { CatalogEntry, InstalledMod, ForeignModUnit, ModInstallRecord, TextureAnalysis } from "@/api";
+import type { CatalogEntry, InstalledMod, ForeignModUnit, ModInstallRecord, PackagePlanEntry, TextureAnalysis } from "@/api";
 import AppTag from "@/components/base/AppTag";
 import ErrorCard from "@/components/base/ErrorCard";
 import { KIND_META, catIcon, isCatalogCat } from "@/features/modhub/taxonomy";
@@ -1266,19 +1267,43 @@ function renderLocalDetail(ctx: ResourcesCtx) {
               {ctx.plan.value.detail && <span class="plan-card__detail">{ctx.plan.value.detail}</span>}
             </div>
             {ctx.plan.value.textureAnalysis && renderTexAnalysis(ctx.plan.value.textureAnalysis)}
+            {/* The install plan's file ledger. copyCells is OFF: these are
+                file PATHS, and theme.scss already declares .plan-card__files
+                as user-select: text — the library's click-to-copy layer would
+                fight the select-the-path gesture the window wants. */}
             {ctx.plan.value.entries.length > 0 && (
-              <table class="plan-card__files">
-                <caption>{t("resources.planFiles")}</caption>
-                <tbody>
-                  {ctx.plan.value.entries.map((e) => (
-                    <tr key={e.fromRel + e.toRel}>
-                      <td>{e.fromRel === "." ? "." : `${e.fromRel}/`}</td>
-                      <td>→</td>
-                      <td>{e.toRel}/</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <>
+                {/* The visible label. The hand-rolled table's <caption> was
+                    seen; HkTable clips its caption to screen readers only, so
+                    the visible title lives just above the table. */}
+                <div class="plan-card__files-label">{t("resources.planFiles")}</div>
+                <HkTable
+                  class="plan-card__files"
+                  size="sm"
+                  copyCells={false}
+                  caption={t("resources.planFiles")}
+                columns={[
+                  // The install plan is a "copy these trees" ledger: the
+                  // hand-rolled table drew no header row at all, so the
+                  // three columns carry screen-reader names only.
+                  { key: "fromRel", title: "", headerLabel: t("resources.planFrom"), copyable: false },
+                  { key: "arrow", title: "", copyable: false },
+                  { key: "toRel", title: "", headerLabel: t("resources.planTo"), copyable: false },
+                ]}
+                rows={planLedgerRows(ctx.plan.value.entries)}
+                rowKey={PLAN_LEDGER_ROW_KEY}
+              >
+                {{
+                  "cell-fromRel": ({ row }: { row: PackagePlanEntry }) => (
+                    <span>{row.fromRel === "." ? "." : `${row.fromRel}/`}</span>
+                  ),
+                  "cell-arrow": () => <span>→</span>,
+                  "cell-toRel": ({ row }: { row: PackagePlanEntry }) => (
+                    <span>{row.toRel}/</span>
+                  ),
+                }}
+                </HkTable>
+              </>
             )}
             {ctx.plan.value.warnings.length > 0 && (
               <ul class="plan-card__warnings">
@@ -1310,6 +1335,20 @@ function renderLocalDetail(ctx: ResourcesCtx) {
       </div>
     </div>
   );
+}
+
+/** HkTable reads ONE field for the row identity, so the hand-rolled
+ *  composite key (fromRel + toRel) is materialized: a package may map one
+ *  source subtree to several targets, and the bare source path would then
+ *  collide. Module-scope exports so the identity is testable directly — the
+ *  production Vue build emits no duplicate-key warning to spy on. The FIELD
+ *  is a shared constant the builder mints under and the table reads from, so
+ *  the two cannot drift (a `rowKey` pointed elsewhere silently falls back to
+ *  the row index, which no rendered markup can show). */
+export const PLAN_LEDGER_ROW_KEY = "rowKey";
+
+export function planLedgerRows(entries: PackagePlanEntry[]) {
+  return entries.map((e) => ({ ...e, [PLAN_LEDGER_ROW_KEY]: e.fromRel + e.toRel }));
 }
 
 export function renderPane(ctx: ResourcesCtx) {

@@ -16,6 +16,8 @@
   "planKind": "类型",
   "planDetail": "标识",
   "planFiles": "文件映射",
+  "planFrom": "源路径",
+  "planTo": "目标路径",
   "warnings": "提示",
   "installedOk": "「{name}」安装完成 —— 已写入 {count} 个文件到 bin/{version}。",
   "mirroredBins": "已同步到预载版本 bin/{version}。",

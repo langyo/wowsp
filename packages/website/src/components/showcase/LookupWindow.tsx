@@ -1,7 +1,7 @@
 import { computed, defineComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Search, Database, Ship } from "@lucide/vue";
-import { HkTag } from "@celestia-island/hikari";
+import { HkTable, HkTag } from "@celestia-island/hikari";
 import { ships, shipName, nationFlag } from "@/data/ships";
 import "./WindowFrames.scss";
 
@@ -30,6 +30,40 @@ export default defineComponent({
         .filter((s) => `${s.n.en} ${shipName(s, locale.value)}`.toLowerCase().includes(query))
         .slice(0, MAX_ROWS);
     });
+
+    /* Standard HkTable column set + rows (2026-12-19 sweep): the showcase
+     * result table was hand-rolled. Titles reuse the same i18n keys. */
+    const lookupColumns = computed(() => [
+      { key: "tier", title: t("lookup.cols.tier"), align: "right" as const },
+      { key: "type", title: t("lookup.cols.type") },
+      { key: "nation", title: t("lookup.cols.nation") },
+      { key: "name", title: t("lookup.cols.name") },
+      { key: "hp", title: t("lookup.cols.hp"), align: "right" as const },
+    ]);
+
+    /** One rendered row: the ship plus the pre-resolved display strings (the
+     *  render reads the locale at row-build time, so a locale switch
+     *  recomputes both). */
+    interface LookupRow {
+      id: string;
+      tier: number;
+      type: string;
+      nation: string;
+      localName: string;
+      enName: string;
+      hp: number | null;
+    }
+    const lookupRows = computed<LookupRow[]>(() =>
+      rows.value.filter(Boolean).map((s) => ({
+        id: s!.id,
+        tier: s!.tier,
+        type: s!.type,
+        nation: s!.nation,
+        localName: shipName(s!, locale.value),
+        enName: s!.n.en,
+        hp: s!.hp,
+      })),
+    );
 
     return () => (
       <div class="mod-win glass-panel lookup-win">
@@ -60,43 +94,49 @@ export default defineComponent({
 
         {/* result table (ship-tool style) */}
         <div class="lookup-win__tablewrap">
-          <table class="lookup-win__table">
-            <thead>
-              <tr>
-                <th class="is-num">{t("lookup.cols.tier")}</th>
-                <th>{t("lookup.cols.type")}</th>
-                <th>{t("lookup.cols.nation")}</th>
-                <th>{t("lookup.cols.name")}</th>
-                <th class="is-num">{t("lookup.cols.hp")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.value.map((s) => s && (
-                <tr key={s.id}>
-                  <td class="is-num">
-                    <span class={["lookup-win__tier", s.tier >= 10 ? "is-top" : ""].join(" ")}>{s.tier}</span>
-                  </td>
-                  <td>{t(`lookup.types.${s.type}`)}</td>
-                  <td>
-                    <span class="lookup-win__nation">
-                      <span class="lookup-win__flag">{nationFlag(s.nation)}</span>
-                      {t(`lookup.nations.${s.nation}`)}
-                    </span>
-                  </td>
-                  <td class="lookup-win__namecell">
-                    {shipName(s, locale.value)}
-                    {shipName(s, locale.value) !== s.n.en ? (
-                      <span class="lookup-win__sub">{s.n.en}</span>
-                    ) : null}
-                  </td>
-                  <td class="is-num">{s.hp ? s.hp.toLocaleString() : "—"}</td>
-                </tr>
-              ))}
-              {rows.value.length === 0 ? (
-                <tr><td class="lookup-win__empty" colspan={5}>{t("lookup.empty")}</td></tr>
-              ) : null}
-            </tbody>
-          </table>
+          {/* copyCells is OFF: this is a content-first site (`.site`
+              re-enables user-select: text), the site mounts no HkToast
+              host (a copy would be a silent write), and hikari's copy hint
+              is English-only here — the browser's own select/copy is the
+              gesture these showcase tables want. */}
+          <HkTable
+            size="sm"
+            class="lookup-win__table"
+            copyCells={false}
+            columns={lookupColumns.value}
+            rows={lookupRows.value}
+            rowKey="id"
+            total={lookupRows.value.length}
+            emptyText={t("lookup.empty")}
+          >
+            {{
+              "cell-tier": ({ row }: { row: LookupRow }) => (
+                <span class={["lookup-win__tier", row.tier >= 10 ? "is-top" : ""].join(" ")}>
+                  {row.tier}
+                </span>
+              ),
+              "cell-type": ({ row }: { row: LookupRow }) => (
+                <span>{t(`lookup.types.${row.type}`)}</span>
+              ),
+              "cell-nation": ({ row }: { row: LookupRow }) => (
+                <span class="lookup-win__nation">
+                  <span class="lookup-win__flag">{nationFlag(row.nation)}</span>
+                  {t(`lookup.nations.${row.nation}`)}
+                </span>
+              ),
+              "cell-name": ({ row }: { row: LookupRow }) => (
+                <span class="lookup-win__namecell">
+                  {row.localName}
+                  {row.localName !== row.enName ? (
+                    <span class="lookup-win__sub">{row.enName}</span>
+                  ) : null}
+                </span>
+              ),
+              "cell-hp": ({ row }: { row: LookupRow }) => (
+                <span>{row.hp ? row.hp.toLocaleString() : "—"}</span>
+              ),
+            }}
+          </HkTable>
         </div>
       </div>
     );

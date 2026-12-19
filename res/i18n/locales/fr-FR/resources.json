@@ -16,6 +16,8 @@
   "planKind": "Type",
   "planDetail": "Identifiant",
   "planFiles": "Correspondances de fichiers",
+  "planFrom": "De",
+  "planTo": "Vers",
   "warnings": "Remarques",
   "installedOk": "« {name} » installé — {count} fichiers écrits dans bin/{version}.",
   "mirroredBins": "Également synchronisé avec la version préliminaire bin/{version}.",
