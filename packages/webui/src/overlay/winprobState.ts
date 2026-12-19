@@ -86,6 +86,12 @@ export function overlayWinprob(
   aiName: (name: string) => boolean,
 ): number | null {
   if (arena == null || state == null) return null;
+  // The frame must belong to the battle this page is showing. The listener
+  // path calls `syncWinprobBattle` on an arena change, but that is one
+  // producer: a frame that arrives out of order — or one whose descriptor
+  // carried no stamp at all (`live_winprob.rs` emits `""` then) — must not
+  // paint against whatever battle happens to be on screen.
+  if (state.battle === "" || !sameBattle(state.battle, arena.dateTime)) return null;
   if (!winProbEligible(arena)) return null;
   const lookup = (name: string) => statOf(name) ?? undefined;
   const paperUs: TeamPaper = teamPaper(arena.vehicles, lookup, aiName, true);

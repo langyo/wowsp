@@ -889,6 +889,11 @@ mod tests {
         decoded.kinds.insert(10, kind(2, Some(101)));
         decoded.kinds.insert(11, kind(2, Some(102)));
         decoded.kinds.insert(12, kind(14, None)); // a capture zone
+        // A fourth entity that is neither a ship nor a streaming zone — a
+        // plane (kind 4) with no capture stream. The slim projection must
+        // DROP it; without this row a `retain` that kept every trajectory
+        // would pass the assertions below.
+        decoded.kinds.insert(13, kind(4, None));
         // The zone's OWN streams are what survives the projection: a zone
         // that never streamed an owner (a strike-mode InteractiveZone) is
         // still dropped, so the payload stays tied to what the readout reads.
@@ -913,8 +918,13 @@ mod tests {
             .find(|p| p.is_self)
             .expect("self anchored via the recorder entity");
         assert_eq!(me.entity_id, 10);
-        // The slim projection keeps the two ships AND the streaming zone.
+        // The slim projection keeps the two ships AND the streaming zone —
+        // and drops the plane, which streams neither.
         assert_eq!(stream.trajectories.len(), 3);
+        assert!(
+            stream.trajectories.iter().all(|t| t.entity_id != 13),
+            "a non-ship, non-zone entity survived the slim projection"
+        );
         assert_eq!(
             stream
                 .trajectories

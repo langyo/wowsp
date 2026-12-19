@@ -228,20 +228,30 @@ async fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
         return;
     };
     let decode_path = path.clone();
-    // A failed read must NOT consume the size gate: the next tick has to retry
-    // the same growth step, or one transient I/O error would leave the frame
-    // stale until the game happened to write again.
-    let Ok(joined) = tauri::async_runtime::spawn_blocking(move || {
-        let bytes = std::fs::read(&decode_path).ok()?;
-        decode_frame(&decode_path, &bytes)
-    })
-    .await
+    // `spawn_blocking` keeps the async worker free of the seconds-scale parse.
+    // The joined value has to distinguish three outcomes, because they own the
+    // size gate differently: a READ ERROR must not consume it (the next tick
+    // has to retry the same growth step, or one transient I/O error would hold
+    // a stale frame until the game happened to write again), while a read that
+    // succeeded keeps it whether or not it produced a frame (a mid-write or
+    // PvE container is decoded again only when it grows).
+    let Ok(joined) =
+        tauri::async_runtime::spawn_blocking(move || match std::fs::read(&decode_path) {
+            Ok(bytes) => Ok(decode_frame(&decode_path, &bytes)),
+            Err(_) => Err(()),
+        })
+        .await
     else {
+        return;
+    };
+    let Ok(frame) = joined else {
+        // The read failed: leave the gate untouched so the next tick retries.
+        tracing::debug!(size, "live win-probability container read failed; retrying");
         return;
     };
     progress.path = Some(path);
     progress.last_size = size;
-    let Some(frame) = joined else {
+    let Some(frame) = frame else {
         tracing::debug!(
             size,
             "live win-probability container yielded no frame (mid-write or PvE)"

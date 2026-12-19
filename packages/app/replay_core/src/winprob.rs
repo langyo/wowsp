@@ -277,6 +277,35 @@ mod tests {
     }
 
     #[test]
+    fn a_ship_sunk_at_the_frames_own_second_is_already_gone() {
+        // The death time IS the frame's clock whenever the sinking is the
+        // newest event in the container (`t` is the max over the death
+        // times too). The bound must therefore be <=: with < the just-sunk
+        // ship would still count as afloat, carrying its last hull sample.
+        let s = stream();
+        let frame = fold_state(&s, "b").expect("folds");
+        // Ship 1 died at 600 s, but the frame's clock is 900 s here, so this
+        // asserts the surviving case; the boundary case is asserted below.
+        assert_eq!(frame.us.alive, 1);
+
+        // Now make the sinking the newest thing in the container: the frame
+        // clock lands exactly on the death time.
+        let mut at_death = stream();
+        at_death.trajectories = vec![
+            ship(1, &[(0.0, 50_000)], Some(100.0)),
+            ship(3, &[(0.0, 50_000)], None),
+        ];
+        at_death.arena_players = vec![player(1, 0, true), player(3, 1, false)];
+        let frame = fold_state(&at_death, "b").expect("folds");
+        assert_eq!(frame.t, 100.0, "the death time drives the frame clock");
+        assert_eq!(
+            frame.us.alive, 0,
+            "a ship sunk at the frame's second is gone"
+        );
+        assert_eq!(frame.us.hp, 0.0, "and its hull is not counted");
+    }
+
+    #[test]
     fn a_sunk_ship_leaves_alive_and_the_hull_sum() {
         let frame = fold_state(&stream(), "b").expect("folds");
         // Ship 1 sank at 600 s, so at the frame's 900 s the ally side is one

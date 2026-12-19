@@ -69,6 +69,27 @@ describe("baked model artifact", () => {
     // feature — the one failure mode a bake can hide completely.
     expect(f).toHaveLength(TRAINED_W.length);
     expect(f).toHaveLength(TRAINED_SD.length);
+    // The ORDER, pinned as a LITERAL vector. A length check alone cannot see
+    // a slot swap (or a redefined feature) that stays self-consistent with
+    // the weights — the baked model would then score the wrong thing while
+    // every other assertion in this file still passed.
+    //
+    // Trained order:
+    //   dAlive, dHp, dCaps, paperWr, dAliveG, dHpG, dCapsG, paperWrFade
+    // For this input:
+    //   alive = 4/6 - 6/6 = -1/3, hp = 0.5 - 1 = -1/2,
+    //   caps = (1-2)/(1+2) = -1/3, wr = 0.5 - 0.5 = 0,
+    //   g = 1 - e^(-300/420).
+    expect(f.map((v) => Number(v.toPrecision(15)))).toEqual([
+      -0.333333333333333,
+      -0.5,
+      -0.333333333333333,
+      0,
+      -0.170152780147682,
+      -0.255229170221523,
+      -0.170152780147682,
+      0,
+    ]);
   });
 
   it("still refuses PvE", () => {

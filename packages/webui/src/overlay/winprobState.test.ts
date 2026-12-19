@@ -121,6 +121,25 @@ describe("overlay win-probability", () => {
     expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
   });
 
+  it("refuses to paint a frame the render path cannot match", () => {
+    // The listener is only one producer of an arena change: a frame that
+    // arrives out of order, or one whose descriptor carried no stamp, must
+    // still paint nothing against whatever battle is on screen.
+    acceptWinprobState(frame({ battle: "02.01.2026 12:00:00" }));
+    expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+
+    acceptWinprobState(frame({ battle: "" }));
+    expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+  });
+
+  it("paints a frame whose stamp matches through the battle tolerance", () => {
+    // Two writers, two spellings of one battle: the same tolerance the
+    // main-window twin uses has to hold here too.
+    acceptWinprobState(frame({ battle: "09.09.2026 16:48:44" }));
+    const sameDay = roster({ dateTime: "20260909_164844" });
+    expect(overlayWinprob(sameDay, noStats, noBots)).not.toBeNull();
+  });
+
   it("keeps the frame for the battle on screen", () => {
     acceptWinprobState(frame());
     syncWinprobBattle("01.01.2026 12:00:00");
