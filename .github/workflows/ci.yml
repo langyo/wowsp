@@ -82,6 +82,7 @@ jobs:
           # One list drives BOTH the check and the run, so a lane cannot be
           # dropped by editing only one of them.
           lanes="@wowsp/webui @wowsp/relay-vercel @wowsp/website"
+          [ -n "$lanes" ] || { echo "::error::the lane list is empty"; exit 1; }
           for pkg in $lanes; do
             # A lane can vanish without failing: `pnpm --filter <missing> test`
             # exits 0, and so does a package whose `test` script was renamed
