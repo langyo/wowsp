@@ -82,12 +82,16 @@ jobs:
           pnpm --filter @wowsp/webui test
           pnpm --filter @wowsp/relay-vercel test
           pnpm --filter @wowsp/website test
-          # `pnpm --filter <missing>` exits 0 ('No projects matched'), so a
-          # typo or a renamed package would silently drop a lane instead of
-          # failing. Assert each filter resolves before running the suites.
+          # A lane can vanish without failing: `pnpm --filter <missing> test`
+          # exits 0 ('No projects matched'), and so does a package whose
+          # `test` script was renamed or deleted. Either way the step would
+          # stay green while running nothing, so assert BOTH that each filter
+          # resolves and that it really carries a `test` script.
           for pkg in @wowsp/webui @wowsp/relay-vercel @wowsp/website; do
             if pnpm --filter "$pkg" list --depth -1 2>&1 | grep -q 'No projects matched'; then
               echo "::error::pnpm filter $pkg matched no project"; exit 1; fi
+            if ! pnpm --filter "$pkg" exec node -e "const s=require('./package.json').scripts; process.exit(s && s.test ? 0 : 1)"; then
+              echo "::error::$pkg has no test script"; exit 1; fi
           done
       - name: Bake writer unit tests
         # Locks the GLB container contract on every writer in
