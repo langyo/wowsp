@@ -37,8 +37,7 @@ export interface WinprobStateFrame {
   unjoined: number;
 }
 
-/** Cross-window event name carrying {@link WinprobStateFrame}. */
-export const WINPROB_STATE_EVENT = "wowsp://winprob-state";
+export { WINPROB_STATE_EVENT } from "./winprobEvents";
 
 /** The model's sample grid, matching the corpus extractor's: one reading per
  *  30 battle seconds. */

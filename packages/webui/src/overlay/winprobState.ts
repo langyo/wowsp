@@ -27,8 +27,7 @@ import {
 } from "@/features/replay/winProb";
 import { sameBattle } from "@/stores/liveBuilds";
 
-/** Cross-window event carrying the folded battle state from Rust. */
-export const WINPROB_STATE_EVENT = "wowsp://winprob-state";
+export { WINPROB_STATE_EVENT } from "@/features/replay/winprobEvents";
 
 /** One live-state frame, mirroring `WinprobFrame` on the wire. */
 export interface OverlayWinprobState {
