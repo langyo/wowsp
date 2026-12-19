@@ -82,6 +82,13 @@ jobs:
           pnpm --filter @wowsp/webui test
           pnpm --filter @wowsp/relay-vercel test
           pnpm --filter @wowsp/website test
+          # `pnpm --filter <missing>` exits 0 ('No projects matched'), so a
+          # typo or a renamed package would silently drop a lane instead of
+          # failing. Assert each filter resolves before running the suites.
+          for pkg in @wowsp/webui @wowsp/relay-vercel @wowsp/website; do
+            if pnpm --filter "$pkg" list --depth -1 2>&1 | grep -q 'No projects matched'; then
+              echo "::error::pnpm filter $pkg matched no project"; exit 1; fi
+          done
       - name: Bake writer unit tests
         # Locks the GLB container contract on every writer in
         # scripts/model_convert/bake_model.py (JSON chunk space-padded, BIN
