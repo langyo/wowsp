@@ -1285,8 +1285,15 @@ function renderLocalDetail(ctx: ResourcesCtx) {
                   { key: "arrow", title: "", copyable: false },
                   { key: "toRel", title: "", headerLabel: t("resources.planFiles"), copyable: false },
                 ]}
-                rows={ctx.plan.value.entries}
-                rowKey="fromRel"
+                rows={ctx.plan.value.entries.map((e) => ({
+                  ...e,
+                  // HkTable reads ONE field for the row identity, so the
+                  // hand-rolled composite key (fromRel + toRel) is
+                  // materialized: a package may map one source subtree to
+                  // several targets.
+                  rowKey: e.fromRel + e.toRel,
+                }))}
+                rowKey="rowKey"
               >
                 {{
                   "cell-fromRel": ({ row }: { row: PackagePlanEntry }) => (

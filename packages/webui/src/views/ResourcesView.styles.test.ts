@@ -27,6 +27,21 @@ const sheet = readFileSync(
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/^\s*\/\/.*$/gm, "");
 
+describe("the install plan's file ledger", () => {
+  it("lets long mono paths wrap inside the phone-width card", () => {
+    // The table is the standard HkTable now, so the rule must reach the
+    // LIBRARY's cell class — the hand-rolled `td` selector it replaced
+    // matches nothing and silently drops the wrap (a phone-width card then
+    // pushes past the sheet edge: mono paths have no break opportunities of
+    // their own).
+    // MUT:plan-ledger-wrap-selector — retargeting the rule at `td` (the
+    // pre-migration selector) reddens this.
+    const ledger = sheet.match(/\.plan-card__files\s+\.hk-table-cell\s*\{([^}]*)\}/);
+    expect(ledger, "the .plan-card__files .hk-table-cell rule must exist").toBeTruthy();
+    expect(ledger![1]).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
+
 describe("mod hub status-banner icon", () => {
   it("keeps the leading icon unshrinkable beside a wrapping message", () => {
     // One nesting level deep: the banner block holds its modifier blocks.
