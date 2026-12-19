@@ -9,21 +9,31 @@
  * round proved that hole: flipping `copyCells`, swapping the two path
  * columns, or hard-coding the header keys all left the suite green.
  *
- *  - `MUT:plan-ledger-columns` — the three columns render in order
- *    (source path, arrow, target path) with the `/` suffix the hand-rolled
- *    cells carried, and the arrow column is a glyph, not a path;
- *  - `MUT:plan-ledger-copy-off` — `copyCells` stays OFF: these cells are
- *    file PATHS that theme.scss declares user-select: text, so the table
- *    must not carry the library's copy-cells marker;
- *  - `MUT:plan-ledger-caption` — the caption and the two path columns'
- *    screen-reader names come from `resources.planFiles` (the hand-rolled
- *    table drew no header row at all, so `headerLabel` is the only name);
- *  - `MUT:plan-ledger-rowkey` — two entries that share a source path but
- *    map to different targets carry DISTINCT row keys. Vue does not
-    serialize a key into SSR markup, so this one mounts the pane in a DOM
-    and listens for the duplicate-key warning the hand-rolled composite
-    key (fromRel + toRel) was there to prevent.
+ * Every pin below is verified red on the mutation it names.
+ *
+ *  - `MUT:plan-ledger-columns` — the three columns render in order (source
+ *    path, arrow, target path) with the `/` suffix the hand-rolled cells
+ *    carried, and the arrow column is a glyph, not a path;
+ *  - `MUT:plan-ledger-copy-off` — `copyCells` stays OFF: these cells are file
+ *    PATHS that theme.scss declares user-select: text, so the table must not
+ *    carry the library's copy-cells marker;
+ *  - `MUT:plan-ledger-caption` — the caption names the ledger, and the two
+ *    path columns carry DISTINCT screen-reader names (`planFrom` / `planTo`:
+ *    the hand-rolled table drew no header row, so `headerLabel` is the only
+ *    name, and two identical ones read the same column twice);
+ *  - `MUT:plan-ledger-rowkey` — two entries that share a source path but map
+ *    to different targets carry DISTINCT row keys, asserted on the row
+ *    builder (Vue never serializes a key into markup, SSR or DOM);
+ *  - `MUT:plan-ledger-rowkey-binding` — the table is BOUND to the field the
+ *    builder mints under (a `rowKey` typed elsewhere silently falls back to
+ *    the row index, which no rendered markup can show — a source pin);
+ *  - `MUT:plan-ledger-thead-hidden` — the empty header band is hidden by the
+ *    sheet (HkTable always draws a thead; the hand-rolled table had none);
+ *  - `MUT:plan-ledger-visible-label` — the ledger's visible label renders
+ *    above the table (the library clips the caption to screen readers).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -41,7 +51,7 @@ vi.mock("@/features/modhub/AssetPreview", () => ({
   default: { name: "AssetPreview", render: () => null },
 }));
 
-import { planLedgerRows, renderPane } from "./DetailPane";
+import { PLAN_LEDGER_ROW_KEY, planLedgerRows, renderPane } from "./DetailPane";
 import type { ResourcesCtx } from "./context";
 
 const ENTRIES = [
@@ -74,6 +84,17 @@ function localCtxWithEntries(entries: typeof ENTRIES): ResourcesCtx {
     confirmInstall: vi.fn(),
   };
   return ctx as unknown as ResourcesCtx;
+}
+
+/** The pane's whole rendered markup (the label above the table lives
+ *  outside the ledger slice the helper below returns). */
+async function renderPaneHtml(): Promise<string> {
+  const app = createSSRApp(
+    defineComponent({
+      render: () => h(defineComponent({ render: () => renderPane(localCtxWithEntries(ENTRIES)) })),
+    }),
+  );
+  return renderToString(app);
 }
 
 async function renderLedgerHtml(): Promise<string> {
@@ -122,16 +143,51 @@ describe("the install plan's file ledger", () => {
 
   it("gives entries sharing a source path distinct row keys", () => {
     // A package may map ONE source subtree to several targets, so the bare
-    // fromRel is not an identity. The production Vue build emits no
-    // duplicate-key warning to spy on, so the identity is asserted on the
-    // row builder the table feeds from.
+    // fromRel is not an identity. Vue emits no duplicate-key warning in the
+    // production build and never serializes a key into markup, so the
+    // identity is asserted on the row builder the table feeds from.
     // MUT:plan-ledger-rowkey — reverting the key to `fromRel` reddens this.
-    const keys = planLedgerRows([
+    const built = planLedgerRows([
       { fromRel: "cameras", toRel: "bin/res_mods/cameras" },
       { fromRel: "cameras", toRel: "res_mods/cameras" },
-    ]).map((r) => r.rowKey);
+    ]);
+    expect(Object.keys(built[0]!)).toContain(PLAN_LEDGER_ROW_KEY);
+    const keys = built.map((r) => r[PLAN_LEDGER_ROW_KEY]);
     expect(new Set(keys).size).toBe(2);
   });
+
+  it("binds the table to the field the builder mints, and hides the empty header band", () => {
+    // The builder above is useless if the table reads another field: a
+    // `rowKey` typed elsewhere silently falls back to the row index, which no
+    // rendered markup can show. So the BINDING is pinned where it lives.
+    // MUT:plan-ledger-rowkey-binding — retargeting `rowKey` reddens this.
+    const src = readFileSync(join(import.meta.dirname, "DetailPane.tsx"), "utf8");
+    expect(src).toMatch(/rowKey=\{PLAN_LEDGER_ROW_KEY\}/);
+    expect(src).not.toMatch(/rowKey="fromRel"/);
+    // The hand-rolled table had no header row; HkTable always draws one and
+    // every title here is empty, so the sheet must hide the band — and the
+    // visible label above the table must exist, because the library clips
+    // the caption to screen readers.
+    // MUT:plan-ledger-thead-hidden — un-hiding the band reddens this.
+    const sheet = readFileSync(join(import.meta.dirname, "../ResourcesView.scss"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // The rule is nested under the `&__files` block in source, so the block
+    // is located first and the band rule read inside it.
+    const filesBlock = sheet.match(/&__files\s*\{[\s\S]*?\n  \}/);
+    expect(filesBlock, "the .plan-card__files block must exist").toBeTruthy();
+    expect(filesBlock![0]).toMatch(/thead\s*\{[^}]*display:\s*none/);
+  });
+
+  it("keeps the ledger's visible label above the table", async () => {
+    // The library clips the caption to screen readers, so the visible title
+    // lives just above the table. MUT:plan-ledger-visible-label — dropping
+    // the label element reddens this.
+    const html = await renderPaneHtml();
+    // The label sits above the table, inside the ledger's own block.
+    const label = html.match(/<div class="plan-card__files-label">([\s\S]*?)<\/div>/);
+    expect(label, "the visible label must render above the table").toBeTruthy();
+    expect(label![1].trim()).toBe("resources.planFiles");
+  });
+
 
   it("names the ledger through its caption", async () => {
     const html = await renderLedgerHtml();

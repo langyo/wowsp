@@ -1291,7 +1291,7 @@ function renderLocalDetail(ctx: ResourcesCtx) {
                   { key: "toRel", title: "", headerLabel: t("resources.planTo"), copyable: false },
                 ]}
                 rows={planLedgerRows(ctx.plan.value.entries)}
-                rowKey="rowKey"
+                rowKey={PLAN_LEDGER_ROW_KEY}
               >
                 {{
                   "cell-fromRel": ({ row }: { row: PackagePlanEntry }) => (
@@ -1340,10 +1340,15 @@ function renderLocalDetail(ctx: ResourcesCtx) {
 /** HkTable reads ONE field for the row identity, so the hand-rolled
  *  composite key (fromRel + toRel) is materialized: a package may map one
  *  source subtree to several targets, and the bare source path would then
- *  collide. A module-scope export so the identity is testable directly —
- *  the production Vue build emits no duplicate-key warning to spy on. */
+ *  collide. Module-scope exports so the identity is testable directly — the
+ *  production Vue build emits no duplicate-key warning to spy on. The FIELD
+ *  is a shared constant the builder mints under and the table reads from, so
+ *  the two cannot drift (a `rowKey` pointed elsewhere silently falls back to
+ *  the row index, which no rendered markup can show). */
+export const PLAN_LEDGER_ROW_KEY = "rowKey";
+
 export function planLedgerRows(entries: PackagePlanEntry[]) {
-  return entries.map((e) => ({ ...e, rowKey: e.fromRel + e.toRel }));
+  return entries.map((e) => ({ ...e, [PLAN_LEDGER_ROW_KEY]: e.fromRel + e.toRel }));
 }
 
 export function renderPane(ctx: ResourcesCtx) {
