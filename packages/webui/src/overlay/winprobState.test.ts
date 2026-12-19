@@ -136,8 +136,8 @@ describe("overlay win-probability", () => {
   it("pins the event name the Rust source emits", () => {
     // The channel is spelled once per language: the Rust constant
     // (`commands/live_winprob.rs`, pinned by its own unit test), this
-    // module, the overlay page, and the main window's API wrapper. A rename
-    // on either side compiles everywhere and silently never paints.
+    // module, the overlay page, and the main window's API wrapper. This
+    // asserts the shared literal. MUT:event-name
     expect(WINPROB_STATE_EVENT).toBe("wowsp://winprob-state");
   });
 });

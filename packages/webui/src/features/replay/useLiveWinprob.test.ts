@@ -192,9 +192,9 @@ describe("useLiveWinprob", () => {
   });
 
   it("accepts a frame whose stamp is spelled differently from the arena's", () => {
-    // The container descriptor and tempArenaInfo are two writers; the app's
-    // own battle-identity tolerance must bridge their spellings, or the
-    // number would never appear on the probe-stamped client class.
+    // The container descriptor and tempArenaInfo are two writers that can
+    // spell one battle differently; the app's battle-identity tolerance
+    // bridges the spellings this test pairs. MUT:stamp-spelling
     let current: ArenaInfo | null = arena({ dateTime: "20260909_164844" });
     const wp = useLiveWinprob({
       arena: () => current,

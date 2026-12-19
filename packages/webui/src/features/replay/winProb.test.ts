@@ -53,8 +53,8 @@ describe("winprobFeatures", () => {
   });
 
   it("normalises the cap differential by the points in play", () => {
-    // 2-vs-1 on a three-point map reads +1/3, not +1 — the same claim a
-    // five-point map's 3-vs-2 (+1/5) does not make.
+    // 2-vs-1 on a three-point map reads +1/3, not +1 — the same +1
+    // difference on a five-point map reads +1/5. MUT:cap-denominator
     const f = winprobFeatures(
       state({ us: side(5, 5, 50_000, 50_000, 2), them: side(5, 5, 50_000, 50_000, 1) }),
       NEUTRAL,
@@ -273,9 +273,9 @@ describe("coverage gaps pinned by review", () => {
   });
 
   it("keeps the state feature finite when one side reports no starting hull", () => {
-    // A live container can carry a side whose ships never received an HP
-    // sample (the arena synthesis runs before any property update). That must
-    // read as a zero hull differential, never NaN.
+    // A live container can carry a side before any of its ships sent an HP
+    // sample (the arena synthesis runs before the first property update).
+    // This asserts that shape stays finite. MUT:zero-hull
     const s = state({ us: side(4, 4, 0, 0), them: side(4, 4, 40_000, 40_000) });
     expect(winprobFeatures(s, NEUTRAL, NEUTRAL).every((v) => Number.isFinite(v))).toBe(true);
     expect(Number.isFinite(winProbability(s, NEUTRAL, NEUTRAL))).toBe(true);
