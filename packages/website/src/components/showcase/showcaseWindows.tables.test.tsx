@@ -89,7 +89,9 @@ function expectStandardTable(table: HTMLTableElement, label: string): void {
 describe("the ship lookup roster", () => {
   it("renders the mock's cells in the column order", () => {
     const root = mountWindow(LookupWindow);
-    const [table, ...extra] = tables(root);
+    const found = tables(root);
+    expect(found.length, "the lookup window must render a roster").toBeGreaterThan(0);
+    const [table, ...extra] = found;
     expect(extra, "the lookup window renders exactly one roster").toHaveLength(0);
     expectStandardTable(table!, "the lookup roster");
     // MUT:lookup-cells — a swapped / retargeted column moves a value to the
@@ -111,13 +113,15 @@ describe("the ship lookup roster", () => {
 describe("the stat windows", () => {
   it("renders the group roster and the per-ship roster, cell by cell", () => {
     const root = mountWindow(StatsWindow);
-    const [group, ship, ...extra] = tables(root);
+    const found = tables(root);
+    expect(found.length, "the stats window must render its rosters").toBeGreaterThan(0);
+    const [group, ship, ...extra] = found;
     expect(extra, "the stats window renders exactly two rosters").toHaveLength(0);
     expectStandardTable(group!, "the group roster");
     expectStandardTable(ship!, "the per-ship roster");
 
-    // MUT:stats-cells — group row: solo line + the `—` row for a mode with
-    // no battles; ship row: the bold name, thousand-separated damage.
+    // MUT:stats-cells — group row: the solo line + the two `-` placeholder rows
+    // (modes with no battles); ship row: the bold name, thousand-separated damage.
     expect(grid(group!)).toEqual([
       ["", "stats.cols.battles", "stats.cols.pr", "stats.cols.winRate", "stats.cols.dmg", "stats.cols.kills", "stats.cols.xp"],
       ["stats.groups.solo", "2", "神佬平均", "100.00%", "128,055", "3.50", "2,157"],
@@ -131,5 +135,8 @@ describe("the stat windows", () => {
       ["Shimakaze", "388", "1974", "61.2%", "74,210", "47.5%", "12.40%"],
     ]);
     expect(ship!.querySelector("tbody .stats-win__shipname")).not.toBeNull();
+    // The group key rides an HkTag chip; `grid()` only reads text, so the
+    // chip could vanish without a single pinned value changing.
+    expect(group!.querySelector("tbody .hk-tag")).not.toBeNull();
   });
 });
