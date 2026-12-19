@@ -163,7 +163,12 @@ fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
     if !container_changed(progress, &container) {
         return;
     }
-    let bytes = std::fs::read(&container.path).unwrap_or_default();
+    // A failed read must NOT consume the size gate: the next tick has to
+    // retry the same growth step, or one transient I/O error would leave the
+    // frame stale until the game happened to write again.
+    let Ok(bytes) = std::fs::read(&container.path) else {
+        return;
+    };
     progress.path = Some(container.path.clone());
     progress.last_size = container.size;
     let Some(frame) = decode_frame(&container.path, &bytes) else {
