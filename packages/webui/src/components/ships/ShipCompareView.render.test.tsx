@@ -6,7 +6,7 @@
  *     (Column.sticky) — M2 (sticky → undefined) turns this red
  *   - the main row renders a remove button — M3 (cell-__remove
  *     deleted) turns this red
- * The span-row pin (td.hk-table-span-cell) lives in the aircraft-tab
+ * The span-row pin (td.hk-table-span-cell) switches to the aircraft
  * test below because the default hull group renders plain data cells.
  *
  * The component's business logic (applies / stockOverride / fits) is
@@ -14,7 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, mount, type VueWrapper } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, nextTick } from "vue";
 
 const mocks = vi.hoisted(() => ({
   getShipGameparams: vi.fn().mockResolvedValue(null),
@@ -102,5 +102,15 @@ describe("ShipCompareView render (HkTable migration)", () => {
   it("renders the empty state (no HkTable) for zero ships", () => {
     wrapper = mount(ShipCompareView, { props: {} });
     expect(wrapper.find(".hk-table").exists()).toBe(false);
+  });
+
+  it("renders a span cell when the aircraft group is selected for a non-carrier", async () => {
+    localStorage.setItem("wowsp-ship-compare-asia", "[101]");
+    wrapper = mount(ShipCompareView, { props: {} });
+    const tab = wrapper.findAll("button").find((b) => b.text().includes("ships.compare.group.aircraft"));
+    expect(tab).toBeTruthy();
+    await tab!.trigger("click");
+    await nextTick();
+    expect(wrapper.find("td.hk-table-span-cell").exists()).toBe(true);
   });
 });
