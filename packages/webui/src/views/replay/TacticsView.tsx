@@ -594,6 +594,7 @@ const shipsUi = useShipsUiStore();
                 /* Phones never float anchored menus (repo convention): the
                  * rename panel docks as a bottom sheet. */
                 sheetOnMobile
+                padding="md"
                 title={t("tactics.profile.rename")}
               >
                 <div class="tac-topbar__rename">

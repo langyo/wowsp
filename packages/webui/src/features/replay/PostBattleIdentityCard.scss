@@ -12,7 +12,10 @@
 .hk-popover-panel.postbattle-idcard {
   width: 300px;
   box-sizing: border-box;
-  padding: 0.55rem 0.7rem;
+  /* One uniform inset on all four sides: the old 0.55rem/0.7rem split
+     put the last row closer to the bottom edge than to either side. The
+     horizontal rhythm (0.7rem) is unchanged. */
+  padding: 0.7rem;
   border-radius: 10px;
   border: 1px solid rgb(var(--color-text) / 14%);
   /* Solid: the card floats over result rows — anything translucent lets them

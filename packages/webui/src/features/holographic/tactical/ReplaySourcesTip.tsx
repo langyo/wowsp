@@ -72,6 +72,7 @@ export default defineComponent({
           offset={8}
           backdrop={false}
           sheetOnMobile
+          padding="md"
           title={i18nT("tactics.setup.replaysTooltip", { n: props.replays.length })}
           onMouseenter={cancelClose}
           onMouseleave={leave}

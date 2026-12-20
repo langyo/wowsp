@@ -122,12 +122,14 @@ vi.mock("@celestia-island/hikari", () => {
         offset: { type: Number, default: 4 },
         backdrop: { type: Boolean, default: true },
         closeOnBackdrop: { type: Boolean, default: true },
+        glass: { type: Boolean, default: true },
+        padding: { type: String, default: "" },
         title: { type: String, default: "" },
         onMouseenter: { type: Function, default: undefined },
         onMouseleave: { type: Function, default: undefined },
       },
       emits: ["update:modelValue"],
-      setup(props, { slots }) {
+      setup(props, { slots, attrs }) {
         return () =>
           props.modelValue
             ? h(
@@ -135,7 +137,15 @@ vi.mock("@celestia-island/hikari", () => {
                 { to: "body" },
                 {
                   default: () => [
-                    h("div", { class: "hk-popover-panel" }, slots.default?.()),
+                    h(
+                      "div",
+                      {
+                        class: ["hk-popover-panel", attrs.class],
+                        "data-padding": props.padding,
+                        "data-glass": String(props.glass),
+                      },
+                      slots.default?.(),
+                    ),
                   ],
                 },
               )
@@ -418,6 +428,12 @@ describe("BuildPlanner flag hover card (HkPopover hover)", () => {
     await tile.trigger("mouseenter");
     await waitCard(true);
 
+    const panel = document.body.querySelector<HTMLElement>(".hk-popover-panel")!;
+    // The panel carries the shared 12px container inset and the bare
+    // (non-glass) tech-note surface hook, not the zero-inset glass panel.
+    expect(panel.classList.contains("flag-card-panel")).toBe(true);
+    expect(panel.dataset.padding).toBe("md");
+    expect(panel.dataset.glass).toBe("false");
     const card = document.body.querySelector<HTMLElement>(".flag-card")!;
     expect(card.querySelector(".flag-card__name")?.textContent).toBeTruthy();
     // The effects table carries the token-toned good/bad values.

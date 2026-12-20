@@ -43,7 +43,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "Willis_Lee.webp"
  },
  {
   "name": "PAW102_Halsey",
@@ -91,7 +92,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "Halsey.webp"
  },
  {
   "name": "PBW100_Cunningham",
@@ -167,7 +169,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "CUNNINGHAM.webp"
  },
  {
   "name": "PFW405_Auboyneau",
@@ -235,7 +238,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "AUBOYNEAU.webp"
  },
  {
   "name": "PGW103_Lutjens",
@@ -317,7 +321,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "LUTJENS.webp"
  },
  {
   "name": "PIW101_Sansonetti",
@@ -382,7 +387,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "SANSONETTI.webp"
  },
  {
   "name": "PJW018_Yamamoto",
@@ -441,7 +447,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "Yamamoto.webp"
  },
  {
   "name": "PJW461_Togo_Heihachiro",
@@ -506,7 +513,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "TOGO.webp"
  },
  {
   "name": "PRW406_Kuznetsov",
@@ -572,7 +580,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "KUZNETSOV.webp"
  },
  {
   "name": "PRW444_Makarov",
@@ -647,7 +656,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "MAKAROV.webp"
  },
  {
   "name": "PVW404_Jason_Tumanoff_Legend",
@@ -712,7 +722,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "Jason_Tumanoff.webp"
  },
  {
   "name": "PWW010_Swirski",
@@ -756,7 +767,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "SWIRSKI.webp"
  },
  {
   "name": "PZW426_Sa_Zhenbing",
@@ -831,7 +843,8 @@
      }
     ]
    }
-  ]
+  ],
+  "portrait": "Sa_Zhenbing.webp"
  },
  {
   "name": "PAW101_Seagal",
@@ -839,7 +852,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Seagal.webp"
  },
  {
   "name": "PAW103_UsaCap",
@@ -847,7 +861,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USACAP.webp"
  },
  {
   "name": "PAW404_Ovechkin",
@@ -855,7 +870,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USAOVECHKIN.webp"
  },
  {
   "name": "PAW405_OvechkinPrem",
@@ -863,7 +879,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USAOVECHKINPREM.webp"
  },
  {
   "name": "PAW406_OvechkinPremHell",
@@ -871,7 +888,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USAOVECHKINPREMHELL.webp"
  },
  {
   "name": "PAW410_Theodore_Chandler",
@@ -879,7 +897,8 @@
   "nations": [
    "USA"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "THEODORECHANDLER.webp"
  },
  {
   "name": "PBW101_Dunk_Capn",
@@ -887,7 +906,8 @@
   "nations": [
    "United_Kingdom"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Dunk_Capn.webp"
  },
  {
   "name": "PBW102_UKCap",
@@ -895,7 +915,8 @@
   "nations": [
    "United_Kingdom"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "UKCAP.webp"
  },
  {
   "name": "PBW406_Horace_Hood",
@@ -903,7 +924,8 @@
   "nations": [
    "United_Kingdom"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "HORACEHOOD.webp"
  },
  {
   "name": "PBW424_Unsinkable_Sam",
@@ -911,7 +933,8 @@
   "nations": [
    "United_Kingdom"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Unsinkable_Sam_UK.webp"
  },
  {
   "name": "PFW101_France_Cap",
@@ -919,7 +942,8 @@
   "nations": [
    "France"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "FRANCE_CAP.webp"
  },
  {
   "name": "PFW102_France_Cap_Prem",
@@ -927,7 +951,8 @@
   "nations": [
    "France"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "FRANCECAPPREM.webp"
  },
  {
   "name": "PGW101_GerCap",
@@ -935,7 +960,8 @@
   "nations": [
    "Germany"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "GERCAP.webp"
  },
  {
   "name": "PGW102_GerCapPrem",
@@ -943,7 +969,8 @@
   "nations": [
    "Germany"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "GERCAPPREM.webp"
  },
  {
   "name": "PGW407_Friedrich_Bonte",
@@ -951,13 +978,15 @@
   "nations": [
    "Germany"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "FRIEDRICHBONTE.webp"
  },
  {
   "name": "PGW420_HannoverCap",
   "person": "HANNOVER_CAP",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "HANNOVER_CAP.webp"
  },
  {
   "name": "PGW430_Unsinkable_Sam",
@@ -965,7 +994,8 @@
   "nations": [
    "Germany"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Unsinkable_Sam_Ger.webp"
  },
  {
   "name": "PHW101_Ruyter_Cap",
@@ -973,7 +1003,8 @@
   "nations": [
    "Netherlands"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "De_Ruyter.webp"
  },
  {
   "name": "PHW102_Klaas_Cap",
@@ -981,7 +1012,8 @@
   "nations": [
    "Netherlands"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "De_Jong.webp"
  },
  {
   "name": "PJW019_GoldCap",
@@ -989,7 +1021,8 @@
   "nations": [
    "Japan"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Raizo_Suzuki.webp"
  },
  {
   "name": "PJW020_JapCap",
@@ -997,7 +1030,8 @@
   "nations": [
    "Japan"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Takeo_Suzuki.webp"
  },
  {
   "name": "PJW408_Ijuin_Matsuji",
@@ -1005,7 +1039,8 @@
   "nations": [
    "Japan"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "IJUINMATSUJI.webp"
  },
  {
   "name": "PJW415_Kaguya",
@@ -1013,13 +1048,15 @@
   "nations": [
    "Japan"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Kaguya.webp"
  },
  {
   "name": "PJW424_SatsumaCap",
   "person": "SATSUMA_CAP",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "SATSUMA_CAP.webp"
  },
  {
   "name": "PJW460_ChangeDual",
@@ -1027,7 +1064,8 @@
   "nations": [
    "Japan"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "ChangeDual.webp"
  },
  {
   "name": "PRW002_MayCap",
@@ -1035,7 +1073,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "MayCap.webp"
  },
  {
   "name": "PRW003_RusCap",
@@ -1043,7 +1082,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "RUSCAP.webp"
  },
  {
   "name": "PRW404_Ovechkin",
@@ -1051,7 +1091,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USSROVECHKIN.webp"
  },
  {
   "name": "PRW410_Trubetskoy_VV",
@@ -1059,7 +1100,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "TRUBETSKOY.webp"
  },
  {
   "name": "PRW422_MK_MT_fan",
@@ -1067,7 +1109,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "MK_MT.webp"
  },
  {
   "name": "PRW448_OvechkinPrem",
@@ -1075,7 +1118,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USSROVECHKINPREM.webp"
  },
  {
   "name": "PRW449_OvechkinPremHell",
@@ -1083,7 +1127,8 @@
   "nations": [
    "Russia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "USSROVECHKINPREMHELL.webp"
  },
  {
   "name": "PVW101_Francisco_Ferreira",
@@ -1091,7 +1136,8 @@
   "nations": [
    "Pan_America"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "FRANCISCO_FERREIRA.webp"
  },
  {
   "name": "PVW102_Pedro_Max",
@@ -1099,7 +1145,8 @@
   "nations": [
    "Pan_America"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Pedro_Max.webp"
  },
  {
   "name": "PWW011_Grzegorz",
@@ -1107,37 +1154,43 @@
   "nations": [
    "Europe"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "GRZEGORZ.webp"
  },
  {
   "name": "PXW117_Dr_Frankenship_H18",
   "person": "Dr_Frankenship_H18",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "Dr_Frankenship_H18.webp"
  },
  {
   "name": "PXW118_Mina_Ura_H18",
   "person": "Mina_Ura_H18",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "Mina_Ura_H18.webp"
  },
  {
   "name": "PXW119_Sairus_Gerrero_H18",
   "person": "Sairus_Gerrero_H18",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "Sairus_Gerrero_H18.webp"
  },
  {
   "name": "PXW120_Klaus_Teslau_H18",
   "person": "Klaus_Teslau_H18",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "Klaus_Teslau_H18.webp"
  },
  {
   "name": "PXW121_Lazar_Kent_H18",
   "person": "Lazar_Kent_H18",
   "nations": [],
-  "talents": []
+  "talents": [],
+  "portrait": "Lazar_Kent_H18.webp"
  },
  {
   "name": "PZW404_Da_Rong",
@@ -1145,7 +1198,8 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Da_Rong.webp"
  },
  {
   "name": "PZW405_Quan_Rong",
@@ -1153,7 +1207,8 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Quan_Rong.webp"
  },
  {
   "name": "PZW409_ChangeDual",
@@ -1161,7 +1216,8 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "ChangeDual.webp"
  },
  {
   "name": "PZW410_Houyi",
@@ -1169,7 +1225,8 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "Houyi.webp"
  },
  {
   "name": "PZW416_CnBanny",
@@ -1177,7 +1234,8 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "CNBANNY_Lesta.webp"
  },
  {
   "name": "PZW417_CnRabbit",
@@ -1185,6 +1243,7 @@
   "nations": [
    "Pan_Asia"
   ],
-  "talents": []
+  "talents": [],
+  "portrait": "CNRABBIT_Lesta.webp"
  }
 ]

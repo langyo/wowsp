@@ -912,6 +912,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  /* Same 8px/12px content inset as hikari's HkMenuPanel. The panel's
+     default 4px glass edge still frames this opaque menu surface; the
+     content inset lives inside the scroll container so the menu keeps its
+     full panel bleed and scrolls with its own padding. */
+  padding: 8px 12px;
 }
 .holo-map__cam-modes {
   display: flex;
