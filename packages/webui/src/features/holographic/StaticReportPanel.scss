@@ -862,7 +862,10 @@
     top: calc(100% - 2px);
     z-index: 6;
     width: 300px;
-    padding: 10px 12px;
+    /* One uniform inset on all four sides: the old 10px/12px split put
+       the last row closer to the bottom edge than to either side. The
+       horizontal rhythm (12px) is unchanged. */
+    padding: 12px;
     background: var(--srp-panel);
     border: 1px solid var(--srp-line);
     border-radius: 8px;

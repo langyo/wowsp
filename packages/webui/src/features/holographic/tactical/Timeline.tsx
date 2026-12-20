@@ -1112,6 +1112,7 @@ export default defineComponent({
                 placement="bottom-start"
                 closeOnBackdrop={isMobile.value}
                 sheetOnMobile
+                padding="md"
                 title={i18nT("replay.tactical.plan.editTime")}
               >
                 <div

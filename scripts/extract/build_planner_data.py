@@ -722,17 +722,47 @@ def extract_signals_lesta(lesta_txt: str, mo_ru: dict, mo_zh: dict) -> list[dict
     return rows
 
 
+# The WG client ships flat-white placeholders for the two CN event captains;
+# the Lesta client carries their real art. Keep the shared WG stems untouched
+# and give the Lesta roster its own files instead.
+LESTA_PORTRAIT_OVERRIDES = {
+    "CNBANNY": "CNBANNY_Lesta",
+    "CNRABBIT": "CNRABBIT_Lesta",
+}
+
+
 def extract_commanders_lesta(lesta_txt: str) -> list[dict]:
     """Lesta's unique-commander roster in commanders.json shape.
 
     Same CrewPersonality/UniqueSkills structure as WG, so extract_commanders
     parses it unchanged; the Lesta dump has no per-captain Skills table (no
-    isEpic), so epicSkills never appears. Portraits are deliberately not
-    invented — the webui falls back to the initial-letter avatar.
+    isEpic), so epicSkills never appears.
+
+    Portraits: most Lesta captains share the WG portrait stems, and the
+    Lesta-only art (TOGO / MAKAROV / MK_MT / Willis_Lee / Jason_Tumanoff /
+    the USSR Ovechkin premium variants) is tracked in the same
+    res/images/commanders directory. The two CN event captains override the
+    WG flat-white stems to their Lesta-specific `*_Lesta` files. Attach the
+    portrait whenever its stem resolves there; a captain with no art keeps
+    the webui's initial-letter fallback instead of a blank image.
     """
     rows = extract_commanders(lesta_txt)
+    portrait_dir = OUT_IMG / "commanders"
+    # The webui resolves every portrait as `<stem>.webp`
+    # (BuildPlanner.commanderIconUrl), so only webp files may map here — a
+    # stray PNG would produce a JSON entry that 404s in the grid.
+    portraits = {
+        p.stem.lower(): p.name
+        for p in portrait_dir.iterdir()
+        if p.is_file() and p.suffix.lower() == ".webp"
+    } if portrait_dir.is_dir() else {}
     for r in rows:
         r.pop("epicSkills", None)
+        person = r.get("person", "")
+        stem = LESTA_PORTRAIT_OVERRIDES.get(person, person)
+        name = portraits.get(stem.lower())
+        if name:
+            r["portrait"] = name
     return rows
 
 

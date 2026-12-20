@@ -407,7 +407,7 @@ export default defineComponent({
               <Palette size={12} class="tac-bar__color-ico" />
             </button>
           </HkTooltip>
-          <HkPopover {...popoverProps("style", () => styleBtn.value)} title={i18nT("replay.tactical.style.color")}>
+          <HkPopover {...popoverProps("style", () => styleBtn.value)} padding="md" title={i18nT("replay.tactical.style.color")}>
             <div class="tac-pop tac-pop--wide">
               <div class="tac-bar__swatches">
                 {TACTICAL_PALETTE.map((c) => (
@@ -609,7 +609,7 @@ export default defineComponent({
               <MoreHorizontal size={14} />
             </HkIconButton>
           </HkTooltip>
-          <HkPopover {...popoverProps("more", () => moreBtn.value, true)} title={i18nT("replay.tactical.menu.more")}>
+          <HkPopover {...popoverProps("more", () => moreBtn.value, true)} padding="md" title={i18nT("replay.tactical.menu.more")}>
             <div class="tac-pop">
               <div class="tac-pop__label">{i18nT("replay.tactical.menu.behaviour")}</div>
               <div class="tac-bar__toggles">

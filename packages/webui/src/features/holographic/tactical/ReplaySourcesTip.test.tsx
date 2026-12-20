@@ -58,6 +58,9 @@ describe("ReplaySourcesTip hover panel", () => {
     await wrapper.find(".rs-tip").trigger("pointerenter");
     await waitPanel(true);
 
+    // HkPopover carries the shared 12px container inset on the panel.
+    const panel = document.body.querySelector<HTMLElement>(".hk-popover-panel")!;
+    expect(panel.style.getPropertyValue("--hk-pad")).toContain("--space-12");
     const head = document.body.querySelector<HTMLElement>(".rs-tip__head")!;
     expect(head.textContent).toContain("2");
     const items = document.body.querySelectorAll<HTMLElement>(".rs-tip__item");

@@ -195,9 +195,10 @@ function sortCommanders(list: CommanderEntry[]): CommanderEntry[] {
       (a, b) => (b.talents.length > 0 ? 1 : 0) - (a.talents.length > 0 ? 1 : 0) || a.person.localeCompare(b.person),
     );
 }
-/** Roster per realm. commanders_lesta.json entries carry no epicSkills and
- *  no portrait, so in Lesta mode the green epic ribbons drop out naturally
- *  and portraits fall back to the initial-letter tile. */
+/** Roster per realm. commanders_lesta.json entries carry no epicSkills, so
+ *  in Lesta mode the green epic ribbons drop out naturally; every tracked
+ *  captain resolves to its portrait, with the initial-letter tile only as a
+ *  defensive fallback for a future roster entry whose art is not staged. */
 const COMMANDERS_BY_REALM: Record<TechTreeRealm, CommanderEntry[]> = {
   wg: sortCommanders(commandersData as CommanderEntry[]),
   lesta: sortCommanders(commandersLestaData as CommanderEntry[]),
@@ -1316,6 +1317,9 @@ export default defineComponent({
       const tip = cardTip.value;
       return (
         <HkPopover
+          class="flag-card-panel"
+          glass={false}
+          padding="md"
           title={tip ? (tip.kind === "flag" ? signalName(tip.sig) : dataText(tip.mod.names, tip.mod.name)) : ""}
           modelValue={tip != null}
           onUpdate:modelValue={(v: boolean) => {
