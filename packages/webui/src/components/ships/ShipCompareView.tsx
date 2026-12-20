@@ -208,9 +208,9 @@ export default defineComponent({
     const tableColumns = computed(() => {
       const group = activeGroup.value;
       return [
-        { key: "__remove", title: "", sticky: "start" as const, width: 44 },
-        { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: 56 },
-        { key: "__name", title: "", sticky: "start" as const, width: 176 },
+        { key: "__remove", title: "", headerLabel: "", sticky: "start" as const, width: "44px" },
+        { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: "56px" },
+        { key: "__name", title: "", headerLabel: "", sticky: "start" as const, width: "176px" },
         ...group.columns.map((c) => ({ key: c.key, title: t(c.labelKey) })),
       ];
     });
@@ -336,8 +336,10 @@ export default defineComponent({
               {/* ── the compare table: identity columns sticky left,
                   header row sticky top — both handled natively by HkTable
                   (hikari 0.55.581: stickyHeader + Column.sticky; colspan
-                  rows use HkTableRowSpanField + the span-row slot). ── */
+                  rows use HkTableRowSpanField + the span-row slot). ── */}
+              <HkScrollContainer class="ship-compare__scroll" axis="both">
               <HkTable
+                copyCells={false}
                 stickyHeader
                 columns={tableColumns.value}
                 rows={tableRows.value}
@@ -351,7 +353,7 @@ export default defineComponent({
                     )
                   ),
                   "cell-__tier": ({ row }: { row: Record<string, unknown> }) => (
-                    row.__kind === "fit" ? null : <HkTag variant="primary" size="sm">{tierLabel(row.__tierLabel as string)}</HkTag>
+                    row.__kind === "fit" ? null : <HkTag variant="primary" size="sm">{row.__tierLabel as string}</HkTag>
                   ),
                   "cell-__name": ({ row }: { row: Record<string, unknown> }) => {
                     if (row.__kind === "fit") return (
@@ -376,7 +378,8 @@ export default defineComponent({
                       : <HkTag variant="primary" size="sm">{t("ships.compare.planesSummary", { n: row.__planeCount as number })}</HkTag>
                   ),
                 }}
-              />
+              </HkTable>
+              </HkScrollContainer>
             </>
           )}
 
