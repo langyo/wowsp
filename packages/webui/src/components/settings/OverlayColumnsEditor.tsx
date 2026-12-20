@@ -43,7 +43,15 @@
  * immediately — the panels through the store's reactivity, the overlay
  * window through its broadcast.
  */
-import { computed, defineComponent, nextTick, ref, watch, type PropType } from "vue";
+import {
+  computed,
+  defineComponent,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  watch,
+  type PropType,
+} from "vue";
 
 import { Plus, Trash2, GripHorizontal } from "@lucide/vue";
 import {
@@ -103,6 +111,21 @@ const metricLabel = (metric: OverlayColumnMetric): string => t(METRIC_KEY[metric
  *  same string the add guard dedupes against), with the column's fields
  *  riding along so the item slot reads them without re-parsing. */
 type ColumnDragItem = DragListItem & OverlayColumn;
+
+/** Consumed slice of HkScrollContainer's exposed handle (the same shape
+ *  SettingsShell uses): the drag auto-scroll needs the scrolling element. */
+interface ScrollHandle {
+  getScrollElement(): HTMLElement | undefined;
+}
+
+/** Distance from a strip edge where a held drag starts auto-scrolling. */
+const AUTO_SCROLL_EDGE_PX = 28;
+/** Per-frame strip travel at the very edge (scales down towards the inner
+ *  edge of the hot zone). */
+const AUTO_SCROLL_STEP_PX = 10;
+/** Horizontal travel that arms edge scrolling (the primitive's own drag
+ *  threshold): a plain press on a handle must never scroll the strip. */
+const AUTO_SCROLL_ARM_PX = 5;
 
 export default defineComponent({
   name: "OverlayColumnsEditor",
@@ -185,6 +208,104 @@ export default defineComponent({
       next.splice(index, 1);
       commit(next);
     }
+
+    // ── Bounded strip: drag edge auto-scroll + touch panning ────────────
+    // The bounded mount can hide cards, while HkDraggableList's horizontal
+    // drag has no edge scroll of its own. While a grip is held near a strip
+    // edge, advance the scroller and re-run the primitive's midpoint walk
+    // with one synthetic pointermove (the pointer itself never moved — the
+    // slots under it did), so an off-screen slot becomes a real drop target.
+    // Card bodies also pan-x on touch (the sheet), leaving the grip lane's
+    // own touch-action:none as the reorder gesture.
+    const trackRef = ref<ScrollHandle | null>(null);
+    let dragPointer: { x: number; y: number } | null = null;
+    let dragStartX = 0;
+    let dragArmed = false;
+    let autoScrollFrame = 0;
+    let syntheticMove = false;
+
+    function stopAutoScroll() {
+      dragPointer = null;
+      dragArmed = false;
+      if (autoScrollFrame) {
+        cancelAnimationFrame(autoScrollFrame);
+        autoScrollFrame = 0;
+      }
+      window.removeEventListener("pointermove", onAutoScrollPointerMove);
+      window.removeEventListener("pointerup", stopAutoScroll);
+      window.removeEventListener("pointercancel", stopAutoScroll);
+    }
+
+    function scheduleAutoScroll() {
+      if (!dragPointer || autoScrollFrame) return;
+      autoScrollFrame = requestAnimationFrame(runAutoScroll);
+    }
+
+    function runAutoScroll() {
+      autoScrollFrame = 0;
+      const pointer = dragPointer;
+      const viewport = props.bounded ? trackRef.value?.getScrollElement() : undefined;
+      if (!pointer || !viewport) return;
+      const rect = viewport.getBoundingClientRect();
+      let dx = 0;
+      if (pointer.x < rect.left + AUTO_SCROLL_EDGE_PX) {
+        dx = -Math.ceil(
+          ((rect.left + AUTO_SCROLL_EDGE_PX - pointer.x) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_STEP_PX,
+        );
+      } else if (pointer.x > rect.right - AUTO_SCROLL_EDGE_PX) {
+        dx = Math.ceil(
+          ((pointer.x - (rect.right - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_STEP_PX,
+        );
+      }
+      if (dx === 0) return;
+      const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const before = viewport.scrollLeft;
+      viewport.scrollLeft = Math.min(max, Math.max(0, before + dx));
+      if (viewport.scrollLeft === before) return;
+      // Re-evaluate the placeholder against the cards' new screen positions.
+      syntheticMove = true;
+      try {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: pointer.x,
+            clientY: pointer.y,
+            buttons: 1,
+            bubbles: true,
+          }),
+        );
+      } finally {
+        syntheticMove = false;
+      }
+      scheduleAutoScroll();
+    }
+
+    function onAutoScrollPointerMove(e: PointerEvent) {
+      if (syntheticMove || !dragPointer) return;
+      dragPointer = { x: e.clientX, y: e.clientY };
+      if (!dragArmed && Math.abs(e.clientX - dragStartX) > AUTO_SCROLL_ARM_PX) {
+        dragArmed = true;
+      }
+      if (dragArmed) scheduleAutoScroll();
+    }
+
+    function onTrackPointerDown(e: PointerEvent) {
+      if (!props.bounded || e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      // Mirror the primitive's own drag surface: the grip or the card body
+      // (except interactive controls, which the primitive refuses too).
+      if (!target?.closest(".hk-draggable-list-item")) return;
+      if (target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      dragPointer = { x: e.clientX, y: e.clientY };
+      dragStartX = e.clientX;
+      dragArmed = false;
+      window.addEventListener("pointermove", onAutoScrollPointerMove, { passive: true });
+      window.addEventListener("pointerup", stopAutoScroll);
+      window.addEventListener("pointercancel", stopAutoScroll);
+    }
+
+    onBeforeUnmount(stopAutoScroll);
 
     // ── Add menu ────────────────────────────────────────────────────────
     const addOpen = ref(false);
@@ -387,9 +508,19 @@ export default defineComponent({
                 </HkDraggableList>
               );
               return props.bounded ? (
-                <HkScrollContainer axis="horizontal" class="overlay-columns__track" fade>
-                  {list}
-                </HkScrollContainer>
+                <div
+                  class="overlay-columns__scroller"
+                  {...{ onPointerdownCapture: onTrackPointerDown }}
+                >
+                  <HkScrollContainer
+                    ref={trackRef}
+                    axis="horizontal"
+                    class="overlay-columns__track"
+                    fade
+                  >
+                    {list}
+                  </HkScrollContainer>
+                </div>
               ) : (
                 list
               );

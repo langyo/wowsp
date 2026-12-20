@@ -54,7 +54,7 @@
 
   // The aim-card hang row's control pair: slider + free-form px box. The
   // row is the shared stats-prefs__row (label left, controls right, and
-  // its own ≤767px wrap already covers narrow panes); this block only
+  // its own wrap already covers narrow panes); this block only
   // shapes the pair itself — a fixed-band slider and a narrow numeric
   // field hugging the row's right edge. HkInput drops pass-through
   // classes, so the box is sized through the child selector on the

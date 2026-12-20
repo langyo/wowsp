@@ -51,18 +51,24 @@
     color: rgb(var(--color-muted));
   }
 
-  /* Every direct control lane (switch / segmented strip / slider pair /
-     numeric field / read-only value / status tags) keeps its own width.
-     HkSwitch already has an automatic minimum; the explicit rule is what
-     protects a segmented strip, whose zero min-width would otherwise let
-     the text lane starve it. The auto inline-start margin pins the lane
-     to the row's right edge even after it wraps onto its own line, so
-     both sides stay flush in either layout. Standalone text rows (the
-     seal-needs-PR note) are deliberately excluded. */
+  /* The lane alignment is the only GENERIC part: an auto inline-start
+     margin pins a wrapped control to the row's trailing edge, so both
+     sides stay flush in either layout. Every control keeps its own width
+     contract (a switch's automatic minimum, the chat numeric field's
+     shrink floor, the read-only summary's 60% ellipsis cap) — overriding
+     those flex declarations here would silently kill local behavior.
+     Standalone text rows (the seal-needs-PR note) are excluded. */
   &__row > :not(.stats-prefs__row-text):not(.stats-prefs__row-desc) {
+    margin-inline-start: auto;
+  }
+
+  /* HkTabs is the one lane whose ZERO min-width really did let a long
+     description starve it: a two-option strip collapsed to one visible
+     option. It keeps its intrinsic width (and clamps to the row on a
+     truly narrow pane; its own scroller is the last-resort fallback). */
+  &__row > .hk-tabs {
     flex-shrink: 0;
     max-width: 100%;
-    margin-left: auto;
   }
 
   /* Sub-controls (algorithm / stamps / tier wording) indent under the

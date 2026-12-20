@@ -80,10 +80,18 @@ vi.mock("@celestia-island/hikari", async (importOriginal) => {
   const HkScrollContainer = defineComponent({
     name: "HkScrollContainer",
     inheritAttrs: false,
-    setup(_props, { slots, attrs }) {
+    props: {
+      axis: { type: String, default: "vertical" },
+      fade: { type: Boolean, default: false },
+    },
+    setup(props, { slots, attrs }) {
       const { class: cls, ...rest } = attrs;
       return () =>
-        h("div", { ...rest, class: ["stub-HkScrollContainer", cls] }, slots.default?.() ?? []);
+        h(
+          "div",
+          { ...rest, class: ["stub-HkScrollContainer", cls], "data-axis": props.axis },
+          slots.default?.() ?? [],
+        );
     },
   });
 
@@ -270,7 +278,9 @@ describe("OverlayColumnsEditor on HkDraggableList horizontal", () => {
     const track = bounded.find(".overlay-columns__track");
     expect(track.exists()).toBe(true);
     expect(track.classes()).toContain("stub-HkScrollContainer");
-    expect(track.attributes("axis")).toBe("horizontal");
+    // Production HkScrollContainer exposes the axis as data-axis (its axis
+    // prop is not a DOM attribute); the stub mirrors that rendered contract.
+    expect(track.attributes("data-axis")).toBe("horizontal");
     expect(track.find(".hk-draggable-list").exists()).toBe(true);
     bounded.unmount();
 

@@ -64,6 +64,11 @@
   min-width: 0;
 }
 
+/* Pointer listener host for the bounded strip's drag edge auto-scroll. */
+.overlay-columns__scroller {
+  min-width: 0;
+}
+
 .overlay-columns__track .hk-draggable-list[data-axis="horizontal"] {
   width: max-content;
   min-width: 100%;
@@ -72,6 +77,10 @@
 .overlay-columns__track .hk-draggable-list[data-axis="horizontal"] .hk-draggable-list-item {
   flex: 1 0 auto;
   min-width: 9rem;
+  /* Touch: swiping the card BODY pans the strip; the primitive's grip
+     lane keeps its own touch-action:none, so reordering from the grip
+     still works on the same device. */
+  touch-action: pan-x;
 }
 
 /* The card face rides the primitive's row slot: the sheet paints every
