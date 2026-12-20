@@ -1,16 +1,16 @@
 {
   "assets": {
-    "WoWSP_0.6.13_x64-installer-lite.exe": "edce5d0c3961aebb7042ee8b9d3c15431a41f211e9d5b27ffbfc9f4b060b62c2",
-    "WoWSP_0.6.13_x64-installer-webview2.exe": "eefb0ad40fc16507f98734cf93f5eeaea91625991f18770ef11fe4f6bc35b14f",
-    "WoWSP_0.6.13_x64-installer.exe": "edce5d0c3961aebb7042ee8b9d3c15431a41f211e9d5b27ffbfc9f4b060b62c2",
-    "WoWSP_0.6.13_x64-portable.exe": "ea6d9219aa8068d7375831d9119d09128d64095b6d848e053117dd3e03816f4c",
-    "latest": "b3cbc5983200060758f584580a14cd83433e5e9074764e2d676ec0a8f2d19a85",
-    "release-notes-i18n-v0.6.13.json": "51b606fff27454b3795ed689910ee94caa08f39fca171f1dbf8ac10c36ba590f"
+    "WoWSP_0.6.14_x64-installer-lite.exe": "5a0918909cf403ade2da9f518ca89947f1f4f91b9cbea1c7692cb7085a2f01e8",
+    "WoWSP_0.6.14_x64-installer-webview2.exe": "5dec97dd1d9487ab9aebf7cf58fdf9b57d4bd1605917d2c09038155ba14edbdb",
+    "WoWSP_0.6.14_x64-installer.exe": "5a0918909cf403ade2da9f518ca89947f1f4f91b9cbea1c7692cb7085a2f01e8",
+    "WoWSP_0.6.14_x64-portable.exe": "d33a9adea14f5042ec1f71e6e3599065d62f61b72c905b9e7cfd34141ef1104b",
+    "latest": "5369806605da44c581c0c5730731cce689f9feed3ba7eeff0d581436ed3e6cd3",
+    "release-notes-i18n-v0.6.14.json": "268df5d4bcbb52ee387b0c9026648e51cab7b55e9aa70ada59ca1765d71e2267"
   },
   "channel": "app",
-  "generated_at": "2026-12-14T10:08:35Z",
+  "generated_at": "2026-12-20T08:34:46Z",
   "key_id": "main",
-  "seq": 108,
-  "sig": "zQN2NthHbqDPs33ujB9vmGXq68n7V7L/PGt+l88j793M4PS/o4qnS71KBOtjATCIDkAt/vLJYghYL0nd4FtfBg==",
-  "tag": "v0.6.13"
+  "seq": 109,
+  "sig": "IkhZ6bPNZX3is94xRl0LwJi5LIMayeSmsnIVOtcPMipBuQvKVTjxmZRVUz3Bn6FRp4tTihHtVFmnA5ybZnypDw==",
+  "tag": "v0.6.14"
 }

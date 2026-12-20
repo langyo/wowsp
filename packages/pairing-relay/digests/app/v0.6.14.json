@@ -1,0 +1,16 @@
+{
+  "assets": {
+    "WoWSP_0.6.14_x64-installer-lite.exe": "5a0918909cf403ade2da9f518ca89947f1f4f91b9cbea1c7692cb7085a2f01e8",
+    "WoWSP_0.6.14_x64-installer-webview2.exe": "5dec97dd1d9487ab9aebf7cf58fdf9b57d4bd1605917d2c09038155ba14edbdb",
+    "WoWSP_0.6.14_x64-installer.exe": "5a0918909cf403ade2da9f518ca89947f1f4f91b9cbea1c7692cb7085a2f01e8",
+    "WoWSP_0.6.14_x64-portable.exe": "d33a9adea14f5042ec1f71e6e3599065d62f61b72c905b9e7cfd34141ef1104b",
+    "latest": "5369806605da44c581c0c5730731cce689f9feed3ba7eeff0d581436ed3e6cd3",
+    "release-notes-i18n-v0.6.14.json": "268df5d4bcbb52ee387b0c9026648e51cab7b55e9aa70ada59ca1765d71e2267"
+  },
+  "channel": "app",
+  "generated_at": "2026-12-20T08:34:46Z",
+  "key_id": "main",
+  "seq": 109,
+  "sig": "IkhZ6bPNZX3is94xRl0LwJi5LIMayeSmsnIVOtcPMipBuQvKVTjxmZRVUz3Bn6FRp4tTihHtVFmnA5ybZnypDw==",
+  "tag": "v0.6.14"
+}
