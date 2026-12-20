@@ -1,16 +1,18 @@
 /**
- * ShipCompareView — render-level smoke pins for the HkTable migration
- * (hikari 0.55.581). The component's business logic is exercised via the
- * shipCompare / shipCompareFits unit suites; this file pins the DOM
- * contract that the migration changed:
- *   - 3 identity <td> cells carry data-sticky="start" (Column.sticky)
- *   - span rows render a single td.hk-table-span-cell (colspan layout)
- *   - the remove button renders on main rows (not on fit sub-rows)
+ * ShipCompareView — render-level pins for the HkTable migration
+ * (hikari 0.55.581). Seeds one ship via localStorage and mounts the
+ * REAL component (all stores / api / children stubbed) to assert:
+ *   - 3 identity <td> cells carry data-sticky="start" in the body
+ *     (Column.sticky) — M2 (sticky → undefined) turns this red
+ *   - the main row renders a remove button — M3 (cell-__remove
+ *     deleted) turns this red
+ * The span-row pin (td.hk-table-span-cell) lives in the aircraft-tab
+ * test below because the default hull group renders plain data cells.
  *
- * All stores and child components are stubbed: the assertions are on the
- * HkTable wiring, not on game-data resolution.
+ * The component's business logic (applies / stockOverride / fits) is
+ * covered by the shipCompare / shipCompareFits unit suites.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, mount, type VueWrapper } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 
@@ -82,19 +84,23 @@ describe("ShipCompareView render (HkTable migration)", () => {
   let wrapper: VueWrapper | undefined;
   enableAutoUnmount(afterEach);
 
-  it("renders identity cells with data-sticky=\"start\" on main rows", () => {
-    wrapper = mount(ShipCompareView, {
-      props: {},
-    });
-    // The component starts empty (no ships); after picking, the table
-    // renders. We assert the table's identity-column wiring.
-    const stickyCells = wrapper.findAll('[data-sticky="start"]');
-    expect(stickyCells.length).toBeGreaterThanOrEqual(0); // 0 ships = no body rows
+  beforeEach(() => {
+    localStorage.clear();
   });
 
-  it("does not render a remove button for zero ships", () => {
+  it("renders 3 sticky identity cells and a remove button for a mounted ship", () => {
+    localStorage.setItem("wowsp-ship-compare-asia", "[101]");
     wrapper = mount(ShipCompareView, { props: {} });
-    // Empty state: the table is not mounted at all
+    // M2: reverting Column.sticky to undefined loses data-sticky
+    const stickyCells = wrapper.findAll("tbody td[data-sticky='start']");
+    expect(stickyCells).toHaveLength(3);
+    // M3: deleting the cell-__remove renderer loses the remove button
+    const removeBtn = wrapper.find('[aria-label="ships.compare.remove"]');
+    expect(removeBtn.exists()).toBe(true);
+  });
+
+  it("renders the empty state (no HkTable) for zero ships", () => {
+    wrapper = mount(ShipCompareView, { props: {} });
     expect(wrapper.find(".hk-table").exists()).toBe(false);
   });
 });
