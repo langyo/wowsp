@@ -83,7 +83,7 @@ function localCtxWithEntries(entries: typeof ENTRIES): ResourcesCtx {
     pickAndAnalyze: vi.fn(),
     confirmInstall: vi.fn(),
   };
-  return ctx as unknown as ResourcesCtx;
+  return ctx as unknown as ResourcesCtx; /* ts-escape-ok: test double — ctx holding only the slice under test */
 }
 
 /** The pane's whole rendered markup (the label above the table lives
