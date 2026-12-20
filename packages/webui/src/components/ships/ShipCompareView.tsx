@@ -206,6 +206,7 @@ export default defineComponent({
        stockOverride, visibleFits) is unchanged; only the rendering
        layer moves from the raw <table> to HkTable. */
     const tableColumns = computed(() => {
+      const group = activeGroup.value;
       return [
         { key: "__remove", title: "", sticky: "start" as const, width: "48px" },
         { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: "56px" },
@@ -215,6 +216,7 @@ export default defineComponent({
     });
 
     const tableRows = computed(() => {
+      const group = activeGroup.value;
       const out: Record<string, unknown>[] = [];
       for (const sh of ships.value) {
         const profile = sh.defaultProfile as CompareProfile | null;
