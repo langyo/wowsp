@@ -42,18 +42,36 @@
 
 /* The cards row — HkDraggableList axis="horizontal" IS the row: one
    never-wrapping flex line of 1–5 card slots (the primitive's sheet owns
-   flex-row + nowrap and the min-width: 0 shrink). The popover it rides in
-   sizes to this row's max-content (HkPopover's max-content panel), which
-   is what widens the popup until all five cards fit — the #1256 fix — so
-   the host keeps the slots on a content basis with flex GROWTH (equal
-   stretching when the panel has spare width) and relies on the
-   primitive's min-width: 0 for the one viewport-capped case where a label
-   ellipsizes. ACCEPTED DELTA (#1736): there is no sub-767px wrap fallback
-   anymore — the primitive's horizontal axis never wraps, so on phones the
-   row stays one line and the labels ellipsize instead of folding onto a
-   second row (the popover docks as a bottom sheet there). */
+   flex-row + nowrap). The popover mount sizes to this row's max-content
+   (HkPopover's max-content panel), which is what widens the popup until
+   all five cards fit — the #1256 fix. The SETTINGS mount is bounded by
+   the pane, so it renders the same row inside the horizontal scroller
+   below: each card keeps a readable minimum width and the strip scrolls
+   (edge fades + overlay bar) instead of squeezing five columns into
+   one-glyph stubs. ACCEPTED DELTA (#1736): there is still no wrap fallback
+   — the row never folds onto a second line (the popover docks as a bottom
+   sheet on phones). */
 .overlay-columns .hk-draggable-list[data-axis="horizontal"] {
   gap: 8px;
+}
+
+/* The settings-pane scroller (only the bounded mount renders it). The row
+   is allowed to grow past the viewport; the container owns the overflow,
+   so a card is either fully readable or one scroll away — never shrunk to
+   an unreadable stub just to fit the pane. `min-width: 100%` keeps the
+   four-card default stretched flush to both edges. */
+.overlay-columns__track {
+  min-width: 0;
+}
+
+.overlay-columns__track .hk-draggable-list[data-axis="horizontal"] {
+  width: max-content;
+  min-width: 100%;
+}
+
+.overlay-columns__track .hk-draggable-list[data-axis="horizontal"] .hk-draggable-list-item {
+  flex: 1 0 auto;
+  min-width: 9rem;
 }
 
 /* The card face rides the primitive's row slot: the sheet paints every

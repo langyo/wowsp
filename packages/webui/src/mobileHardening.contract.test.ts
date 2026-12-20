@@ -29,13 +29,21 @@ const gradle = read("../../app/tauri/gen/android/app/build.gradle.kts");
 const androidGitignore = read("../../app/tauri/gen/android/.gitignore");
 
 describe("phone layout: stats-prefs rows keep a readable label column", () => {
-  it("gives the phone text column a non-zero flex basis", () => {
+  it("keeps the wrap on the base row and a non-zero phone flex basis", () => {
+    // 2026-12-20: the wrap moved from the phone-only block to the base row
+    // (the desktop pane needs it too — a long description must yield to the
+    // control instead of crushing it). The phone block keeps the smaller
+    // basis that lets toggle switches stay on the label line.
+    const base = statsPrefsScss.slice(0, statsPrefsScss.indexOf("@media (max-width: 767px)"));
+    expect(base).toMatch(/__row\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(base).toMatch(/__row-text\s*\{[^}]*flex:\s*1\s+1\s+\d+(\.\d+)?rem/);
+
     const phone = statsPrefsScss.slice(statsPrefsScss.indexOf("@media (max-width: 767px)"));
-    expect(phone).toContain("flex-wrap: wrap");
     // The zero basis was the defect: `flex: 1 1 0` shrank the column to
     // min-content on the SAME line, so the wrap never happened.
     expect(phone).not.toMatch(/__row-text\s*\{[^}]*flex:\s*1\s+1\s+0\b/);
     expect(phone).toMatch(/__row-text\s*\{[^}]*flex:\s*1\s+1\s+\d+(\.\d+)?rem/);
+    expect(phone).toMatch(/__row-text\s*\{[^}]*min-width:\s*0/);
   });
 });
 

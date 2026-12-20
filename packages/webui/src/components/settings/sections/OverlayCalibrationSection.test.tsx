@@ -237,6 +237,23 @@ describe("OverlayCalibrationSection shared-top brace display", () => {
     expect(overrideChips.length, "the override's own top chip").toBeGreaterThan(0);
     wrapper.unmount();
   });
+
+  it("MUT:paired-readouts — band geometry and roster shape each share one chip", async () => {
+    const wrapper = await mountSection([client([scheme()])]);
+    const pvpRow = wrapper.findAll(".calib-sec__class")[0]!;
+    const fields = pvpRow.findAll(".calib-sec__field");
+    // left + table rect, rows + teams, window identity — three chips, not
+    // five. Five separate chips overflow the 572px class row on 12v12 data.
+    expect(fields).toHaveLength(3);
+    expect(fields[0]!.findAll(".hk-tag")).toHaveLength(1);
+    expect(fields[0]!.text()).toContain("x=20");
+    expect(fields[0]!.text()).toContain("800×260");
+    expect(fields[1]!.findAll(".hk-tag")).toHaveLength(1);
+    expect(fields[1]!.text()).toContain("12v12");
+    expect(fields[1]!.findAll(".calib-sec__tag-sep")).toHaveLength(1);
+    expect(fields[2]!.text()).toContain("2560×1440");
+    wrapper.unmount();
+  });
 });
 
 describe("OverlayCalibrationSection screen-scheme picker", () => {

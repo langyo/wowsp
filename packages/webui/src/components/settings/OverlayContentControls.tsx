@@ -137,7 +137,7 @@ export default defineComponent({
         {/* The columns themselves — draggable cards + the add connector
             (scope × metric). The column list IS the per-row content on
             every water-table surface. */}
-        <OverlayColumnsEditor />
+        <OverlayColumnsEditor bounded />
 
         {/* The battle-type career feeding every column — the one
             panel-wide stats-source dimension left (each column carries

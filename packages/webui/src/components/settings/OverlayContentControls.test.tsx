@@ -51,6 +51,7 @@ vi.mock("@/components/settings/OverlayColumnsEditor", async () => {
   return {
     default: defineComponent({
       name: "OverlayColumnsEditor",
+      props: { bounded: { type: Boolean, default: false } },
       setup: () => () => h("div", { class: "stub-columns" }),
     }),
   };
@@ -160,6 +161,9 @@ describe("OverlayContentControls backdrop dial", () => {
     // DOM order: the editor's mount point follows the dial row.
     const editor = wrapper.findComponent(OverlayColumnsEditor);
     expect(editor.exists()).toBe(true);
+    // The settings pane owns a bounded width, so the editor renders its
+    // cards in the horizontal scroller instead of squeezing them.
+    expect(editor.props("bounded")).toBe(true);
     const position = rows[0].element.compareDocumentPosition(editor.element);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

@@ -74,6 +74,19 @@ vi.mock("@celestia-island/hikari", async (importOriginal) => {
     },
   });
 
+  // The horizontal scroll wrapper only needs its host wiring here: the real
+  // HkScrollContainer's scroller chrome is covered by its own suite; this
+  // one records the wrapper class/attrs and keeps the row in the DOM.
+  const HkScrollContainer = defineComponent({
+    name: "HkScrollContainer",
+    inheritAttrs: false,
+    setup(_props, { slots, attrs }) {
+      const { class: cls, ...rest } = attrs;
+      return () =>
+        h("div", { ...rest, class: ["stub-HkScrollContainer", cls] }, slots.default?.() ?? []);
+    },
+  });
+
   const HkTabs = defineComponent({
     name: "HkTabs",
     props: { modelValue: { type: String, default: "" }, tabs: { type: Array, default: () => [] } },
@@ -105,6 +118,7 @@ vi.mock("@celestia-island/hikari", async (importOriginal) => {
     HkButton,
     HkIconButton,
     HkPopover,
+    HkScrollContainer,
     HkTabs,
     useBreakpoint: () => ({ isMobile: { value: false } }),
   };
@@ -142,6 +156,7 @@ function seedStore(cols: OverlayColumn[]): EditorStoreStub {
 function mountEditor(props?: {
   columns?: OverlayColumn[];
   onChange?: (cols: OverlayColumn[]) => void;
+  bounded?: boolean;
 }): VueWrapper {
   return mount(OverlayColumnsEditor, { props });
 }
@@ -247,6 +262,22 @@ describe("OverlayColumnsEditor on HkDraggableList horizontal", () => {
 
     expect(wrapper.element.querySelector(".hk-draggable-list")).toBeNull();
     expect(wrapper.find(".overlay-columns__empty").exists()).toBe(true);
+  });
+
+  it("bounded mount scrolls the row; the popover mount keeps the raw max-content row", () => {
+    seedStore([A, B, C]);
+    const bounded = mountEditor({ bounded: true });
+    const track = bounded.find(".overlay-columns__track");
+    expect(track.exists()).toBe(true);
+    expect(track.classes()).toContain("stub-HkScrollContainer");
+    expect(track.attributes("axis")).toBe("horizontal");
+    expect(track.find(".hk-draggable-list").exists()).toBe(true);
+    bounded.unmount();
+
+    seedStore([A, B, C]);
+    const raw = mountEditor();
+    expect(raw.find(".overlay-columns__track").exists()).toBe(false);
+    expect(raw.find(".hk-draggable-list").exists()).toBe(true);
   });
 
   it("commits a real drag's reorder through the store, once, at pointerup", async () => {

@@ -1,6 +1,18 @@
 // Water-table preference controls (shared by the onboarding wizard's
 // preferences step and the settings modal's stats section). Row pattern:
 // label + description left, control right.
+//
+// The row is a TWO-LANE layout with a readable floor, not a plain
+// space-between line: the text column keeps a 16rem basis and the control
+// lane refuses to shrink below its own content. A row that cannot hold
+// both on one line wraps the control under the text (right-aligned)
+// instead of squeezing it. The old flex line had the opposite failure:
+// the text column's max-content basis (a long description) absorbed the
+// shrink budget, so a two-option segmented strip could be crushed to one
+// visible option at 1440px (2026-12-20 user report — the strip's own
+// scroller kept the hidden option reachable only by an undiscoverable
+// horizontal scroll). HkTabs' scroller is the LAST-RESORT fallback for a
+// truly narrow pane, never the first shrink target.
 
 .stats-prefs {
   display: flex;
@@ -9,9 +21,11 @@
 
   &__row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    /* 8px between wrapped lines, 20px between the text and its control. */
+    gap: 0.5rem 1.25rem;
     min-height: 2.25rem;
   }
 
@@ -19,7 +33,10 @@
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
-    min-width: 0;
+    /* Grow into the row's slack, but never below a readable line length.
+       min() keeps a truly tiny row from overflowing the floor itself. */
+    flex: 1 1 16rem;
+    min-width: min(12rem, 100%);
   }
 
   &__row-label {
@@ -32,6 +49,20 @@
     font-size: var(--text-xs);
     line-height: 1.5;
     color: rgb(var(--color-muted));
+  }
+
+  /* Every direct control lane (switch / segmented strip / slider pair /
+     numeric field / read-only value / status tags) keeps its own width.
+     HkSwitch already has an automatic minimum; the explicit rule is what
+     protects a segmented strip, whose zero min-width would otherwise let
+     the text lane starve it. The auto inline-start margin pins the lane
+     to the row's right edge even after it wraps onto its own line, so
+     both sides stay flush in either layout. Standalone text rows (the
+     seal-needs-PR note) are deliberately excluded. */
+  &__row > :not(.stats-prefs__row-text):not(.stats-prefs__row-desc) {
+    flex-shrink: 0;
+    max-width: 100%;
+    margin-left: auto;
   }
 
   /* Sub-controls (algorithm / stamps / tier wording) indent under the
@@ -47,10 +78,10 @@
   }
 }
 
-/* Phone widths: rows that pair text with an inline segmented control (the
-   PR algorithm tabs) overflow 390px — let the control wrap under its
-   label (hikari tabs then fill the row and scroll internally, their own
-   overflow behavior). Shared by the settings stats section and the
+/* Phone widths: the row's wrap is already the base behavior; phones keep
+   a smaller text basis so the narrow toggle switches stay on the label
+   line (the segmented controls still wrap once the text starts shrinking
+   below its readable line). Shared by the settings stats section and the
    onboarding preferences step.
 
    WHY A NON-ZERO BASIS (2026-12-15 phone simulation, 390px): with
@@ -65,11 +96,8 @@
    floor, so those rows still keep their desktop shape (switch
    right-aligned on the label line) — unchanged behavior. */
 @media (max-width: 767px) {
-  .stats-prefs__row {
-    flex-wrap: wrap;
-  }
-
   .stats-prefs__row-text {
     flex: 1 1 9rem;
+    min-width: 0;
   }
 }
