@@ -28,20 +28,30 @@
  * commit path below — the cards themselves never move mid-drag.
  *
  * ACCEPTED CONTRACT DELTA (#1736): the primitive's horizontal axis NEVER
- * wraps — one flex-nowrap line whose slots shrink via min-width: 0, with
- * the plain single-line midpoint walk for the placeholder. The old
- * port's sub-767px wrapped-row band targeting has no primitive equivalent
- * and retires: on phones the row stays ONE line and the card labels
- * ellipsize instead of folding onto a second row (the popover docks as a
- * bottom sheet there, and #1256's max-content sizing still widens the
- * panel to the row's natural width wherever the viewport allows).
+ * wraps — one flex-nowrap line with the plain single-line midpoint walk
+ * for the placeholder. The old port's sub-767px wrapped-row band
+ * targeting has no primitive equivalent and retires: on phones the row
+ * stays ONE line (the popover docks as a bottom sheet there). The
+ * SETTINGS mount (`bounded`, 2026-12-20) additionally puts the row in a
+ * horizontal HkScrollContainer with a 9rem per-card floor, so five
+ * columns scroll as readable cards instead of collapsing into unreadable
+ * stubs; the popover mount keeps the raw row so HkPopover can still size
+ * to its natural width (#1256).
  *
  * Every mutation writes the shared statsPrefs store (setOverlayColumns),
  * so the live panel, the post-battle panels and the Tab overlay apply it
  * immediately — the panels through the store's reactivity, the overlay
  * window through its broadcast.
  */
-import { computed, defineComponent, nextTick, ref, watch, type PropType } from "vue";
+import {
+  computed,
+  defineComponent,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  watch,
+  type PropType,
+} from "vue";
 
 import { Plus, Trash2, GripHorizontal } from "@lucide/vue";
 import {
@@ -49,6 +59,7 @@ import {
   HkDraggableList,
   HkIconButton,
   HkPopover,
+  HkScrollContainer,
   HkTabs,
   useBreakpoint,
   type DragListItem,
@@ -101,6 +112,21 @@ const metricLabel = (metric: OverlayColumnMetric): string => t(METRIC_KEY[metric
  *  riding along so the item slot reads them without re-parsing. */
 type ColumnDragItem = DragListItem & OverlayColumn;
 
+/** Consumed slice of HkScrollContainer's exposed handle (the same shape
+ *  SettingsShell uses): the drag auto-scroll needs the scrolling element. */
+interface ScrollHandle {
+  getScrollElement(): HTMLElement | undefined;
+}
+
+/** Distance from a strip edge where a held drag starts auto-scrolling. */
+const AUTO_SCROLL_EDGE_PX = 28;
+/** Per-frame strip travel at the very edge (scales down towards the inner
+ *  edge of the hot zone). */
+const AUTO_SCROLL_STEP_PX = 10;
+/** Horizontal travel that arms edge scrolling (the primitive's own drag
+ *  threshold): a plain press on a handle must never scroll the strip. */
+const AUTO_SCROLL_ARM_PX = 5;
+
 export default defineComponent({
   name: "OverlayColumnsEditor",
   props: {
@@ -122,6 +148,13 @@ export default defineComponent({
       type: Function as PropType<(cols: OverlayColumn[]) => void>,
       default: undefined,
     },
+    /** Render the card row inside the settings pane's horizontal scroller.
+     *  The bounded mount keeps a readable minimum card width and scrolls
+     *  the strip (with edge fades) when five columns do not fit; the
+     *  extents are then never squeezed into unreadable stubs. Omitted on
+     *  the popover mount, whose panel sizes to the row's max-content
+     *  (#1256). */
+    bounded: { type: Boolean, default: false },
   },
   setup(props) {
     const prefs = useStatsPrefsStore();
@@ -175,6 +208,104 @@ export default defineComponent({
       next.splice(index, 1);
       commit(next);
     }
+
+    // ── Bounded strip: drag edge auto-scroll + touch panning ────────────
+    // The bounded mount can hide cards, while HkDraggableList's horizontal
+    // drag has no edge scroll of its own. While a grip is held near a strip
+    // edge, advance the scroller and re-run the primitive's midpoint walk
+    // with one synthetic pointermove (the pointer itself never moved — the
+    // slots under it did), so an off-screen slot becomes a real drop target.
+    // Card bodies also pan-x on touch (the sheet), leaving the grip lane's
+    // own touch-action:none as the reorder gesture.
+    const trackRef = ref<ScrollHandle | null>(null);
+    let dragPointer: { x: number; y: number } | null = null;
+    let dragStartX = 0;
+    let dragArmed = false;
+    let autoScrollFrame = 0;
+    let syntheticMove = false;
+
+    function stopAutoScroll() {
+      dragPointer = null;
+      dragArmed = false;
+      if (autoScrollFrame) {
+        cancelAnimationFrame(autoScrollFrame);
+        autoScrollFrame = 0;
+      }
+      window.removeEventListener("pointermove", onAutoScrollPointerMove);
+      window.removeEventListener("pointerup", stopAutoScroll);
+      window.removeEventListener("pointercancel", stopAutoScroll);
+    }
+
+    function scheduleAutoScroll() {
+      if (!dragPointer || autoScrollFrame) return;
+      autoScrollFrame = requestAnimationFrame(runAutoScroll);
+    }
+
+    function runAutoScroll() {
+      autoScrollFrame = 0;
+      const pointer = dragPointer;
+      const viewport = props.bounded ? trackRef.value?.getScrollElement() : undefined;
+      if (!pointer || !viewport) return;
+      const rect = viewport.getBoundingClientRect();
+      let dx = 0;
+      if (pointer.x < rect.left + AUTO_SCROLL_EDGE_PX) {
+        dx = -Math.ceil(
+          ((rect.left + AUTO_SCROLL_EDGE_PX - pointer.x) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_STEP_PX,
+        );
+      } else if (pointer.x > rect.right - AUTO_SCROLL_EDGE_PX) {
+        dx = Math.ceil(
+          ((pointer.x - (rect.right - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_STEP_PX,
+        );
+      }
+      if (dx === 0) return;
+      const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const before = viewport.scrollLeft;
+      viewport.scrollLeft = Math.min(max, Math.max(0, before + dx));
+      if (viewport.scrollLeft === before) return;
+      // Re-evaluate the placeholder against the cards' new screen positions.
+      syntheticMove = true;
+      try {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", {
+            clientX: pointer.x,
+            clientY: pointer.y,
+            buttons: 1,
+            bubbles: true,
+          }),
+        );
+      } finally {
+        syntheticMove = false;
+      }
+      scheduleAutoScroll();
+    }
+
+    function onAutoScrollPointerMove(e: PointerEvent) {
+      if (syntheticMove || !dragPointer) return;
+      dragPointer = { x: e.clientX, y: e.clientY };
+      if (!dragArmed && Math.abs(e.clientX - dragStartX) > AUTO_SCROLL_ARM_PX) {
+        dragArmed = true;
+      }
+      if (dragArmed) scheduleAutoScroll();
+    }
+
+    function onTrackPointerDown(e: PointerEvent) {
+      if (!props.bounded || e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      // Mirror the primitive's own drag surface: the grip or the card body
+      // (except interactive controls, which the primitive refuses too).
+      if (!target?.closest(".hk-draggable-list-item")) return;
+      if (target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      dragPointer = { x: e.clientX, y: e.clientY };
+      dragStartX = e.clientX;
+      dragArmed = false;
+      window.addEventListener("pointermove", onAutoScrollPointerMove, { passive: true });
+      window.addEventListener("pointerup", stopAutoScroll);
+      window.addEventListener("pointercancel", stopAutoScroll);
+    }
+
+    onBeforeUnmount(stopAutoScroll);
 
     // ── Add menu ────────────────────────────────────────────────────────
     const addOpen = ref(false);
@@ -327,50 +458,73 @@ export default defineComponent({
           {/* The cards row — HkDraggableList axis="horizontal": one line,
               always (1 to 5 cards). The primitive owns the drag; the host
               slots dress its lanes — handle = the card grip, item = the
-              label pair, actions = the delete. The popover sizes to the
-              row's natural width first (that is what widens the popup,
-              #1256); only a viewport-capped panel lets the cards shrink
-              and ellipsize — the row itself never wraps (accepted delta:
-              on phones too, see the docblock). */}
+              label pair, actions = the delete. The popover mount sizes to
+              the row's natural width first (that is what widens the popup,
+              #1256); the bounded SETTINGS mount wraps the same row in the
+              horizontal scroller so each card keeps its readable floor
+              and the strip scrolls instead of squeezing labels away. The
+              row itself never wraps (accepted delta: on phones too, see
+              the docblock). */}
           {cards ? (
-            <HkDraggableList
-              items={dragItems.value}
-              axis="horizontal"
-              label={t("settings.overlayContent.columnsLabel")}
-              onReorder={onReorder}
-            >
-              {{
-                handle: () => (
-                  <span class="overlay-columns__card-grip">
-                    <GripHorizontal size={13} />
-                  </span>
-                ),
-                item: ({ item }: { item: ColumnDragItem }) => (
-                  <span class="overlay-columns__card-text">
-                    <span class="overlay-columns__card-metric">
-                      {metricLabel(item.metric)}
-                    </span>
-                    <span class="overlay-columns__card-scope">
-                      {scopeLabel(item.scope)}
-                    </span>
-                  </span>
-                ),
-                actions: ({ index }: { index: number }) => (
-                  <span
-                    class="overlay-columns__del"
-                    data-hint={t("settings.overlayContent.colRemove")}
+            (() => {
+              const list = (
+                <HkDraggableList
+                  items={dragItems.value}
+                  axis="horizontal"
+                  label={t("settings.overlayContent.columnsLabel")}
+                  onReorder={onReorder}
+                >
+                  {{
+                    handle: () => (
+                      <span class="overlay-columns__card-grip">
+                        <GripHorizontal size={13} />
+                      </span>
+                    ),
+                    item: ({ item }: { item: ColumnDragItem }) => (
+                      <span class="overlay-columns__card-text">
+                        <span class="overlay-columns__card-metric">
+                          {metricLabel(item.metric)}
+                        </span>
+                        <span class="overlay-columns__card-scope">
+                          {scopeLabel(item.scope)}
+                        </span>
+                      </span>
+                    ),
+                    actions: ({ index }: { index: number }) => (
+                      <span
+                        class="overlay-columns__del"
+                        data-hint={t("settings.overlayContent.colRemove")}
+                      >
+                        <HkIconButton
+                          variant="ghost"
+                          aria-label={t("settings.overlayContent.colRemove")}
+                          onClick={() => removeAt(index)}
+                        >
+                          <Trash2 size={14} />
+                        </HkIconButton>
+                      </span>
+                    ),
+                  }}
+                </HkDraggableList>
+              );
+              return props.bounded ? (
+                <div
+                  class="overlay-columns__scroller"
+                  {...{ onPointerdownCapture: onTrackPointerDown }}
+                >
+                  <HkScrollContainer
+                    ref={trackRef}
+                    axis="horizontal"
+                    class="overlay-columns__track"
+                    fade
                   >
-                    <HkIconButton
-                      variant="ghost"
-                      aria-label={t("settings.overlayContent.colRemove")}
-                      onClick={() => removeAt(index)}
-                    >
-                      <Trash2 size={14} />
-                    </HkIconButton>
-                  </span>
-                ),
-              }}
-            </HkDraggableList>
+                    {list}
+                  </HkScrollContainer>
+                </div>
+              ) : (
+                list
+              );
+            })()
           ) : (
             <div class="overlay-columns__empty">
               {t("settings.overlayContent.colEmpty")}

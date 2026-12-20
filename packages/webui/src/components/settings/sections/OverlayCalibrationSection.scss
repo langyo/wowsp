@@ -288,15 +288,23 @@
   }
 
   &__class {
+    /* The edit button is absolutely pinned to the row's inline end (below),
+       so the tag lanes wrap inside the reserved right gutter instead of
+       ever being squeezed under it. min-height keeps that 28px button
+       inside a one-line row. */
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-8) var(--space-8);
+    min-height: 1.75rem;
+    padding-inline-end: calc(2.5rem + var(--space-8, 8px));
   }
 
   &__badges {
     display: inline-flex;
     gap: 4px;
+    flex: 0 0 auto;
   }
 
   // Readout TAGS (left origin / band size / rows / teams / window
@@ -306,6 +314,9 @@
   // tooltip only (HkTag takes no title prop).
   &__field {
     display: inline-flex;
+    /* Whole chips wrap; a shrinkable chip would clip its own label/value
+       under the edit lane (the 12v12 entries' window tag on 2026-12-20). */
+    flex: 0 0 auto;
     min-width: 0;
   }
 
@@ -326,13 +337,23 @@
     white-space: nowrap;
   }
 
+  /* Dotted divider between the label/value pairs inside one grouped chip. */
+  &__tag-sep {
+    flex: 0 0 auto;
+    color: var(--hi-color-text-secondary);
+    opacity: 0.6;
+  }
+
   // Icon-only edit control pinned to the row's right edge (also the row's
   // trailing anchor when the entry is empty — pre-editing stays one click
   // away). The wrapper span carries the hover tooltip (HkButton takes
   // ariaLabel, not title).
   &__edit {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    transform: translateY(-50%);
     display: inline-flex;
     flex: 0 0 auto;
-    margin-left: auto;
   }
 }

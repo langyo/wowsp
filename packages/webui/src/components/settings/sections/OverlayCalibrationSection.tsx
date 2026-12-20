@@ -18,8 +18,12 @@
  *  battle classes anchor on (a small key chip + the rounded arc spanning
  *  the two rows), while each class row keeps its own LEFT origin as
  *  HkTag chips (left x + width×height + rows + teams + state badges + the
- *  window identity). A class hand-drawn with its own top override shows
- *  its effective top on its row and dims the brace for the group.
+ *  window identity). Related readouts share one chip — the band geometry
+ *  (left + width×height) and the roster shape (rows + teams) — so five
+ *  facts fit a row without pushing tags off the pane; state badges and
+ *  the window identity keep chips of their own. A class hand-drawn with
+ *  its own top override shows its effective top on its row and dims the
+ *  brace for the group.
  *  Calibration files whose install left the registry keep trailing cards
  *  so existing data stays visible and editable. An entry nobody measured
  *  yet is STILL editable (提前编辑): the submit creates it from the
@@ -28,7 +32,16 @@
  *  against any reference image; the submitted box rescales onto the
  *  STORED entry, so editing never depends on the client currently
  *  running. */
-import { computed, defineComponent, nextTick, onMounted, ref, watch, type PropType } from "vue";
+import {
+  computed,
+  defineComponent,
+  Fragment,
+  nextTick,
+  onMounted,
+  ref,
+  watch,
+  type PropType,
+} from "vue";
 import { ChevronDown, SquarePen, Trash2 } from "@lucide/vue";
 import {
   HkButton,
@@ -596,18 +609,40 @@ export default defineComponent({
       });
     }
 
-    /** One entry readout as a TAG — label (muted) + value (mono/tabular)
-     *  inside one HkTag chip; the optional tooltip carries the screen
-     *  fingerprint etc. */
-    function fieldTag(label: string, value: string, title?: string) {
+    /** One entry readout GROUP as ONE HkTag: each label (muted) + value
+     *  (mono/tabular) pair inside the chip, with a dotted divider between
+     *  pairs. Grouping related facts (band geometry / roster shape) keeps
+     *  a fully measured row inside the pane — five separate chips overflow
+     *  a 572px row on 12v12 entries (2026-12-20 user report: the window
+     *  tag was clipped). The optional tooltip carries the screen
+     *  fingerprint etc. and rides the outer field span (HkTag takes no
+     *  title). */
+    function fieldTagGroup(
+      parts: Array<{ label: string; value: string }>,
+      title?: string,
+    ) {
       return (
         <span class="calib-sec__field" data-hint={title}>
           <HkTag size="sm">
-            <span class="calib-sec__tag-label">{label}</span>
-            <span class="calib-sec__tag-value">{value}</span>
+            {parts.map((part, index) => (
+              <Fragment key={index}>
+                {index > 0 ? (
+                  <span class="calib-sec__tag-sep" aria-hidden="true">
+                    ·
+                  </span>
+                ) : null}
+                <span class="calib-sec__tag-label">{part.label}</span>
+                <span class="calib-sec__tag-value">{part.value}</span>
+              </Fragment>
+            ))}
           </HkTag>
         </span>
       );
+    }
+
+    /** One entry readout as one HkTag (the single-pair shorthand). */
+    function fieldTag(label: string, value: string, title?: string) {
+      return fieldTagGroup([{ label, value }], title);
     }
 
     /** One battle-class row inside a scheme's brace group — everything
@@ -659,24 +694,32 @@ export default defineComponent({
               {e.topOverride
                 ? fieldTag(t("settings.overlayCalibrationFieldTop"), String(e.effectiveTop))
                 : null}
-              {/* The class's own LEFT origin inside the shared band, then
-                  the band's width×height (physical px). */}
-              {fieldTag(
-                t("settings.overlayCalibrationFieldLeft"),
-                `x=${e.rosterRect.x}`,
-              )}
-              {fieldTag(
-                t("settings.overlayCalibrationFieldRect"),
-                `${e.rosterRect.width}×${e.rosterRect.height}`,
-              )}
-              {fieldTag(
-                t("settings.overlayCalibrationFieldRows"),
-                String(e.rowCenters.length),
-              )}
-              {fieldTag(
-                t("settings.overlayCalibrationFieldTeams"),
-                `${e.teamSizes[0]}v${e.teamSizes[1]}`,
-              )}
+              {/* The class's own LEFT origin inside the shared band and the
+                  band's width×height (physical px) share ONE chip — they
+                  are two halves of the same band geometry, and separate
+                  chips push the row past the pane on 12v12 entries. */}
+              {fieldTagGroup([
+                {
+                  label: t("settings.overlayCalibrationFieldLeft"),
+                  value: `x=${e.rosterRect.x}`,
+                },
+                {
+                  label: t("settings.overlayCalibrationFieldRect"),
+                  value: `${e.rosterRect.width}×${e.rosterRect.height}`,
+                },
+              ])}
+              {/* The roster shape — row count + team sizes — is the second
+                  pair; same reason. */}
+              {fieldTagGroup([
+                {
+                  label: t("settings.overlayCalibrationFieldRows"),
+                  value: String(e.rowCenters.length),
+                },
+                {
+                  label: t("settings.overlayCalibrationFieldTeams"),
+                  value: `${e.teamSizes[0]}v${e.teamSizes[1]}`,
+                },
+              ])}
               {/* Window identity the entry was measured at — editing keeps
                   it, so mismatches here explain a remap rather than block
                   one. The monitor fingerprint rides the tooltip (it lives

@@ -1,6 +1,6 @@
 # scripts/e2e — Playwright e2e suite
 
-## Status: 5 files / 15 cases, wired into CI
+## Status: 6 files / 20 cases, wired into CI
 
 The browser layer is no longer empty: deterministic layout-contract cases
 drive the real webui through the FastAPI mock backend, and the
@@ -20,6 +20,13 @@ within hours).
   shell one-for-one), short sections keep their bounded dead band, long
   ones scroll the pane only, and the rail entries never crush while the
   rail scrolls.
+- `test_settings_controls.py` — the shared stats-prefs row contract
+  (1440/1024/900/768, both the overlay-content and stats sections: every
+  segmented strip keeps all options visible and every control lane stays
+  flush right without overlapping its description), the bounded columns
+  strip (four-card edge flush, 9rem per-card floor, 768px scroll, drag
+  edge auto-scroll to the hidden fifth slot), and the calibration readout
+  rows (merged chips clear of the pinned edit lane at 1440 and 768).
 - `test_results_layout.py` — the post-battle window's frames.
 - `test_chat_layout.py` — the chat frame.
 - `test_live_roster.py` — the live roster surfaces (5 cases).
