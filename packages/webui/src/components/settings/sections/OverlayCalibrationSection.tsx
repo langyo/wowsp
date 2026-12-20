@@ -627,9 +627,14 @@ export default defineComponent({
             {parts.map((part, index) => (
               <Fragment key={index}>
                 {index > 0 ? (
-                  <span class="calib-sec__tag-sep" aria-hidden="true">
-                    ·
-                  </span>
+                  <>
+                    <span class="calib-sec__tag-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    {/* The dot is visual only; assistive tech gets the
+                        pair boundary as a real (clipped) comma. */}
+                    <span class="calib-sec__tag-boundary">, </span>
+                  </>
                 ) : null}
                 <span class="calib-sec__tag-label">{part.label}</span>
                 <span class="calib-sec__tag-value">{part.value}</span>

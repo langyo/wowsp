@@ -77,10 +77,12 @@
 .overlay-columns__track .hk-draggable-list[data-axis="horizontal"] .hk-draggable-list-item {
   flex: 1 0 auto;
   min-width: 9rem;
-  /* Touch: swiping the card BODY pans the strip; the primitive's grip
+  /* Touch: a horizontal swipe on the card BODY pans the strip while a
+     vertical swipe still scrolls the settings pane (pan-x alone swallowed
+     vertical gestures that began on the card band). The primitive's grip
      lane keeps its own touch-action:none, so reordering from the grip
      still works on the same device. */
-  touch-action: pan-x;
+  touch-action: pan-x pan-y;
 }
 
 /* The card face rides the primitive's row slot: the sheet paints every
