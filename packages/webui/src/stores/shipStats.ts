@@ -5,6 +5,8 @@ import { api, type PlayerShipStats, type ShipStatsHistoryPoint, type ShipStatsPr
 import { prAlgoForRequest } from "@/stores/statsPrefs";
 import { useStatsQueryStore, type StatsQueryMessage } from "@/stores/statsQuery";
 import { useUpstreamHealthStore } from "@/stores/upstreamHealth";
+import { docsCacheOnly } from "@/utils/docsCacheMode";
+import { prProxyFromWinrate } from "@/utils/shipStatsScope";
 
 /** Per-player per-ship stats store. Wraps `lookup_player_ship_stats` with an
  *  in-memory cache keyed by `${realm}_${accountId}`. The Rust layer also
@@ -109,6 +111,33 @@ export const useShipStatsStore = defineStore("shipStats", () => {
     }
   }
 
+  /** Hydrate one player's per-ship rows from the persisted `ship-stats/`
+   *  cache — the cache-only path used by the docs screenshot rig. The
+   *  backend keeps that file as the offline fallback; docs mode reads it
+   *  directly (filtering zero-battle rows exactly like `load()`) so no WG
+   *  round-trip can turn a pass into a wall of em dashes. */
+  async function loadCached(accountId: number, realm: string): Promise<PlayerShipStats[]> {
+    const k = key(realm, accountId);
+    const raw = await api.appdataRead(`ship-stats/${k}.json`);
+    if (raw == null) throw new Error(`docs cache: no ship-stats snapshot for ${k}`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      throw new Error(`docs cache: unreadable ship-stats snapshot for ${k}`);
+    }
+    const rows = Array.isArray(parsed) ? (parsed as PlayerShipStats[]) : [];
+    const fresh = rows.filter((s) => s.battles > 0);
+    if (fresh.length === 0) throw new Error(`docs cache: empty ship-stats snapshot for ${k}`);
+    // The stored `pr` was derived under whatever caliber the writer had
+    // selected; re-derive the default winrate proxy so a dev machine on
+    // "expected" cannot mix algorithms into the docs set.
+    for (const row of fresh) row.pr = prProxyFromWinrate(row.winrate);
+    cache.value.set(k, fresh);
+    fetchedAt.value.set(k, Date.now());
+    return fresh;
+  }
+
   /** Look up a player's per-ship stats. By default always re-fetches (the
    *  player may have played new battles) but falls back to cache on network
    *  failure. `ttlMs` opts into serving a cached result younger than the
@@ -122,6 +151,17 @@ export const useShipStatsStore = defineStore("shipStats", () => {
     opts: { ttlMs?: number } = {},
   ): Promise<PlayerShipStats[]> {
     const k = key(realm, accountId);
+    // Docs screenshot mode: only the app's own disk cache may answer —
+    // never re-query the WG API for a gallery pass (see docsCacheMode.ts).
+    if (docsCacheOnly()) {
+      try {
+        error.value = null;
+        return await loadCached(accountId, realm);
+      } catch (e) {
+        error.value = (e as Error).message;
+        throw e;
+      }
+    }
     const { ttlMs = 0 } = opts;
     // Fast path (read-only, never queues).
     const cached = cache.value.get(k);
@@ -193,6 +233,7 @@ export const useShipStatsStore = defineStore("shipStats", () => {
     slowStreams,
     anySlowStream,
     load,
+    loadCached,
     loadHistory,
     getShip,
     applyProgress,

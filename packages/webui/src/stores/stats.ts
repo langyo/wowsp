@@ -6,6 +6,7 @@ import { LookupError, type LookupErrorPayload } from "@/transport/types";
 import { prAlgoForRequest } from "@/stores/statsPrefs";
 import { useStatsQueryStore, type StatsQueryMessage } from "@/stores/statsQuery";
 import { useUpstreamHealthStore } from "@/stores/upstreamHealth";
+import { docsCacheOnly } from "@/utils/docsCacheMode";
 
 /** Persisted-cache envelope for one player's stats (AppData). Old caches
  *  written before this envelope existed are plain PlayerStats JSON — the
@@ -227,6 +228,46 @@ export const useStatsStore = defineStore("stats", () => {
     return Date.now() - ts < ttlMs ? cached : null;
   }
 
+  /** Cache-only lookup for the docs screenshot rig (`docsCacheOnly()`).
+   *  Resolves the nickname through the persisted index and returns the
+   *  cached snapshot without touching the network. Throws when the cache has
+   *  no snapshot, so a misconfigured capture fails loudly instead of
+   *  publishing a wall of em dashes and a 过街老鼠 seal. */
+  async function docsCachedLookup(nickname: string, realm: string): Promise<PlayerStats> {
+    const nickKey = indexKey(realm, nickname);
+    let accountId = index.value.get(nickKey);
+    if (accountId == null && /^\d+$/.test(nickname.trim())) {
+      accountId = Number(nickname.trim());
+    }
+    if (accountId == null) {
+      const fallback = [...cache.value.entries()].find(
+        ([, s]) => s.realm === realm && s.name.toLowerCase() === nickname.trim().toLowerCase(),
+      );
+      if (fallback) {
+        if (fallback[1].hidden || !(fallback[1].battles != null && fallback[1].battles > 0)) {
+          throw new Error(`docs cache: unusable snapshot for ${fallback[0]}`);
+        }
+        return fallback[1];
+      }
+      throw new Error(`docs cache: no account id for ${realm}/${nickname}`);
+    }
+    const cached =
+      cache.value.get(cacheKey(realm, accountId)) ?? (await readCacheFile(realm, accountId));
+    if (!cached) {
+      throw new Error(`docs cache: no stats snapshot for ${realm}_${accountId}`);
+    }
+    // A snapshot saved during one of the endpoint's hidden-profile flips must
+    // never render: the whole point of this mode is to keep 过街老鼠 out of the
+    // docs. Fail loudly and let the rig preflight/capture gate stop the run.
+    if (cached.hidden || !(cached.battles != null && cached.battles > 0)) {
+      throw new Error(
+        `docs cache: unusable snapshot for ${realm}_${accountId} ` +
+          `(hidden=${cached.hidden}, battles=${cached.battles ?? "null"})`,
+      );
+    }
+    return cached;
+  }
+
   /** Look up a player's stats.
    *
    *  `force: true` always hits the WG API (explicit user queries, own
@@ -252,6 +293,9 @@ export const useStatsStore = defineStore("stats", () => {
     lookupError.value = null;
     try {
       if (index.value.size === 0) await readIndex();
+      // Docs screenshot mode: only the app's own disk cache may answer —
+      // never re-query the WG API for a gallery pass (see docsCacheMode.ts).
+      if (docsCacheOnly()) return await docsCachedLookup(nickname, realm);
       // Fast path (read-only, never queues): answer from cache.
       if (!force) {
         const cached = await cachedWithinTtl(nickname, realm, ttlMs);

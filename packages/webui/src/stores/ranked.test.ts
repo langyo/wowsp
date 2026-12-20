@@ -10,6 +10,7 @@ import {
   type RankedSeasonStats,
   type RankedShipSeasonStats,
 } from "@/api";
+import { DOCS_CACHE_ONLY_KEY } from "@/utils/docsCacheMode";
 import { useRankedStore } from "./ranked";
 
 vi.mock("@/api", () => ({
@@ -189,5 +190,23 @@ describe("ranked store ship-slot ttl guard", () => {
 
     expect(api.getRankedShipStats).toHaveBeenCalledTimes(2);
     expect(store.shipsError).toBeNull();
+  });
+});
+
+describe("ranked store docs cache mode", () => {
+  it("skips the live API and leaves the ranked slot empty", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    try {
+      const store = useRankedStore();
+      await store.load(101, "asia");
+      await store.loadShips(101, "asia");
+
+      expect(api.getRankedStats).not.toHaveBeenCalled();
+      expect(api.getRankedShipStats).not.toHaveBeenCalled();
+      expect(store.seasons).toEqual([]);
+      expect(store.shipSeasons).toEqual([]);
+    } finally {
+      localStorage.clear();
+    }
   });
 });

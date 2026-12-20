@@ -149,11 +149,13 @@ export default defineComponent({
     click: (_e: MouseEvent) => true,
   },
   setup(props, { attrs, emit, slots }) {
-    // Capture the slot fns once: TS loses the truthiness narrowing inside
-    // the render closures, and the slots object may be replaced per render.
-    const iconSlot = slots.icon;
-    const defaultSlot = slots.default;
     return () => {
+      // Read the slot fns PER RENDER. Capturing them once at setup froze the
+      // children a parent computed eagerly into the slot (the Resources
+      // count pill kept the initial "0 total" after the catalog loaded — a
+      // fresh slot fn each parent render is what makes it update).
+      const iconSlot = slots.icon;
+      const defaultSlot = slots.default;
       const { class: hostClass, ...rest } = attrs as {
         class?: unknown;
         [key: string]: unknown;
