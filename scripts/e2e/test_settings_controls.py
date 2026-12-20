@@ -154,12 +154,14 @@ ROW_LAYOUT_JS = r"""
   const pane = document.querySelector('.hk-modal-content.hk-settings-host .hk-settings__pane');
   const clippedTabs = [...pane.querySelectorAll('.stats-prefs__row .hk-tabs')].map((tabs) => {
     const viewport = tabs.querySelector('.hk-scroll-container-viewport');
+    if (!viewport) return {text: tabs.textContent, missingViewport: true, clientWidth: 0, scrollWidth: 0};
     return {
       text: tabs.textContent,
-      clientWidth: viewport ? viewport.clientWidth : 0,
-      scrollWidth: viewport ? viewport.scrollWidth : 0,
+      missingViewport: false,
+      clientWidth: viewport.clientWidth,
+      scrollWidth: viewport.scrollWidth,
     };
-  }).filter((tab) => tab.scrollWidth > tab.clientWidth + 1);
+  }).filter((tab) => tab.missingViewport || tab.scrollWidth > tab.clientWidth + 1);
   const rows = [...pane.querySelectorAll('.stats-prefs__row')].map((row) => {
     const text = row.querySelector('.stats-prefs__row-text');
     const control = row.children.length > 1 ? row.children[1] : null;
@@ -306,6 +308,12 @@ def test_five_column_drag_autoscrolls_to_the_hidden_end(
     until the off-screen fifth slot becomes the drop target (the primitive's
     midpoint walk is re-run after each scroll step)."""
     _open_section(page, vite_base_url, prefs=FIVE_COLUMNS)
+    # 768 matters: at 1440 the untouched pointer already sits before the
+    # fifth midpoint, so the committed order would look right even without
+    # re-running the midpoint walk. At 768 the unscrolled drop is index 3;
+    # only the synthetic pointermove after each auto-scroll step reaches 4.
+    page.set_viewport_size({"width": 768, "height": 900})
+    _settle_layout(page)
     # The pane scrolls the settings card; a pointer gesture must land on the
     # visible strip, not at an offscreen layout coordinate.
     page.locator(".overlay-columns").scroll_into_view_if_needed()
@@ -320,6 +328,9 @@ def test_five_column_drag_autoscrolls_to_the_hidden_end(
           return { x: hr.left + hr.width / 2, y: hr.top + hr.height / 2, right: vr.right };
         }"""
     )
+    assert page.evaluate(
+        "() => document.querySelector('.overlay-columns__track > .hk-scroll-container-viewport').scrollLeft"
+    ) == 0
     page.mouse.move(points["x"], points["y"])
     page.mouse.down()
     page.mouse.move(points["x"] + 12, points["y"], steps=3)
