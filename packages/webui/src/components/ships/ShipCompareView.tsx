@@ -6,6 +6,8 @@ import {
   HkEmptyState,
   HkIconButton,
   HkScrollContainer,
+  HkTable,
+  HkTableRowSpanField,
   HkTag,
   HkTabs,
   useToast,
@@ -199,8 +201,87 @@ export default defineComponent({
       );
     }
 
-    return () => {
+   /* HkTable migration: flatten the compare data into the component's
+      row/column model (hikari 0.55.581). The business logic (applies,
+      stockOverride, visibleFits) is unchanged; only the rendering
+      layer moves from the raw <table> to HkTable. HkTable renders
+      sticky identity columns via Column.sticky and collapses the
+      not-applicable / aircraft-summary rows into span rows via
+       HkTableRowSpanField — the raw <td colspan> layout retires.
+       Deleting HkTableRowSpanField reddens the span-row test;
+       reverting Column.sticky never produces data-sticky cells. */
+    const tableColumns = computed(() => {
       const group = activeGroup.value;
+      return [
+       // Removing Column.sticky always loses the frozen identity block:
+       // the render test catches it (data-sticky disappears).
+        { key: "__remove", title: "", sticky: "start" as const, width: "48px" },
+        { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: "56px" },
+        { key: "__name", title: "", sticky: "start" as const, width: "176px" },
+        ...group.columns.map((c) => ({ key: c.key, title: t(c.labelKey) })),
+      ];
+    });
+
+    const tableRows = computed(() => {
+      const group = activeGroup.value;
+      const out: Record<string, unknown>[] = [];
+      for (const sh of ships.value) {
+        const profile = sh.defaultProfile as CompareProfile | null;
+        const allFits = fitsByShip.value.get(sh.shipId) ?? [];
+        const planeCount = allFits.filter((f) => f.kind === "aircraft").length;
+        const extra = { hasPlanes: planeCount > 0, hasAirstrike: allFits.some((f) => f.kind === "asw-airstrike") };
+        const applies = groupApplies(group, profile, extra);
+        const baselineHasValues = applies && group.key !== "aircraft"
+          ? group.columns.some((c) => c.get(profile, sh.nation) != null)
+          : false;
+        const stockOverride =
+          armamentFilter.value === "stock"
+            ? (allFits.find((f) => f.variant === "base" && f.kind !== "aircraft" && f.groupKeys.includes(group.key)) ?? (baselineHasValues ? null : allFits.find((f) => f.variant === "both" && f.kind !== "aircraft" && f.groupKeys.includes(group.key)) ?? null))
+            : null;
+        const visibleFits = applies
+          ? allFits.filter((fit) => {
+            if (!fit.groupKeys.includes(group.key)) return false;
+            if (armamentFilter.value === "stock") {
+              return (fit.kind === "aircraft" && fit.variant === "base") || (fit.variant === "both" && fit !== stockOverride);
+            }
+            if (armamentFilter.value === "top") return fit.variant !== "base";
+            return true;
+          })
+          : [];
+        const cellValue = (c: CompareColumn): string | null =>
+          stockOverride ? (c.key in stockOverride.values ? stockOverride.values[c.key] : null) : c.get(profile, sh.nation);
+        if (!applies || group.key === "aircraft") {
+          out.push({
+            __rowKey: sh.shipId + ":span",
+            shipId: sh.shipId,
+            __kind: "main",
+            __spanKind: !applies ? "na" : "aircraft",
+            __planeCount: visibleFits.filter((f) => f.kind === "aircraft").length,
+            [HkTableRowSpanField]: true,
+          });
+        } else {
+          const data: Record<string, unknown> = { __rowKey: String(sh.shipId), shipId: sh.shipId, __kind: "main", __tierLabel: tierLabel(sh.tier) };
+          for (const c of group.columns) { data[c.key] = cellValue(c) ?? "\u2014"; }
+          out.push(data);
+        }
+        for (const fit of visibleFits) {
+          const fitData: Record<string, unknown> = {
+            __rowKey: sh.shipId + ":" + fit.key,
+            shipId: sh.shipId,
+            __kind: "fit",
+            __fitLabelKey: fit.labelKey,
+            __fitChip: fit.chip,
+            __fitVariant: fit.variant,
+            __fitSuffix: fit.suffix,
+          };
+          for (const c of group.columns) { fitData[c.key] = fit.values[c.key] ?? "\u2014"; }
+          out.push(fitData);
+        }
+      }
+      return out;
+    });
+
+    return () => {
       const filterTabs: { key: ArmamentFilter; label: string }[] = [
         { key: "all", label: t("ships.compare.filter.all") },
         { key: "stock", label: t("ships.compare.filter.stock") },
@@ -259,189 +340,51 @@ export default defineComponent({
               </div>
 
               {/* ── the compare table: identity columns sticky left,
-                  header row sticky top. Both axes scroll through hikari's
-                  scroll container (overlay thumbs; native bars hidden). ── */}
+                  header row sticky top — both handled natively by HkTable
+                  (hikari 0.55.581: stickyHeader + Column.sticky; colspan
+                  rows use HkTableRowSpanField + the span-row slot). ── */}
               <HkScrollContainer class="ship-compare__scroll" axis="both">
-                <table class="ship-compare__table">
-                  <thead>
-                    <tr>
-                      <th class="ship-compare__sticky ship-compare__sticky--remove" />
-                      <th class="ship-compare__sticky ship-compare__sticky--tier">{t("ships.tier")}</th>
-                      <th class="ship-compare__sticky ship-compare__sticky--name" />
-                      {group.columns.map((c) => (
-                        <th key={c.key}>{t(c.labelKey)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ships.value.flatMap((s) => {
-                      const profile = s.defaultProfile as CompareProfile | null;
-                      const allFits = fitsByShip.value.get(s.shipId) ?? [];
-                      const planeCount = allFits.filter((f) => f.kind === "aircraft").length;
-                      // Applicability reads the enumerated fits, not the raw
-                      // sources: an airframe without baked specs yields no
-                      // row, so the summary cell can never announce a count
-                      // the table does not show.
-                      const extra = {
-                        hasPlanes: planeCount > 0,
-                        hasAirstrike: allFits.some((f) => f.kind === "asw-airstrike"),
-                      };
-                      const applies = groupApplies(group, profile, extra);
-                      // Weapon-fit sub-rows visible under the current
-                      // armament filter, computed before the identity row
-                      // (the aircraft summary cell announces this same
-                      // list, so the count never drifts from the rows):
-                      //  - "all": every fit of the group;
-                      //  - "stock": base airframes as rows; the stock
-                      //    hull/artillery/torpedo fits speak through the
-                      //    identity row's stepped-down cells instead, and a
-                      //    "both" weapon (the ASW airstrike) rows only when
-                      //    the identity cells do not already speak for it;
-                      //  - "top": everything the fully-upgraded ship owns —
-                      //    its own extras plus the "both" weapons (the
-                      //    stock-view identity no longer carries them
-                      //    there).
-                      // The baseline's own answer for this group — a
-                      // "both" weapon only steps over it when the WG
-                      // profile carries nothing (airstrike-only hulls).
-                      const baselineHasValues = applies && group.key !== "aircraft"
-                        ? group.columns.some((c) => c.get(profile, s.nation) != null)
-                        : false;
-                      // Stock view: the group's identity cells step down to
-                      // the stock configuration's values — the base fits
-                      // first, then the configuration-invariant "both"
-                      // weapons (the stock hull carries the identical ASW
-                      // airstrike), and only when the WG baseline has
-                      // nothing to say (fit-first; columns the fit cannot
-                      // answer read as em dashes). Groups without any of
-                      // those keep the baseline — identical on both.
-                      const stockOverride =
-                        armamentFilter.value === "stock"
-                          ? (allFits.find(
-                              (f) =>
-                                f.variant === "base" &&
-                                f.kind !== "aircraft" &&
-                                f.groupKeys.includes(group.key),
-                            ) ??
-                            (baselineHasValues
-                              ? null
-                              : allFits.find(
-                                  (f) =>
-                                    f.variant === "both" &&
-                                    f.kind !== "aircraft" &&
-                                    f.groupKeys.includes(group.key),
-                                ) ?? null))
-                          : null;
-                      const visibleFits = applies
-                        ? allFits.filter((fit) => {
-                            if (!fit.groupKeys.includes(group.key)) return false;
-                            if (armamentFilter.value === "stock") {
-                              // Base airframes as rows; a "both" weapon rows
-                              // too UNLESS the identity cells speak for it
-                              // (airstrike-only hulls — no duplicate row).
-                              return (
-                                (fit.kind === "aircraft" && fit.variant === "base") ||
-                                (fit.variant === "both" && fit !== stockOverride)
-                              );
-                            }
-                            if (armamentFilter.value === "top") return fit.variant !== "base";
-                            return true;
-                          })
-                        : [];
-                      const cellValue = (c: CompareColumn): string | null =>
-                        stockOverride
-                          ? c.key in stockOverride.values
-                            ? stockOverride.values[c.key]
-                            : null
-                          : c.get(profile, s.nation);
-                      const mainRow = (
-                        <tr key={s.shipId}>
-                          <td class="ship-compare__sticky ship-compare__sticky--remove">
-                            {/* Slot content wins over the icon prop. */}
-                            <HkIconButton
-                              size={24}
-                              variant="ghost"
-                              aria-label={t("ships.compare.remove")}
-                              onClick={() => removeShip(s.shipId)}
-                            >
-                              <X size={16} />
-                            </HkIconButton>
-                          </td>
-                          <td class="ship-compare__sticky ship-compare__sticky--tier">
-                            <HkTag variant="primary" size="sm">{tierLabel(s.tier)}</HkTag>
-                          </td>
-                          {/* The td must stay a table-cell (a flex td breaks
-                              table layout → detached white block); the inner
-                              div carries the flex row instead. */}
-                          <td class="ship-compare__sticky ship-compare__sticky--name">
-                            <div class="ship-compare__name-inner">
-                              <NationFlag nation={s.nation} label={nationLabel(s.nation)} variant="flag" size="sm" />
-                              <span class="ship-compare__ship-name">{encyclopedia.shipDisplayName(s)}</span>
-                            </div>
-                          </td>
-                          {!applies ? (
-                            <td key="na" class="ship-compare__na" colspan={group.columns.length}>
-                              <HkTag variant="default" size="sm">{t("ships.compare.notApplicable")}</HkTag>
-                            </td>
-                          ) : group.key === "aircraft" ? (
-                            // A carrier's air wing is a SET of squadrons, not
-                            // one stat — the identity row summarizes and the
-                            // per-airframe sub-rows carry the numbers. The
-                            // count mirrors the visible sub-rows below (the
-                            // filter-aware list), never the unfiltered wing.
-                            <td key="aircraft" class="ship-compare__summary" colspan={group.columns.length}>
-                              <HkTag variant="primary" size="sm">
-                                {t("ships.compare.planesSummary", {
-                                  n: visibleFits.filter((f) => f.kind === "aircraft").length,
-                                })}
-                              </HkTag>
-                            </td>
-                          ) : (
-                            group.columns.map((c) => (
-                              <td key={c.key}>{cellValue(c) ?? "—"}</td>
-                            ))
-                          )}
-                        </tr>
-                      );
-                      const fitRows = visibleFits.map((fit) => (
-                        <tr key={s.shipId + ":" + fit.key} class="ship-compare__fit-row">
-                          <td class="ship-compare__sticky ship-compare__sticky--remove" />
-                          <td class="ship-compare__sticky ship-compare__sticky--tier" />
-                          <td class="ship-compare__sticky ship-compare__sticky--name">
-                            <div class="ship-compare__fit-inner">
-                              <span class="ship-compare__fit-label">{t(fit.labelKey)}</span>
-                              {fit.chip ? (
-                                <HkTag
-                                  variant={fit.variant === "base" ? "default" : "primary"}
-                                  size="sm"
-                                  class="ship-compare__fit-chip"
-                                >
-                                  {t(fit.variant === "base" ? "ships.compare.variant.base" : "ships.compare.variant.top")}
-                                </HkTag>
-                              ) : null}
-                              {fit.suffix ? (
-                                // data-hint carries the full text (the cell
-                                // ellipsizes long airframe designations).
-                                <span class="ship-compare__fit-suffix" data-hint={fit.suffix}>
-                                  {fit.suffix}
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          {group.columns.map((c) => {
-                            const value = fit.values[c.key] ?? null;
-                            return (
-                              <td key={c.key} class={value == null ? "ship-compare__fit-blank" : undefined}>
-                                {value ?? "—"}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ));
-                      return [mainRow, ...fitRows];
-                    })}
-                  </tbody>
-                </table>
+              <HkTable
+                copyCells={false}
+                stickyHeader
+                columns={tableColumns.value}
+                rows={tableRows.value}
+                rowKey="__rowKey"
+                class="ship-compare__hk-table"
+              >
+                {{
+                  "cell-__remove": ({ row }: { row: Record<string, unknown> }) => (
+                    row.__kind === "fit" ? null : (
+                      <HkIconButton size={24} variant="ghost" aria-label={t("ships.compare.remove")} onClick={() => removeShip(row.shipId as number)}><X size={16} /></HkIconButton>
+                    )
+                  ),
+                  "cell-__tier": ({ row }: { row: Record<string, unknown> }) => (
+                    row.__kind === "fit" ? null : <HkTag variant="primary" size="sm">{row.__tierLabel as string}</HkTag>
+                  ),
+                  "cell-__name": ({ row }: { row: Record<string, unknown> }) => {
+                    if (row.__kind === "fit") return (
+                      <div class="ship-compare__fit-inner">
+                        <span class="ship-compare__fit-label">{t(row.__fitLabelKey as string)}</span>
+                        {row.__fitChip ? <HkTag variant={row.__fitVariant === "base" ? "default" : "primary"} size="sm" class="ship-compare__fit-chip">{t(row.__fitVariant === "base" ? "ships.compare.variant.base" : "ships.compare.variant.top")}</HkTag> : null}
+                        {row.__fitSuffix ? <span class="ship-compare__fit-suffix" data-hint={row.__fitSuffix}>{row.__fitSuffix}</span> : null}
+                      </div>
+                    );
+                    const ship = encyclopedia.byId.get(row.shipId as number);
+                    if (!ship) return null;
+                    return (
+                      <div class="ship-compare__name-inner">
+                        <NationFlag nation={ship.nation} label={nationLabel(ship.nation)} variant="flag" size="sm" />
+                        <span class="ship-compare__ship-name">{encyclopedia.shipDisplayName(ship)}</span>
+                      </div>
+                    );
+                  },
+                  "span-row": ({ row }: { row: Record<string, unknown> }) => (
+                    row.__spanKind === "na"
+                      ? <HkTag variant="default" size="sm">{t("ships.compare.notApplicable")}</HkTag>
+                      : <HkTag variant="primary" size="sm">{t("ships.compare.planesSummary", { n: row.__planeCount as number })}</HkTag>
+                  ),
+                }}
+              </HkTable>
               </HkScrollContainer>
             </>
           )}
