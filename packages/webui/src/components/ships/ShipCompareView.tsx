@@ -201,10 +201,13 @@ export default defineComponent({
       );
     }
 
-    /* HkTable migration: flatten the compare data into the component's
-       row/column model (hikari 0.55.581). The business logic (applies,
-       stockOverride, visibleFits) is unchanged; only the rendering
-       layer moves from the raw <table> to HkTable. */
+   /* HkTable migration: flatten the compare data into the component's
+      row/column model (hikari 0.55.581). The business logic (applies,
+      stockOverride, visibleFits) is unchanged; only the rendering
+       layer moves from the raw <table> to HkTable. HkTable renders
+       sticky identity columns via Column.sticky and collapses the
+       not-applicable / aircraft-summary rows into span rows via
+       HkTableRowSpanField — the raw <td colspan> layout retires. */
     const tableColumns = computed(() => {
       const group = activeGroup.value;
       return [
