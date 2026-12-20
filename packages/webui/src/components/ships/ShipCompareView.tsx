@@ -206,17 +206,15 @@ export default defineComponent({
        stockOverride, visibleFits) is unchanged; only the rendering
        layer moves from the raw <table> to HkTable. */
     const tableColumns = computed(() => {
-      const group = activeGroup.value;
       return [
-        { key: "__remove", title: "", headerLabel: "", sticky: "start" as const, width: "44px" },
+        { key: "__remove", title: "", sticky: "start" as const, width: "48px" },
         { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: "56px" },
-        { key: "__name", title: "", headerLabel: "", sticky: "start" as const, width: "176px" },
+        { key: "__name", title: "", sticky: "start" as const, width: "176px" },
         ...group.columns.map((c) => ({ key: c.key, title: t(c.labelKey) })),
       ];
     });
 
     const tableRows = computed(() => {
-      const group = activeGroup.value;
       const out: Record<string, unknown>[] = [];
       for (const sh of ships.value) {
         const profile = sh.defaultProfile as CompareProfile | null;
@@ -275,7 +273,6 @@ export default defineComponent({
     });
 
     return () => {
-      const group = activeGroup.value;
       const filterTabs: { key: ArmamentFilter; label: string }[] = [
         { key: "all", label: t("ships.compare.filter.all") },
         { key: "stock", label: t("ships.compare.filter.stock") },
