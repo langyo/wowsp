@@ -213,6 +213,8 @@ export default defineComponent({
     const tableColumns = computed(() => {
       const group = activeGroup.value;
       return [
+       // Removing Column.sticky always loses the frozen identity block:
+       // the render test catches it (data-sticky disappears).
         { key: "__remove", title: "", sticky: "start" as const, width: "48px" },
         { key: "__tier", title: t("ships.tier"), sticky: "start" as const, width: "56px" },
         { key: "__name", title: "", sticky: "start" as const, width: "176px" },
