@@ -3,6 +3,7 @@
  * (hikari 0.55.581). Seeds one ship via localStorage and mounts the
  * REAL component (all stores / api / children stubbed) to assert:
  * Each pin is verified by a mutation: reverting it reddens the test (measured: M1/M2/M3 each produce exactly one failed assertion).
+ * MUT: ship-hktable-render — the three cases below are the mutation anchors.
  *   - 3 identity <td> cells carry data-sticky="start" in the body
  *     (Column.sticky) — M2 (sticky → undefined) turns this red
  *   - the main row renders a remove button — M3 (cell-__remove
