@@ -5,6 +5,7 @@
  * the app classes only ADD faces/tones/radius, interactive wraps a real
  * button around the face, and attrs fall through to the right element.
  */
+import { defineComponent } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 
@@ -104,6 +105,28 @@ describe("AppTag", () => {
       slots: { default: () => "标签" },
     });
     expect(wrapper.find("button.app-tag-btn button").exists()).toBe(false);
+  });
+
+  it("re-renders slot children when parent state changes", async () => {
+    // Regression: the Resources count pill froze at its first value because
+    // AppTag captured the slot fn at setup time. The child MUST be an eager
+    // call expression (as `t("resources.countLine", {count})` is in
+    // ResourcesView): that compiles to a precomputed value wrapped in a
+    // fresh slot closure. A plain lazy template literal would re-read
+    // this.count inside the old closure and pass even on the pre-fix code.
+    const countLine = (n: number) => `${n} total`;
+    const Parent = defineComponent({
+      data: () => ({ count: 0 }),
+      render() {
+        return <AppTag>{countLine(this.count)}</AppTag>;
+      },
+    });
+    const wrapper = mount(Parent);
+    expect(wrapper.text()).toContain("0 total");
+
+    await wrapper.setData({ count: 123 });
+
+    expect(wrapper.text()).toContain("123 total");
   });
 
   it("renders the icon slot through hikari's icon anatomy", () => {

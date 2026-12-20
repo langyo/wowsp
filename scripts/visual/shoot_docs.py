@@ -30,13 +30,23 @@ Waiting is deterministic AND data-aware: /eval is fire-and-forget, so this
 script runs a tiny local HTTP listener and evals in-page pollers that ping
 it once a DOM readiness condition becomes true (see Signals.wait_for). The
 conditions for the request-backed views require the DATA, not just the
-shell — the dashboard waits for its per-ship section (fed by the WG API
-round-trips; the cached cold-start frame alone is not enough), the player
-lookup waits for a resolved career card WITH ship rows and no pending row,
-the mod hub waits for catalog rows (a network fetch) before selecting one,
-and the replay waits for the parsed 3D stage instead of a blind sleep. A
-view that never fills in still falls back to a plain capture once the
-timeout expires, and the log says so.
+shell — the dashboard waits for its per-ship section and the class/nation
+donuts, the player lookup waits for a resolved career card WITH ship rows
+and no pending row, the mod hub waits for catalog rows (a network fetch)
+before selecting one, and the replay waits for the parsed 3D stage instead
+of a blind sleep.
+
+Stats data comes from the app's own on-disk caches by default (the
+`stats-cache/` career envelope + `ship-stats/` rows that normal app use
+writes), not from live WG API round-trips. That matters: the profile
+endpoint intermittently answers a partial payload (hidden=true), which
+renders em dashes and — in zh locales — the 过街老鼠 seal; the 2026-12-13
+run shipped four such locales. Cache-backed capture is deterministic, fast
+and shows real data. Warm the cache by opening the dashboard once in the
+app; `--live-stats` restores the old live-query behaviour. A frame that
+fails its data gate is REFUSED (its raw PNG may exist, but it is never
+converted into docs/<lang>/screenshots and the run exits 1 without running
+the conversion pass), so a partial gallery cannot masquerade as a refresh.
 
 The raw PNGs land in %APPDATA%/WoWSP/screenshots/; this script then converts
 them to WebP under docs/<lang>/screenshots/.
@@ -46,7 +56,10 @@ Prerequisites:
            WOWSP_CDP_PORT=9223 cargo tauri dev --features test-harness
        (PowerShell: $env:WOWSP_CDP_PORT=9223; then the same cargo command.)
     2. A game install with replays + a bound account (the real dev
-       appdata) so the views render meaningful data.
+       appdata) so the views render meaningful data. The stats views also
+       need a warm on-disk cache: open the dashboard normally once
+       (`stats-cache/<realm>_<accountId>.json` and
+       `ship-stats/<realm>_<accountId>.json`).
     3. Pillow for the WebP conversion step (scripts/requirements.txt), and
        the `websockets` package for CDP.
 
@@ -57,6 +70,7 @@ Usage (from the repo root):
     python scripts/visual/shoot_docs.py --viewport 1440x900 --dpr 2
     python scripts/visual/shoot_docs.py --skip-capture      # convert only
     python scripts/visual/shoot_docs.py --skip-convert      # capture only
+    python scripts/visual/shoot_docs.py --live-stats        # query WG live (old mode)
 """
 from __future__ import annotations
 
@@ -74,6 +88,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 from driver import WowspDriver, raw_screenshot_dir as raw_capture_dir  # noqa: E402
 
 # ── capture plan ────────────────────────────────────────────────────────
+
+# The sidebar's first link carries `nav.dashboard` — a localized visible
+# sentinel. `document.documentElement.lang` alone is not proof the message
+# bundles loaded (the 2026-12-13 fr light set shipped Spanish UI while the
+# session believed it had switched), so switch_session waits for BOTH.
+LOCALE_SENTINELS: dict[str, str] = {
+    "en-US": "My stats",
+    "zh-CN": "我的水表",
+    "zh-TW": "我的水表",
+    "ja-JP": "マイ戦績",
+    "ko-KR": "내 전적",
+    "ru-RU": "Моя статистика",
+    "fr-FR": "Mes statistiques",
+    "es-ES": "Mis estadísticas",
+}
 
 # app UI locale → docs language folder it feeds.
 LOCALES: dict[str, str] = {
@@ -96,18 +125,22 @@ THEMES: list[tuple[str, str, str]] = [
     ("dark", ".dark", "dark"),
 ]
 
-# A career card carrying REAL numbers rather than em dashes. `hidden_profile`
-# is the same flag the app derives when the WG payload has no statistics.pvp,
-# and the endpoint flips between a full and a partial payload several times a
-# minute — so the stats views use this as a quality gate: re-issue the view
-# until a full payload lands (bounded), instead of shipping a card of dashes
-# or waiting indefinitely on a broken endpoint.
+# A career card carrying REAL numbers rather than em dashes, without the
+# hidden-profile danger tag or the 过街老鼠 seal. The cached snapshot the docs
+# run serves is validated non-hidden by the stores themselves (and again by
+# preflight_docs_cache), so this is the in-page belt-and-braces gate: a bad
+# frame is refused rather than retried for minutes and shipped anyway.
 CAREER_DATA = (
     "(function(){"
+    # A hidden / partial WG payload renders the danger badge and, in zh
+    # locales, the 过街老鼠 verdict seal. Neither belongs in the docs set.
     "if(document.querySelector('.stats-card .hk-tag--danger'))return false;"
+    "if(document.querySelector('.stats-card__stamp[aria-label=\"过街老鼠\"]'))return false;"
     "var n=document.querySelector('.stats-card__battles-total');"
     "if(!n)return false;"
     "var t=(n.textContent||'').replace(/[^0-9]/g,'');"
+    "var wr=document.querySelector('.stats-card__wr');"
+    "if(!wr || (wr.textContent||'').trim()==='—')return false;"
     "return t.length>0 && Number(t)>0;"
     "})()"
 )
@@ -126,20 +159,18 @@ CAREER_DATA = (
 #              result landed).
 #   settle     extra seconds after post_ready (3D streaming etc.).
 #   timeout    readiness budget (generous: cold locale loads compile Vite
-#              chunks and the WG API round-trips run ~6 s each).
+#              chunks; stats come from the cache, so this is usually fast).
 VIEWS: list[dict] = [
     # .dash-ship-table__row is the REAL data signal: the content shell, the
     # KPI card and the section wrappers all render (with an empty note)
-    # before the WG round-trips land — a shell-only condition matches a
+    # before the store data lands — a shell-only condition matches a
     # "0 ships · 0 battles" frame. A table row only exists with loaded
     # ships, and the donut proves the distribution block drew.
     #
-    # NOTE on the career card: its battle total is a BETTER signal than the
-    # ship lists (they come from different requests), but it is not always
-    # obtainable — a privacy-hidden profile, or a WG endpoint outage, leaves
-    # the card at "—" while the ship lists still render. That is why it is a
-    # QUALITY gate (retry until the payload is full) rather than a readiness
-    # gate (wait forever): the endpoint flips several times a minute.
+    # The career card's battle total is a BETTER signal than the ship lists
+    # (they come from different cache files), so it is the data-quality gate.
+    # A hidden profile persists a partial snapshot; store docs-mode reads and
+    # the rig preflight both reject it, and this DOM check is the last line.
     {
         "stem": "dashboard",
         "route": "/",
@@ -149,19 +180,10 @@ VIEWS: list[dict] = [
         "quality": CAREER_DATA,
         "timeout": 180.0,
     },
-    # The career card exists only after the request resolved, the pending
-    # row must be gone, and a ship row proves the per-ship list rendered
-    # from that result. NOTE: the card's battle total is NOT a usable gate
-    # here — for a privacy-hidden profile (hidden=true) the WG endpoints
-    # answer the ship lists but leave the career totals empty, so the card
-    # legitimately renders "—". Requiring a figure would wait forever.
-    #
-    # The WG endpoint also just FAILS outright some minutes (a 60s timeout
-    # in the app's transport logs leaves the view with no pending row and no
-    # result). capture_view's own re-attempt re-issues the search through
-    # goto_url's bounce, so the budget here stays modest: a permanently
-    # broken endpoint falls through to a frame of em dashes rather than
-    # stalling the whole run.
+    # The career card exists only after the lookup resolved, the pending
+    # row must be gone, and a ship row proves the per-ship list rendered from
+    # the cached ship-stats. The data-quality gate is CAREER_DATA; a cache
+    # miss throws in the store and capture_view refuses the frame.
     {
         "stem": "lookup",
         "route": "/lookup?name=langyo&realm=asia",
@@ -169,10 +191,7 @@ VIEWS: list[dict] = [
                  " && document.querySelector('.lookup-view__pending') === null"
                  " && document.querySelector('.lookup-view__shiplist .lookup-view__ship') !== null",
         "quality": CAREER_DATA,
-        # A failed WG query leaves the page with no pending row and no result;
-        # sitting out a long budget on that dead page is pure waste. The
-        # shorter timeout makes the retry loop turn over quickly instead, and
-        # the quality_budget below still bounds the total.
+        # No network: a cache miss aborts fast, so a short budget is plenty.
         "timeout": 60.0,
         "quality_budget": 420.0,
     },
@@ -483,9 +502,36 @@ class Signals:
 # ── session switching ───────────────────────────────────────────────────
 
 
-def switch_session(d: WowspDriver, sig: Signals, ui_locale: str, theme_mode: str) -> None:
+def locale_ready_js(ui_locale: str) -> str:
+    """Poll condition: the DOM really is in the requested app locale.
+
+    Combines the <html lang> stamp (set by bootstrap from i18n's locale) with
+    the visible first-sidebar label from that locale's nav bundle. A reload
+    that silently keeps the previous language — the fr-light-shipped-Spanish
+    bug — fails this check instead of producing eight wrong-language tiles.
+    """
+    sentinel = LOCALE_SENTINELS[ui_locale]
+    return (
+        "document.documentElement.lang === "
+        + json.dumps(ui_locale)
+        + " && (function(){var a=document.querySelector('.sidebar__link[href=\"/\"]')"
+        + "||document.querySelector('.sidebar__link');"
+        + "return a!==null && (a.textContent||'').indexOf("
+        + json.dumps(sentinel)
+        + ")>=0;})()"
+    )
+
+
+def switch_session(d: WowspDriver, sig: Signals, ui_locale: str, theme_mode: str,
+                   cache_only: bool = True) -> None:
     """Persist UI/data language + theme mode, reload, wait until the app is
-    back up and painting the requested colour scheme."""
+    back up and painting the requested colour scheme.
+
+    `cache_only` is the ordinary docs-capture mode: the stats stores answer
+    from `stats-cache/` + `ship-stats/` instead of issuing WG API requests
+    (see packages/webui/src/utils/docsCacheMode.ts). Pass False only to
+    refresh a stale cache via the live API.
+    """
     d.eval(
         "(function() {"
         f"localStorage.setItem('wowsp-ui-locale', {json.dumps(ui_locale)});"
@@ -495,6 +541,9 @@ def switch_session(d: WowspDriver, sig: Signals, ui_locale: str, theme_mode: str
         # app's authoritative `wowsp-theme-mode` re-applies right after.
         f"localStorage.setItem('hikari-theme-mode', {json.dumps(theme_mode)});"
         "localStorage.setItem('wowsp-onboarding-completed', 'true');"
+        "localStorage.setItem('wowsp-docs-cache-only', '"
+        + ("1" if cache_only else "0")
+        + "');"
         "location.reload();"
         "})()"
     )
@@ -506,6 +555,19 @@ def switch_session(d: WowspDriver, sig: Signals, ui_locale: str, theme_mode: str
     # First load of each locale makes Vite compile its message chunks, so
     # the mount can genuinely take tens of seconds in dev mode.
     sig.wait_for(d, MOUNTED, timeout=150.0, label=f"{ui_locale} app mounted")
+    # The page can mount while still showing the PREVIOUS session's language
+    # messages. Never proceed on the storage write alone — wait for the DOM
+    # to prove the target locale actually applied.
+    if not sig.wait_for(
+        d,
+        locale_ready_js(ui_locale),
+        timeout=60.0,
+        label=f"{ui_locale} language applied",
+    ):
+        raise SystemExit(
+            f"!! {ui_locale}: the UI never switched languages — refusing to "
+            "capture wrong-language frames (check the Vite locale chunks)"
+        )
     # hikari paints the scheme onto <html data-mode>; requirable and cheap.
     sig.wait_for(
         d,
@@ -617,6 +679,12 @@ def open_settings_appearance(d: WowspDriver, sig: Signals, label: str) -> None:
 # the end so a weak screenshot (empty state captured after the timeout) is easy
 # to spot instead of hiding among 128 good ones.
 MISSED: list[str] = []
+
+# Captures deliberately NOT written because the data/route gate refused them.
+# These are hard failures: the run exits non-zero so a partial gallery cannot
+# be mistaken for a successful refresh (the 2026-12-13 run shipped four
+# locales with 过街老鼠 frames this way).
+FAILED: list[str] = []
 
 
 # ── naming ──────────────────────────────────────────────────────────────
@@ -775,7 +843,7 @@ EXTRA_FNS: dict[str, object] = {
 
 
 def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
-                 theme_suffix: str) -> Path | None:
+                 theme_suffix: str, ui_locale: str) -> Path | None:
     """Capture one (locale, theme, view) tile, or None when the view never
     became the one asked for (the caller records it in MISSED)."""
     stem = view["stem"]
@@ -799,7 +867,11 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     clear_blocking_cards(d, 0.5)
     clear_titlebar_toasts(d, 0.3)
     clean_chrome(d)
-    cond = f"({view['ready']}) && ({MOUNTED}) && ({LOADING_CLEAR})"
+    cond = (
+        f"({view['ready']}) && ({MOUNTED}) && ({LOADING_CLEAR})"
+        # A language bundle swap mid-run must never land in a shot.
+        + " && document.documentElement.lang === " + json.dumps(ui_locale)
+    )
     # The career card can render with real data or with em dashes, depending
     # on whether the WG round-trip answered fully at that moment — the
     # endpoint flips between a full payload and one without statistics.pvp
@@ -824,15 +896,18 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             if full:
                 break
             if time.monotonic() >= deadline:
-                print(f"   ?? {label}: data still incomplete after "
-                      f"{attempt} attempt(s), capturing as-is", flush=True)
-                MISSED.append(f"{label} incomplete-data")
-                break
+                # Refuse rather than capture a wall of em dashes: with the
+                # stats cache this should never trigger, and a broken frame
+                # is worse than a missing one (the run exits non-zero).
+                print(f"   !! {label}: data still incomplete after "
+                      f"{attempt} attempt(s); refusing capture", flush=True)
+                FAILED.append(f"{label} incomplete-data")
+                return None
         elif time.monotonic() >= deadline:
-            # Never became ready and the retry budget is spent: ship whatever
-            # the page shows (the route gate below still guards the name).
-            MISSED.append(label)
-            break
+            # Never became ready and the retry budget is spent — do not ship
+            # whatever the page happens to show under this view's name.
+            FAILED.append(f"{label} not-ready")
+            return None
         elif quality is None:
             # No data quality to chase — the caller's single re-attempt (below)
             # is the historical behaviour for plain views.
@@ -848,7 +923,8 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
             d, cond, timeout=min(timeout, 120.0), label=f"{label} ready (retry)"
         )
         if not ok:
-            MISSED.append(label)
+            FAILED.append(f"{label} not-ready")
+            return None
     time.sleep(POST_SETTLE)
     extra_name = view.get("extra")
     if extra_name:
@@ -862,7 +938,8 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
                 label=f"{label} settled",
             )
             if not ok2:
-                MISSED.append(f"{label} (post)")
+                FAILED.append(f"{label} post-ready")
+                return None
     time.sleep(view.get("settle", 0.0))
     # Last gate: a view whose navigation never landed must NOT be captured —
     # a timed-out lookup used to save the PREVIOUS view's frame under the
@@ -878,6 +955,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
         print(f"   !! {label}: no route or gate declared, skipping capture",
               flush=True)
         MISSED.append(f"{label} no-gate")
+        FAILED.append(f"{label} no-gate")
         return None
     if route is not None:
         gate_js = f"(location.pathname === {json.dumps(route.split('?')[0] or '/')})"
@@ -892,6 +970,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
         print(f"   !! {label}: not on {gate_desc}, skipping capture",
               flush=True)
         MISSED.append(f"{label} wrong-view")
+        FAILED.append(f"{label} wrong-view")
         return None
     # Final guarantee: the conflict scan lands seconds after the reload, so
     # keep answering cards through the capture window.
@@ -914,6 +993,7 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
     # Self-healing: the conflict scan lands seconds after the reload (the card
     # is part of the page, not the window surface, so it is provable from the
     # frame), and any unpainted edge band is a capture bug rather than UI.
+    problem = None
     for attempt in range(3):
         if not path.exists():
             break
@@ -950,7 +1030,13 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
         MISSED.append(f"{label} {problem.split()[0]} retry")
         time.sleep(2.0)
         path = capture_best(d, raw_name)
-    if EXPECT_SIZE and path.exists():
+    if problem is not None:
+        FAILED.append(f"{label} {problem.split()[0]}")
+        return None
+    if not path.exists():
+        FAILED.append(f"{label} missing-capture")
+        return None
+    if EXPECT_SIZE:
         from PIL import Image as _Image
 
         with _Image.open(path) as shot:
@@ -961,16 +1047,17 @@ def capture_view(d: WowspDriver, sig: Signals, docs_lang: str, view: dict,
                     flush=True,
                 )
                 MISSED.append(f"{label} size {shot.size}")
+                FAILED.append(f"{label} size {shot.size}")
+                return None
     size = path.stat().st_size if path.exists() else 0
     print(f"   {stem:<10}{theme_suffix or '':<6} {path.name}  {size / 1024:.0f} KB", flush=True)
     return path
 
 
-# The career KPIs (winrate / battle total) are the slowest request on the
-# dashboard, so each session warms the dashboard first: the 5-minute stats TTL
-# then covers the capture pass instead of a slow first load starving the
-# capture's own budget. The gate is the ship table + donut, not the career
-# card — that one is a QUALITY gate (see CAREER_DATA).
+# Each session warms the dashboard first so cold locale chunks and the
+# cache hydration are paid before the per-view readiness budgets, and the
+# first capture does not race the first paint. The gate is the ship table +
+# donut, not the career card — that one is a QUALITY gate (see CAREER_DATA).
 WARMUP_READY = (
     "document.querySelector('.dash-ship-table__row') !== null"
     " && document.querySelector('.dashboard-view__dist .hk-donut') !== null"
@@ -978,16 +1065,15 @@ WARMUP_READY = (
 
 
 def warm_up_dashboard(d: WowspDriver, sig: Signals, label: str) -> None:
-    """Load the dashboard once so its WG round-trips land before any capture.
+    """Load the dashboard once so its cache hydration and chunks land first.
 
     Route order starts with the dashboard anyway; warming it up front means a
     slow first load is paid here (with a generous budget) instead of starving
     the capture's own readiness wait. Failure is non-fatal — the capture's
     readiness retry still applies.
 
-    The gate is the ship table + donut, not the career card: a hidden profile
-    or a WG outage leaves the card's totals at "—" indefinitely, and waiting
-    on it would burn the whole run on the first locale.
+    The gate is the ship table + donut, not the career card — the latter is
+    validated by CAREER_DATA and a hidden snapshot is refused earlier.
     """
     d.goto("/")
     ok = sig.wait_for(d, WARMUP_READY, timeout=180.0, label=f"{label} warmup")
@@ -995,25 +1081,125 @@ def warm_up_dashboard(d: WowspDriver, sig: Signals, label: str) -> None:
         print(f"   {label}: dashboard data warm", flush=True)
 
 
+def preflight_docs_cache() -> dict:
+    """Read-only sanity check of the AppData caches the docs run will serve.
+
+    Runs before any capture: a missing index entry, a hidden snapshot or an
+    empty ship-stats file must abort the run immediately with a concrete fix
+    hint, not surface as 128 timeouts minutes later. Returns the validated
+    facts for the log. Raises SystemExit on a hard problem.
+    """
+    import os
+    from urllib.parse import parse_qs, urlsplit
+
+    # The lookup tile's URL names the account whose cache the dashboard shows
+    # (accounts.json activeAccountId) — they must be the same player.
+    lookup = next(v for v in VIEWS if v["stem"] == "lookup")
+    q = parse_qs(urlsplit(lookup["route"]).query)
+    name = (q.get("name") or [""])[0]
+    realm = (q.get("realm") or ["asia"])[0]
+    root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "WoWSP"
+
+    def fail(msg: str) -> None:
+        print(f"!! docs cache preflight: {msg}", flush=True)
+        raise SystemExit(1)
+
+    try:
+        index = json.loads((root / "stats-cache" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        fail(f"cannot read stats-cache/index.json — open the dashboard once in the dev app first ({e})")
+    account_id = index.get(f"{realm}_{name.lower()}")
+    if account_id is None and name.isdigit():
+        account_id = int(name)
+    if account_id is None:
+        fail(f"no index entry for {realm}/{name}; open the dashboard once to warm the cache")
+
+    try:
+        accounts = json.loads((root / "accounts.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        fail(f"cannot read accounts.json ({e})")
+    if accounts.get("activeAccountId") != account_id or accounts.get("activeRealm") != realm:
+        fail(
+            f"active account is {accounts.get('activeRealm')}/{accounts.get('activeAccountId')}, "
+            f"but the lookup route targets {realm}/{name} ({account_id}); bind/select the same "
+            "account in the dev app"
+        )
+
+    snapshot_file = root / "stats-cache" / f"{realm}_{account_id}.json"
+    try:
+        envelope = json.loads(snapshot_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        fail(f"cannot read {snapshot_file.name} — open the dashboard once in the dev app ({e})")
+    stats = envelope.get("stats", envelope)
+    # Legacy cache files predate the `hidden` field; only an explicit true is
+    # a hidden-profile snapshot (the store treats a missing key the same).
+    if stats.get("hidden") is True:
+        fail(
+            "cached snapshot is hidden=true (过街老鼠); "
+            "refresh the profile in the dev app until a full payload is cached, then retry"
+        )
+    battles = stats.get("battles")
+    if not isinstance(battles, (int, float)) or battles <= 0:
+        fail(f"cached snapshot has battles={battles!r}; refresh the profile and retry")
+
+    ships_file = root / "ship-stats" / f"{realm}_{account_id}.json"
+    try:
+        ship_rows = json.loads(ships_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        fail(f"cannot read {ships_file.name} — open the dashboard once in the dev app ({e})")
+    kept = [s for s in ship_rows if isinstance(s, dict) and (s.get("battles") or 0) > 0]
+    if not kept:
+        fail(f"{ships_file.name} has no rows with battles > 0")
+
+    fetched_at = envelope.get("fetchedAt") if isinstance(envelope, dict) else None
+    age_text = "unknown age"
+    age_days: float | None = None
+    if isinstance(fetched_at, (int, float)) and fetched_at > 0:
+        age_days = max(0.0, (time.time() * 1000 - fetched_at) / 86_400_000)
+        age_text = f"fetched {time.strftime('%Y-%m-%d %H:%M', time.localtime(fetched_at / 1000))}, {age_days:.1f}d ago"
+    print(
+        f"== docs cache: {name}@{realm} id={account_id} | {battles} battles | "
+        f"{len(kept)}/{len(ship_rows)} ships | {age_text}",
+        flush=True,
+    )
+    if age_days is not None and age_days > 30:
+        print("   (stale cache — refresh the dashboard in the dev app if the numbers matter)", flush=True)
+    return {"account_id": account_id, "battles": int(battles), "ships": len(kept)}
+
+
 def capture_all(d: WowspDriver, locales: dict[str, str],
                 themes: list[tuple[str, str, str]],
-                views: list[dict] | None = None) -> None:
+                views: list[dict] | None = None,
+                cache_only: bool = True) -> None:
     sig = Signals()
     views = views or VIEWS
-    for ui_locale, docs_lang in locales.items():
-        for theme_mode, theme_suffix, theme_label in themes:
-            print(
-                f"== {ui_locale} → docs/{docs_lang}/screenshots  [{theme_label}]",
-                flush=True,
-            )
-            switch_session(d, sig, ui_locale, theme_mode)
-            warm_up_dashboard(d, sig, f"{docs_lang}{theme_suffix}")
-            for view in views:
-                capture_view(d, sig, docs_lang, view, theme_suffix)
+    try:
+        for ui_locale, docs_lang in locales.items():
+            for theme_mode, theme_suffix, theme_label in themes:
+                print(
+                    f"== {ui_locale} → docs/{docs_lang}/screenshots  [{theme_label}]",
+                    flush=True,
+                )
+                switch_session(d, sig, ui_locale, theme_mode, cache_only=cache_only)
+                warm_up_dashboard(d, sig, f"{docs_lang}{theme_suffix}")
+                for view in views:
+                    capture_view(d, sig, docs_lang, view, theme_suffix, ui_locale)
+    finally:
+        # Never leave the dev-only cache switch set for the next normal run.
+        d.eval(
+            "(function(){try{localStorage.removeItem('wowsp-docs-cache-only');}"
+            "catch(e){}})()"
+        )
     if MISSED:
         print(
             f"!! readiness missed for {len(MISSED)} capture(s): "
             + ", ".join(MISSED),
+            flush=True,
+        )
+    if FAILED:
+        print(
+            f"!! {len(FAILED)} capture(s) refused by the data/route gate: "
+            + ", ".join(FAILED),
             flush=True,
         )
 
@@ -1101,7 +1287,7 @@ def main() -> int:
     ap.add_argument("--themes", nargs="*", default=None, choices=["light", "dark"],
                     help="subset of colour modes to capture (default: both)")
     ap.add_argument("--views", nargs="*", default=None,
-                    help="subset of view stems to capture (default: all)")  # noqa: OK
+                    help="subset of view stems to capture (default: all)")
     ap.add_argument("--skip-capture", action="store_true", help="only convert")
     ap.add_argument("--cdp-port", type=int, default=None,
                     help="WebView2 DevTools port the app was launched with "
@@ -1111,6 +1297,9 @@ def main() -> int:
     ap.add_argument("--dpr", type=float, default=2.0,
                     help="device-pixel ratio to render at (default: 2.0)")
     ap.add_argument("--skip-convert", action="store_true", help="only capture")
+    ap.add_argument("--live-stats", action="store_true",
+                    help="query the WG API for stats instead of the docs cache "
+                         "(the locale/data/route gates still apply)")
     args = ap.parse_args()
 
     import os
@@ -1137,10 +1326,10 @@ def main() -> int:
 
     locales = LOCALES
     if args.locales:
-        bad = [l for l in args.locales if l not in LOCALES]
+        bad = [loc for loc in args.locales if loc not in LOCALES]
         if bad:
             ap.error(f"unknown locales {bad}; known: {list(LOCALES)}")
-        locales = {l: LOCALES[l] for l in args.locales}
+        locales = {loc: LOCALES[loc] for loc in args.locales}
 
     views = VIEWS
     if args.views:
@@ -1158,15 +1347,25 @@ def main() -> int:
 
     repo_root = Path(__file__).resolve().parents[2]
 
+    capture_failed = False
     if not args.skip_capture:
+        if not args.live_stats:
+            preflight_docs_cache()
         d = WowspDriver.connect(timeout=120.0, cdp_port=cdp_port)
         configure_viewport(d, (vw, vh), args.dpr)
         global EXPECT_SIZE
         EXPECT_SIZE = (int(vw * args.dpr), int(vh * args.dpr))
-        capture_all(d, locales, themes, views)
-    if not args.skip_convert:
+        capture_all(d, locales, themes, views, cache_only=not args.live_stats)
+        capture_failed = bool(FAILED)
+    if capture_failed:
+        print(
+            "!! capture refused at least one frame — NOT converting; fix the "
+            "reported failures and re-run",
+            flush=True,
+        )
+    elif not args.skip_convert:
         convert_all(locales, themes, repo_root, views)
-    return 0
+    return 1 if capture_failed else 0
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { api, type RankedSeasonStats, type RankedShipSeasonStats } from "@/api";
 import { aggregateRankedWinrate } from "@/utils/ranked";
 import { useStatsQueryStore, type StatsQueryMessage } from "@/stores/statsQuery";
+import { docsCacheOnly } from "@/utils/docsCacheMode";
 
 /** Ranked battle stats store. Wraps `get_ranked_stats` (seasons, fetched by
  *  the hosting views) and `get_ranked_ship_stats` (per-ship per-season rows,
@@ -67,6 +68,13 @@ export const useRankedStore = defineStore("ranked", () => {
     opts: { ttlMs?: number } = {},
   ) {
     const ttlMs = opts.ttlMs ?? 0;
+    // Docs screenshot mode: ranked seasons have no on-disk cache, so the
+    // dashboard renders the aggregate ranked winrate from the stats cache
+    // instead of letting a live query flake into an error tile.
+    if (docsCacheOnly()) {
+      token++;
+      return;
+    }
     // Fast path (never queues).
     const cur = loaded;
     if (
@@ -139,6 +147,11 @@ export const useRankedStore = defineStore("ranked", () => {
    *  shared FIFO pipeline as its own message kind. */
   async function loadShips(id: number, realmArg: string, opts: { ttlMs?: number } = {}) {
     const ttlMs = opts.ttlMs ?? 0;
+    // No on-disk ranked-ship cache; docs mode skips the network entirely.
+    if (docsCacheOnly()) {
+      shipsToken++;
+      return;
+    }
     const cur = shipsLoaded;
     if (
       ttlMs > 0 &&

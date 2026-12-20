@@ -5,10 +5,11 @@
  *  keeps a stale-caliber lookup from overwriting the cache when two
  *  same-player fetches ride the pipeline's lanes side by side. */
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PlayerStats } from "@/api";
 import { statsPrefsState } from "@/stores/statsPrefs";
+import { DOCS_CACHE_ONLY_KEY } from "@/utils/docsCacheMode";
 import { useStatsStore } from "./stats";
 
 vi.mock("@/api", () => ({
@@ -335,5 +336,82 @@ describe("stats store lookup", () => {
     } finally {
       statsPrefsState.value.prAlgo = "winrate";
     }
+  });
+});
+
+describe("stats store docs cache mode", () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it("answers a forced lookup from the disk snapshot without the API", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    const snapshot = mockStats({ battles: 3555, winrate: 50.8 });
+    vi.mocked(api.appdataRead).mockImplementation(async (file) => {
+      if (file === "stats-cache/index.json") {
+        return JSON.stringify({ asia_langyo: snapshot.accountId });
+      }
+      if (file === `stats-cache/asia_${snapshot.accountId}.json`) {
+        return JSON.stringify({ fetchedAt: 1, stats: snapshot });
+      }
+      return null;
+    });
+
+    const store = useStatsStore();
+    const got = await store.lookup("langyo", "asia", { force: true });
+
+    expect(got).toMatchObject({ battles: 3555 });
+    expect(api.lookupPlayerStats).not.toHaveBeenCalled();
+  });
+
+  it("rejects a hidden snapshot instead of rendering 过街老鼠", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    const snapshot = mockStats({ battles: 3555, hidden: true });
+    vi.mocked(api.appdataRead).mockImplementation(async (file) => {
+      if (file === "stats-cache/index.json") {
+        return JSON.stringify({ asia_langyo: snapshot.accountId });
+      }
+      if (file === `stats-cache/asia_${snapshot.accountId}.json`) {
+        return JSON.stringify({ fetchedAt: 1, stats: snapshot });
+      }
+      return null;
+    });
+
+    const store = useStatsStore();
+    await expect(store.lookup("langyo", "asia", { force: true })).rejects.toThrow(
+      /unusable snapshot/,
+    );
+    expect(api.lookupPlayerStats).not.toHaveBeenCalled();
+  });
+
+  it("rejects a zero-battle snapshot", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    const snapshot = mockStats({ battles: 0 });
+    vi.mocked(api.appdataRead).mockImplementation(async (file) => {
+      if (file === "stats-cache/index.json") {
+        return JSON.stringify({ asia_langyo: snapshot.accountId });
+      }
+      if (file === `stats-cache/asia_${snapshot.accountId}.json`) {
+        return JSON.stringify({ fetchedAt: 1, stats: snapshot });
+      }
+      return null;
+    });
+
+    const store = useStatsStore();
+    await expect(store.lookup("langyo", "asia", { force: true })).rejects.toThrow(
+      /unusable snapshot/,
+    );
+    expect(api.lookupPlayerStats).not.toHaveBeenCalled();
+  });
+
+  it("throws when the disk snapshot is missing instead of going live", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    vi.mocked(api.appdataRead).mockResolvedValue(null);
+
+    const store = useStatsStore();
+    await expect(store.lookup("nobody", "asia", { force: true })).rejects.toThrow(
+      /docs cache/,
+    );
+    expect(api.lookupPlayerStats).not.toHaveBeenCalled();
   });
 });

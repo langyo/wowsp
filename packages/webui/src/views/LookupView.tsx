@@ -28,6 +28,7 @@ import { useShipStatsStore } from "@/stores/shipStats";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useCareerStamp } from "@/composables/useCareerStamp";
+import { docsCacheOnly } from "@/utils/docsCacheMode";
 import { useCompositionStamps } from "@/composables/useCompositionStamps";
 import ShareShotButton from "@/features/share/ShareShotButton";
 import RefreshStatsButton from "@/components/stats/RefreshStatsButton";
@@ -152,6 +153,15 @@ export default defineComponent({
       lastLookup.value?.kind === "player"
         ? (stats.cache.get(`${lastLookup.value.realm}_${lastLookup.value.id}`) ?? null)
         : null,
+    );
+    // Docs-capture mode has no ranked-season cache, so it shows the career's
+    // aggregated ranked split from the cached PlayerStats (normal runs keep
+    // the live ranked store's value only).
+    const shownRankedWr = computed(() =>
+      ranked.winrate ?? (docsCacheOnly() ? (result.value?.rankedWinrate ?? null) : null),
+    );
+    const shownRankedBattles = computed(() =>
+      ranked.battles ?? (docsCacheOnly() ? (result.value?.rankedBattles ?? null) : null),
     );
     const clanResult = ref<ClanInfo | null>(
       lastLookup.value?.kind === "clan"
@@ -566,12 +576,12 @@ export default defineComponent({
         // The live card hides the strip when every split is unknown —
         // the shot keeps the same gate.
         divisions:
-          [s.soloWr, s.div2Wr, s.div3Wr, ranked.winrate].some((wr) => wr != null)
+          [s.soloWr, s.div2Wr, s.div3Wr, shownRankedWr.value].some((wr) => wr != null)
             ? [
                 { label: t("stats.solo"), value: fmtWr(s.soloWr), color: winrateColor(s.soloWr) },
                 { label: t("stats.div2"), value: fmtWr(s.div2Wr), color: winrateColor(s.div2Wr) },
                 { label: t("stats.div3"), value: fmtWr(s.div3Wr), color: winrateColor(s.div3Wr) },
-                { label: t("stats.ranked"), value: fmtWr(ranked.winrate), color: winrateColor(ranked.winrate) },
+                { label: t("stats.ranked"), value: fmtWr(shownRankedWr.value), color: winrateColor(shownRankedWr.value) },
               ]
             : [],
         kpis: [
@@ -882,8 +892,8 @@ export default defineComponent({
               >
                 <StatsCard
                   stats={result.value}
-                  rankedWr={ranked.winrate}
-                  rankedBattles={ranked.battles}
+                  rankedWr={shownRankedWr.value}
+                  rankedBattles={shownRankedBattles.value}
                   nameClass={markerTintClass(
                     markers.colorOf(result.value.name, result.value.accountId),
                   )}

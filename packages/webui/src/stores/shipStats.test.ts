@@ -6,10 +6,13 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PlayerShipStats } from "@/api";
+import { DOCS_CACHE_ONLY_KEY } from "@/utils/docsCacheMode";
+import { prProxyFromWinrate } from "@/utils/shipStatsScope";
 import { useShipStatsStore } from "./shipStats";
 
 vi.mock("@/api", () => ({
   api: {
+    appdataRead: vi.fn(async () => null),
     lookupPlayerShipStats: vi.fn(),
     readShipStatsHistory: vi.fn(async () => []),
   },
@@ -106,5 +109,54 @@ describe("shipStats store", () => {
     await store.load(101, "asia");
 
     expect(api.lookupPlayerShipStats).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("shipStats store docs cache mode", () => {
+  it("hydrates rows from the ship-stats disk cache without the API", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    try {
+      vi.mocked(api.appdataRead).mockResolvedValue(JSON.stringify(mockShips()));
+      const store = useShipStatsStore();
+
+      const rows = await store.load(101, "asia");
+
+      expect(rows.map((r) => r.shipId)).toEqual([1]);
+      expect(rows[0]?.pr).toBe(prProxyFromWinrate(50));
+      expect(api.lookupPlayerShipStats).not.toHaveBeenCalled();
+      expect(api.appdataRead).toHaveBeenCalledWith("ship-stats/asia_101.json");
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("drops zero-pvp rows from a docs-cache snapshot", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    try {
+      vi.mocked(api.appdataRead).mockResolvedValue(
+        JSON.stringify([...mockShips(), { ...mockShips(2)[0], battles: 0, wins: 0 }]),
+      );
+      const store = useShipStatsStore();
+
+      const rows = await store.load(101, "asia");
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.shipId).toBe(1);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it("fails loudly when the stats cache has no ship snapshot", async () => {
+    localStorage.setItem(DOCS_CACHE_ONLY_KEY, "1");
+    try {
+      vi.mocked(api.appdataRead).mockResolvedValue(null);
+      const store = useShipStatsStore();
+
+      await expect(store.load(101, "asia")).rejects.toThrow(/docs cache/);
+      expect(api.lookupPlayerShipStats).not.toHaveBeenCalled();
+    } finally {
+      localStorage.clear();
+    }
   });
 });
