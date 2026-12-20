@@ -215,16 +215,22 @@ export default defineComponent({
     // edge, advance the scroller and re-run the primitive's midpoint walk
     // with one synthetic pointermove (the pointer itself never moved — the
     // slots under it did), so an off-screen slot becomes a real drop target.
-    // Card bodies also pan-x on touch (the sheet), leaving the grip lane's
-    // own touch-action:none as the reorder gesture.
+    // Card bodies also allow both pan axes on touch (the sheet), so a
+    // vertical swipe still scrolls the pane; the grip lane's own
+    // touch-action:none remains the reorder gesture.
     const trackRef = ref<ScrollHandle | null>(null);
     let dragPointer: { x: number; y: number } | null = null;
+    let dragPointerId: number | null = null;
     let dragStartX = 0;
     let dragArmed = false;
     let autoScrollFrame = 0;
     let syntheticMove = false;
 
-    function stopAutoScroll() {
+    function stopAutoScroll(e?: PointerEvent) {
+      // A second finger lifting (or cancelling) must not retire the edge
+      // scroll of the pointer that is still held.
+      if (e && dragPointerId != null && e.pointerId !== dragPointerId) return;
+      dragPointerId = null;
       dragPointer = null;
       dragArmed = false;
       if (autoScrollFrame) {
@@ -282,7 +288,7 @@ export default defineComponent({
     }
 
     function onAutoScrollPointerMove(e: PointerEvent) {
-      if (syntheticMove || !dragPointer) return;
+      if (syntheticMove || !dragPointer || e.pointerId !== dragPointerId) return;
       dragPointer = { x: e.clientX, y: e.clientY };
       if (!dragArmed && Math.abs(e.clientX - dragStartX) > AUTO_SCROLL_ARM_PX) {
         dragArmed = true;
@@ -292,11 +298,13 @@ export default defineComponent({
 
     function onTrackPointerDown(e: PointerEvent) {
       if (!props.bounded || e.button !== 0) return;
+      if (dragPointerId !== null || !e.isPrimary) return;
       const target = e.target instanceof Element ? e.target : null;
       // Mirror the primitive's own drag surface: the grip or the card body
       // (except interactive controls, which the primitive refuses too).
       if (!target?.closest(".hk-draggable-list-item")) return;
       if (target.closest("button, a, input, textarea, select, [contenteditable]")) return;
+      dragPointerId = e.pointerId;
       dragPointer = { x: e.clientX, y: e.clientY };
       dragStartX = e.clientX;
       dragArmed = false;

@@ -344,6 +344,22 @@
     opacity: 0.6;
   }
 
+  /* Spoken-only pair boundary: the visible dot is decorative, but the
+     adjacent label/value pairs need a textual separator in the a11y tree
+     (otherwise screen readers run "左缘x=695表格区域…" together). */
+  &__tag-boundary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   // Icon-only edit control pinned to the row's right edge (also the row's
   // trailing anchor when the entry is empty — pre-editing stays one click
   // away). The wrapper span carries the hover tooltip (HkButton takes

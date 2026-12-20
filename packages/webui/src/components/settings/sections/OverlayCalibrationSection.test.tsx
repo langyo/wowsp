@@ -251,6 +251,11 @@ describe("OverlayCalibrationSection shared-top brace display", () => {
     expect(fields[1]!.findAll(".hk-tag")).toHaveLength(1);
     expect(fields[1]!.text()).toContain("12v12");
     expect(fields[1]!.findAll(".calib-sec__tag-sep")).toHaveLength(1);
+    // The dot is decorative; the adjacent pairs keep a spoken comma boundary.
+    const boundaries = fields[1]!.findAll(".calib-sec__tag-boundary");
+    expect(boundaries).toHaveLength(1);
+    expect(boundaries[0]!.text().trim()).toBe(",");
+    expect(boundaries[0]!.attributes("aria-hidden")).toBeUndefined();
     expect(fields[2]!.text()).toContain("2560×1440");
     wrapper.unmount();
   });

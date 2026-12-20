@@ -67,7 +67,7 @@ describe("bounded column strip", () => {
     );
     expect(itemRule).toMatch(/min-width:\s*9rem/);
     expect(itemRule).toMatch(/flex:\s*1\s+0\s+auto/);
-    expect(itemRule).toMatch(/touch-action:\s*pan-x/);
+    expect(itemRule).toMatch(/touch-action:\s*pan-x\s+pan-y/);
     const trackRule = ruleBlock(
       columnsScss,
       '.overlay-columns__track .hk-draggable-list[data-axis="horizontal"] {',
