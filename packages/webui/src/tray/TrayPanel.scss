@@ -166,12 +166,25 @@ body {
   flex-direction: row;
   align-items: center;
   flex-wrap: wrap;
-  column-gap: 0.45rem;
+  /* Same 0.55rem separator as the status row above: the platform mark rides
+     the pip's 1.1rem slot (see .tray-panel__status-icon), so the client
+     label starts on the status text's left edge — 1.1rem + 0.55rem — not a
+     whole icon column past it. The label→PID gap follows the same rhythm. */
+  column-gap: 0.55rem;
   row-gap: 0.15rem;
-  /* 1.1rem icon slot + 0.55rem gap: under the status text, i.e. the same
-     edge the menu labels start at. */
-  padding-left: 1.65rem;
   text-align: left;
+}
+
+/* The platform mark rides the status pip's own 1.1rem column (centred in
+   it, like the dot; the 18px glyph overhangs the slot by a sub-pixel each
+   side), so the detail row shares row one's two-column grid: marks under
+   the pip, the client label under the status label. */
+.tray-panel__status-icon {
+  width: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .tray-panel__status-client {
