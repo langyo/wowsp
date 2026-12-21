@@ -172,7 +172,9 @@ export default defineComponent({
             </div>
             {running.value ? (
               <div class="tray-panel__status-detail">
-                <PlatformIcon kind={proc.value?.kind ?? null} size={18} />
+                <span class="tray-panel__status-icon">
+                  <PlatformIcon kind={proc.value?.kind ?? null} size={18} />
+                </span>
                 {clientLabel.value ? (
                   <span class="tray-panel__status-client">{clientLabel.value}</span>
                 ) : null}
