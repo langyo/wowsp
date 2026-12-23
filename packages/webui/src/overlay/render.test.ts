@@ -14,17 +14,32 @@
  * fallback face's stats-outage visibility: with the batch unable to answer
  * (a realm the window URL baked stale, an unreachable API, or lookups
  * disabled), the numbers empty but the rows still name every player. Once
- * the probe telemetry confirms the exact Tab order (sideOrderExact) the
- * name column drops — the game's own table names the row at the same Y —
- * and returns on any degrade (partial key coverage, a stale stream); the
- * last test pins that lifecycle.
+ * the probe telemetry confirms the exact Tab order for the WHOLE battle
+ * (battleOrderExact — the live panel's pill verdict, both sides) the name
+ * column drops — the game's own table names the row at the same Y — and
+ * returns on BOTH sides the moment any row loses coverage (partial key
+ * coverage, a stale stream); the lifecycle test pins that, and the last
+ * test replays the 2026-12-23 battle's two Tab tables (bots included in
+ * the telemetry alive map) row for row against the real page.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { STATS_PREFS_STORAGE_KEY } from "../stores/statsPrefs";
+import {
+  ALLY_TAB_ROWS_20261223,
+  BATTLE_20261223,
+  ENEMY_TAB_ROWS_20261223,
+  aliveMap,
+  arenaVehicles,
+  clientSortKeys,
+  humanNames,
+} from "./tabOrderBattle20261223";
 
 type Handler = (e: { payload: unknown }) => void;
 const handlers = new Map<string, Handler>();
+// Set by a test that wants the stats batch to ANSWER (null: every
+// lookup fails / is disabled, the default shape of this file).
+let batchResponder: ((names: string[]) => unknown[]) | null = null;
 
 const arena = {
   matchGroup: "pvp",
@@ -73,9 +88,12 @@ const nameOf = (chip: HTMLElement): string =>
 beforeAll(async () => {
   vi.stubGlobal("__TAURI__", {
     core: {
-      invoke: vi.fn(async (cmd: string) => {
+      invoke: vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
         // Every lookup silently fails / is disabled (the broken-realm
         // production shape): the page must stay informative anyway.
+        if (cmd === "lookup_players_stats_batch" && batchResponder) {
+          return batchResponder((args?.names as string[]) ?? []);
+        }
         if (cmd === "read_temp_arena_info") return null;
         if (cmd.startsWith("lookup_")) return [];
         return null;
@@ -189,13 +207,14 @@ describe("overlay page render", () => {
   });
 
   it("drops the name column on confirmed exact order and restores it on any degrade", async () => {
-    // The plugin-telemetry lifecycle of the name column (sideOrderExact /
+    // The plugin-telemetry lifecycle of the name column (battleOrderExact /
     // rowFace): the battle starts on the offline inference (names shown),
-    // full per-side sort-key coverage confirms the exact Tab order (names
-    // drop — the game's own table names the row at the same Y), partial
-    // coverage degrades only the unkeyed side (its names return while the
-    // still-keyed side stays exact), and a stale stream drops the keys
-    // wholesale (every side's names return).
+    // full sort-key coverage of EVERY row on BOTH sides confirms the exact
+    // Tab order (names drop — the game's own table names the row at the same
+    // Y), one unkeyed name on either side — ally or enemy — or an empty key
+    // map returns the names on BOTH sides (the verdict is battle-level; the
+    // covered side still keeps its per-side key SORT), and a stale stream
+    // drops the keys wholesale (every side's names return).
     const pluginAnchor = { ...anchor, rosterMode: "plugin" };
     const alive = Object.fromEntries(arena.vehicles.map((v) => [v.name, true]));
     const fullKeys = Object.fromEntries(
@@ -229,8 +248,13 @@ describe("overlay page render", () => {
 
     // One unkeyed name = partial coverage on the ALLY side only: the side
     // falls back to the inference (game-true and inferred rows must never
-    // interleave) and carries its names again, while the still-fully-keyed
-    // enemy side stays exact and nameless — the verdict is per side.
+    // interleave) — and the name column returns on BOTH sides: the verdict
+    // is BATTLE-level, the live panel's pill grade ("order inferred" for
+    // the whole battle), so the still-fully-keyed enemy side must not sit
+    // nameless beside a pill that says the order is not game-true (the
+    // 2026-12-23 report). The enemy rows keep the client-key order —
+    // per-side coverage still decides the SORT; only the names are
+    // all-or-nothing.
     const partialKeys = { ...fullKeys };
     delete partialKeys["langyo"];
     handlers.get("wowsp://ingame-telemetry")!({
@@ -242,15 +266,63 @@ describe("overlay page render", () => {
       },
     });
     await vi.waitFor(() =>
-      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(6),
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(10),
     );
-    const mixed = rowChips();
-    for (const chip of mixed.slice(0, 6)) {
+    for (const chip of rowChips()) {
       expect(chip.querySelectorAll(".overlay-chip__name")).toHaveLength(1);
     }
-    for (const chip of mixed.slice(6)) {
-      expect(chip.querySelectorAll(".overlay-chip__name")).toHaveLength(0);
-    }
+    // The enemy side still orders by the client's keys (its coverage is
+    // intact): the full keys are the arena order prefixed by a rising
+    // digit, so the enemy block reads Vitia_Minsk → enemy_four.
+    const enemyNames = rowChips()
+      .slice(6)
+      .map((c) => c.querySelector(".overlay-chip__name")?.textContent ?? "")
+      .map((text) => arena.vehicles.find((v) => text.includes(v.name))!.name);
+    expect(enemyNames).toEqual([
+      "Vitia_Minsk",
+      "enemy_two",
+      "enemy_three",
+      "enemy_four",
+    ]);
+
+    // Mirror on the OTHER side: one unkeyed ENEMY name with the ally side
+    // fully keyed returns the names on BOTH sides (the verdict covers every
+    // row of both sides), while the ally rows keep the client key order —
+    // per-side coverage still decides the SORT.
+    const enemyPartialKeys = { ...fullKeys };
+    delete enemyPartialKeys["Vitia_Minsk"];
+    handlers.get("wowsp://ingame-telemetry")!({
+      payload: {
+        t: Date.now(),
+        battle: "exact_order",
+        players: alive,
+        sortKeys: enemyPartialKeys,
+      },
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(10),
+    );
+    const allyNames = rowChips()
+      .slice(0, 6)
+      .map((c) => c.querySelector(".overlay-chip__name")?.textContent ?? "")
+      .map((text) => arena.vehicles.find((v) => text.includes(v.name))!.name);
+    expect(allyNames).toEqual([
+      "[TENET]dreffk",
+      "[WMF-1]Slon731",
+      "[DORO]rainbowotis",
+      "Object703",
+      "[RURC]Crawley38",
+      "langyo",
+    ]);
+
+    // An EMPTY key map (the probe's sort_key_probe failure shape, `{}`) is
+    // zero coverage, not a complete battle: the names return on both sides.
+    handlers.get("wowsp://ingame-telemetry")!({
+      payload: { t: Date.now(), battle: "exact_order", players: alive, sortKeys: {} },
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(10),
+    );
 
     // A stale stream (the plugin died) clears the keys wholesale — every
     // side returns to the inference and its names.
@@ -291,5 +363,129 @@ describe("overlay page render", () => {
     localStorage.setItem(STATS_PREFS_STORAGE_KEY, JSON.stringify({ overlayColumns: [] }));
     handlers.get("wowsp://stats-prefs-changed")!({ payload: null });
     await vi.waitFor(() => expect(rowChips().length).toBe(0));
+  });
+
+  it("replays the 2026-12-23 Tab tables with the bots in the telemetry alive map", async () => {
+    // The 2026-12-23 random battle (12 humans + 12 `:Name:` bots, bot fill
+    // on BOTH sides — see tabOrderBattle20261223.ts). The plugin's fixed
+    // build carries the bots in `players`, so every dead bot joins its
+    // side's sunk block exactly where the screenshot shows a gray row, and
+    // the full client-key coverage grades the whole battle exact: no name
+    // column, so every chip is identified by its landed PR (a distinct
+    // figure per human) or by the bot label. The row order of both blocks
+    // must reproduce the observed tables row for row.
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ overlayColumns: [{ scope: "global", metric: "pr" }] }),
+    );
+    handlers.get("wowsp://stats-prefs-changed")!({ payload: null });
+    // A distinct PR per human: the figure on the chip names the row.
+    const prOf = new Map(humanNames().map((n, i) => [n, 1000 + i] as const));
+    batchResponder = (names) =>
+      names.map((name) => ({
+        accountId: 1,
+        winrate: 50,
+        avgDamage: 1000,
+        pr: prOf.get(name) ?? 1,
+        battles: 1000,
+        realm: "asia",
+        hidden: false,
+        name,
+      }));
+    try {
+      const alive = aliveMap();
+      handlers.get("wowsp://arena-info")!({
+        payload: { ...arena, dateTime: BATTLE_20261223, vehicles: arenaVehicles() },
+      });
+      handlers.get("wowsp://overlay-anchor")!({
+        payload: {
+          ...anchor,
+          rosterMode: "plugin",
+          teamSplit: 0.5,
+          rowCenters: [
+            ...Array.from({ length: 12 }, (_, i) => 173 + i * 56),
+            ...Array.from({ length: 12 }, (_, i) => 175 + i * 56),
+          ],
+          rowAlive: [...ALLY_TAB_ROWS_20261223, ...ENEMY_TAB_ROWS_20261223].map(
+            (n) => alive[n]!,
+          ),
+        },
+      });
+      handlers.get("wowsp://ingame-telemetry")!({
+        payload: {
+          t: Date.now(),
+          battle: BATTLE_20261223,
+          players: alive,
+          sortKeys: clientSortKeys(),
+          // The probe's self realm unlocks the stats batch (no ?realm= in
+          // this file's URL): the figures land and re-render.
+          self: { name: "[HOOD]langyo", realm: "asia" },
+          identity: {},
+        },
+      });
+      // 12 humans land a PR figure (one per row of the stats batch);
+      // the 12 bots carry no stat column at all.
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll(".overlay-num.n-pr").length).toBe(12),
+      );
+      // Battle-level verdict: the whole battle is exact — no name column
+      // on either side, 24 rows, and the 16 dead rows (12 bots + 4 humans)
+      // dimmed.
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(0);
+      const sideChips = (side: "ally" | "enemy"): HTMLElement[] =>
+        [
+          ...document.querySelectorAll<HTMLElement>(`.overlay-chip--${side}`),
+        ]
+          // The side's intel summary card and the column head share the
+          // side modifier — only the row chips count.
+          .filter(
+            (el) =>
+              !el.classList.contains("overlay-chip--head") &&
+              !el.classList.contains("overlay-chip--intel"),
+          )
+          .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
+      const ally = sideChips("ally");
+      const enemy = sideChips("enemy");
+      expect(ally).toHaveLength(12);
+      expect(enemy).toHaveLength(12);
+      expect(
+        [...ally, ...enemy].filter((c) => c.classList.contains("overlay-chip--sunk")),
+      ).toHaveLength(16);
+
+      // Identify each chip: a landed PR names its human; no figure = bot.
+      const nameByPr = new Map([...prOf].map(([n, v]) => [String(v), n] as const));
+      const idOf = (chip: HTMLElement): string => {
+        const pr = chip.querySelector(".n-pr")?.textContent ?? "";
+        return pr ? (nameByPr.get(pr) ?? `?${pr}`) : "BOT";
+      };
+      const observed = (rows: readonly string[]) =>
+        rows.map((n) => (n.startsWith(":") ? "BOT" : n));
+      expect(ally.map(idOf)).toEqual(observed(ALLY_TAB_ROWS_20261223));
+      expect(enemy.map(idOf)).toEqual(observed(ENEMY_TAB_ROWS_20261223));
+      // The dim pass follows the true alive flag: rows 5-12 of each block.
+      const sunkFlags = (chips: HTMLElement[], rows: readonly string[]) =>
+        chips.map((c, i) =>
+          c.classList.contains("overlay-chip--sunk") === !alive[rows[i]!],
+        );
+      expect(sunkFlags(ally, ALLY_TAB_ROWS_20261223).every(Boolean)).toBe(true);
+      expect(sunkFlags(enemy, ENEMY_TAB_ROWS_20261223).every(Boolean)).toBe(true);
+
+      // MUT:bot-sunk-keeps-face — bots ride the sunk sets like humans but
+      // never carry a stat chip: their only face is the muted bot label in
+      // a sparse stat cell.
+      const bots = [...ally, ...enemy].filter((c) => !c.querySelector(".n-pr"));
+      expect(bots).toHaveLength(12);
+      for (const bot of bots) {
+        expect(bot.querySelector(".overlay-chip__stat .muted")).not.toBeNull();
+        expect(bot.querySelector(".overlay-num")).toBeNull();
+        expect(
+          bot.querySelector(".overlay-chip__stat")!.classList.contains(
+            "overlay-chip__stat--sparse",
+          ),
+        ).toBe(true);
+      }
+    } finally {
+      batchResponder = null;
+    }
   });
 });

@@ -1,7 +1,8 @@
 /**
  * Page-level regression for the CN client's row list on the SINGLE-team
- * table (realm 'cn', anchor team_split exactly 1.0 — the co-op /
- * operation layout): that table never re-sorts mid-battle — sunk rows
+ * table (realm 'cn', co-op descriptor + roster, anchor team_split 1.0 —
+ * the shared isSingleTeamTabLayout classifier): that table keeps its
+ * battle-start row positions mid-battle — sunk rows
  * dim IN PLACE at their battle-start positions (observed on the real
  * 2026-10-07 co-op Tab capture: a 5-dead ally block still interleaving
  * alive rows) — so the overlay must keep the battle-start order and flag
@@ -10,8 +11,9 @@
  *
  * The layout gate matters (issue #1360): the 360 client's TWO-team table
  * renders the WG-family key order and re-sorts like every other realm,
- * so this static behavior must ride the single-team anchor, not the
- * realm alone — see renderCnTwoTeam.test.ts for that side.
+ * so this static behavior rides the shared descriptor+roster
+ * single-team classifier (isSingleTeamTabLayout), the same layout truth
+ * the live panel's pill uses — see renderCnTwoTeam.test.ts for that side.
  *
  * The anchor's alive vector here is deliberately NON-blockwise
  * ([true, false, true]) — the shape the CN single-team client actually
@@ -24,7 +26,7 @@ type Handler = (e: { payload: unknown }) => void;
 const handlers = new Map<string, Handler>();
 
 const arena = {
-  matchGroup: "pvp",
+  matchGroup: "pve",
   dateTime: "20261012_cn_rows",
   scenario: null,
   eventType: null,

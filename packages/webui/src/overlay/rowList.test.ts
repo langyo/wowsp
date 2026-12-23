@@ -5,8 +5,17 @@
  *  about a KNOWN sunk set, never a guess). */
 import { describe, expect, it } from "vitest";
 
-import { splitRowsBySunk } from "./rowList";
+import { tabDisplayName } from "@/utils/shipClass";
 
+import {
+  ALLY_TAB_ROWS_20261223,
+  ENEMY_TAB_ROWS_20261223,
+  allyRows,
+  enemyRows,
+  sunkBySide,
+  type FixtureRow,
+} from "./tabOrderBattle20261223";
+import { splitRowsBySunk } from "./rowList";
 describe("splitRowsBySunk", () => {
   it("moves the sunk members to the tail, preserving the order inside both blocks", () => {
     const full = ["A", "B", "C", "D"];
@@ -52,5 +61,30 @@ describe("splitRowsBySunk", () => {
       { name: "B", sunk: false },
       { name: "C", sunk: true },
     ]);
+  });
+
+  it("reproduces the 2026-12-23 Tab tables from the key-sorted order and the telemetry sunk set", () => {
+    // The 2026-12-23 battle (see tabOrderBattle20261223.ts): the full
+    // order is the client's keys + display name (what sideFullOrder
+    // draws from telemetry `sortKeys`), and the trusted set is what the
+    // telemetry handler derives from `players` — bots INCLUDED. Both
+    // splits must read as the screenshot: [alive by key] ++ [sunk by
+    // key], the 12 `:Name:` bots at their gray slots, not believed alive.
+    const keyOrder = (rows: readonly FixtureRow[]): string[] =>
+      [...rows]
+        .sort((a, b) => {
+          const ka = a.sortKey + tabDisplayName(a.name, null);
+          const kb = b.sortKey + tabDisplayName(b.name, null);
+          return ka < kb ? -1 : ka > kb ? 1 : 0;
+        })
+        .map((r) => r.name);
+    const sunk = sunkBySide();
+    const ally = splitRowsBySunk(keyOrder(allyRows()), sunk.ally);
+    const enemy = splitRowsBySunk(keyOrder(enemyRows()), sunk.enemy);
+    expect(ally.map((r) => r.name)).toEqual(ALLY_TAB_ROWS_20261223);
+    expect(enemy.map((r) => r.name)).toEqual(ENEMY_TAB_ROWS_20261223);
+    const flags = [false, false, false, false, true, true, true, true, true, true, true, true];
+    expect(ally.map((r) => r.sunk)).toEqual(flags);
+    expect(enemy.map((r) => r.sunk)).toEqual(flags);
   });
 });

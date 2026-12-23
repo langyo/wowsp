@@ -90,9 +90,20 @@ plugin side is REMOVED, not dormant:
   `journal_limit` and `barcode`.
 
 Replay playback does not mount unbound battle views. The transparent
-overlay's chips drop their nickname column per side when the probe's
-telemetry sort keys cover every row and the realm is not CN; the name
-cell returns on partial coverage, a stale stream, or CN.
+overlay's chips drop their nickname column only when the WHOLE battle's
+order is game-true — the probe's telemetry sort keys covering every row
+of both sides (the CN client's single-team name-order road needs every
+row's client ship name or synthesized record `shipName` instead); one uncovered row anywhere keeps the names on both
+sides, exactly what the live panel's pill grades, and a stale stream
+clears the telemetry-sourced ship names (a row's synthesized `shipName`
+stays a client-truth source, so names return where no row fallback remains). The verdict was per side until the 2026-12-23
+report, where a fully keyed side sat nameless beside a pill reading
+"order inferred".
+
+The panel pill and the overlay's verdict, sort and static gates read one
+shared descriptor+roster single-team classifier; the documented
+descriptor-less story-battle tail follows that classifier on both
+surfaces (accepted calibration trade-off).
 
 ## The capture side channel (barcode strips)
 

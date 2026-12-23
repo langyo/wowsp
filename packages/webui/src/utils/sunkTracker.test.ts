@@ -4,7 +4,8 @@
  *  side for the rest of the battle — never a guess. */
 import { describe, expect, it } from "vitest";
 
-import { SunkTracker } from "@/utils/sunkTracker";
+import { BATTLE_20261223, arenaVehicles, sunkBySide } from "@/overlay/tabOrderBattle20261223";
+import { SunkTracker, telemetrySunkSets } from "@/utils/sunkTracker";
 
 describe("SunkTracker", () => {
   it("resolves sink rows into names against the alive order", () => {
@@ -79,5 +80,52 @@ describe("SunkTracker", () => {
     const t = new SunkTracker();
     t.applyAttribution({ enemy: [0] }, () => ["eve"]);
     expect(t.sunkNames("enemy")).toEqual(new Set(["eve"]));
+  });
+
+  it("keeps the bot names the telemetry reports sunk — they hold Tab rows too", () => {
+    // The 2026-12-23 battle (see overlay/tabOrderBattle20261223.ts): the
+    // plugin's `players` map carries the `:Name:` bots, and every dead
+    // bot is a trusted sunk member of its side — the old bot-less map
+    // believed them alive all battle and the dead block sat wrong. The
+    // only membership filter is the roster: a bot the arena file omits is
+    // dropped like any stale name.
+    const t = new SunkTracker();
+    t.reset(BATTLE_20261223);
+    const { ally, enemy } = sunkBySide();
+    const roster = new Set(arenaVehicles().map((v) => v.name));
+    t.applyNamedSunk({ ally, enemy }, roster);
+    expect(t.sunkNames("ally")).toEqual(ally);
+    expect(t.isSunk("ally", ":Kuznetsov:")).toBe(true);
+    expect(t.isSunk("ally", ":Tegetthoff:")).toBe(true);
+    expect(t.isSunk("enemy", ":Krabbe:")).toBe(true);
+    expect(t.isSunk("ally", "[HOOD]langyo")).toBe(false);
+    expect(t.isSunk("enemy", "Metropolitan_Symphony")).toBe(false);
+    t.applyNamedSunk({ ally: new Set([":Ghost:", ":Kuznetsov:"]) }, roster);
+    expect(t.sunkNames("ally")).toEqual(new Set([":Kuznetsov:"]));
+  });
+});
+
+describe("telemetrySunkSets", () => {
+  it("builds bot-inclusive sunk sets from a telemetry players map", () => {
+    const sides = {
+      allies: [{ name: "langyo" }, { name: ":Kuznetsov:" }, { name: "unmapped" }],
+      enemies: [{ name: "enemy" }, { name: ":Fisher:" }],
+    };
+    const out = telemetrySunkSets(
+      { langyo: true, ":Kuznetsov:": false, enemy: true, ":Fisher:": false },
+      sides,
+    );
+    expect([...out.ally]).toEqual([":Kuznetsov:"]);
+    expect([...out.enemy]).toEqual([":Fisher:"]);
+    expect([...out.rosterNames].sort()).toEqual(
+      [":Fisher:", ":Kuznetsov:", "enemy", "langyo", "unmapped"].sort(),
+    );
+    expect(out.rosterNames.has(":Kuznetsov:")).toBe(true);
+    expect(out.rosterNames.has("unmapped")).toBe(true);
+    expect(out.ally.has("unmapped")).toBe(false);
+    const empty = telemetrySunkSets(null, sides);
+    expect(empty.ally.size).toBe(0);
+    expect(empty.enemy.size).toBe(0);
+    expect(empty.rosterNames.size).toBe(0);
   });
 });

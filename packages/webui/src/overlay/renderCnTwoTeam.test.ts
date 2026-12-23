@@ -6,7 +6,8 @@
  * italy), exactly the nation order, while the pinyin ship-name reading
  * puts 那不勒斯 first (na < sai < si) and is contradicted 4/4 there. The
  * CN name-order permutation must therefore stand down on a two-team
- * anchor (team_split < 1.0) and the offline WG-family key inference take
+ * layout (the shared descriptor+roster classifier; the capture's anchor
+ * team_split was also < 1.0) and the offline WG-family key inference take
  * over — the chip column then matches the rendered rows instead of
  * permuting against them.
  *

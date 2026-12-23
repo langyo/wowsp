@@ -390,13 +390,17 @@ export function isCoopBattle(
  * co-op family — renders the standard two-team table (the 2026-10-22
  * anchoring note keys the asymmetric anchor as the PvP class).
  *
- * This is the roster-only approximation of the anchor's team_split for
- * surfaces that never see the capture (the live panel, the replay
- * surfaces): the tutorial-family scripted battles (low_lvl_operation /
- * first_battle / IDS_OP_15_*) field their scripted units as real team
- * rows and correctly fail both halves, and a story battle whose
- * descriptor carries no operation fingerprint is miscalled two-team —
- * the rare tail the roster alone cannot classify.
+ * This is the descriptor + roster classifier used by the live panel's
+ * pill AND (since 2026-12-24) the overlay's layout, static, sort and
+ * exact-order gates alike, so one battle cannot grade its name column on
+ * one layout model while sorting rows on another. The tutorial-family
+ * scripted battles (low_lvl_operation / first_battle / IDS_OP_15_*) field
+ * their scripted units as real team rows and correctly fail both halves;
+ * a story battle whose descriptor carries no operation fingerprint is
+ * miscalled two-team — the rare tail the roster alone cannot classify.
+ * That tail is an accepted calibration trade-off: the overlay follows
+ * this shared classifier too (the anchor still drives geometry and the
+ * aim card's row count, not the CN layout gates).
  *
  * Consumers: the CN HUD quirks (the pinyin ship-name row order and the
  * never-re-sorts static layout) were calibrated on the single-team table

@@ -112,9 +112,9 @@ html.overlay-hidden body {
 
 /* The per-row face (overlay-chip--ally / --enemy): every player is ONE
    line — a stats cell against the table's edge, the seals on the
-   outermost flank, and — only while the row order is the offline
-   inference (overlay/main.ts sideOrderExact) — a name cell outside the
-   stats cell. The stats cell's width is pinned per side by the
+   outermost flank, and — while the battle verdict is not game-true
+   (overlay/main.ts battleOrderExact, battle-level for both sides) — a
+   name cell outside the stats cell. The stats cell's width is pinned per side by the
    alignStatColumns pass (the widest face on that side) so the numbers
    hold a single alignment line, the seals' flank keeps its x, and the
    fallback name column's near edge — its start for enemies, its end for
