@@ -12,3 +12,4 @@ jobs:
       runner: ${{ vars.LINT_RUNNER || '["ubuntu-latest"]' }}
       lane: ${{ vars.LINT_LANE || 'hosted' }}
       devtools-ref: b9a71c4d1251c72d7643b7390fb116145acde98f
+      strict: false
