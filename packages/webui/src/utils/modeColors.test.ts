@@ -12,6 +12,7 @@ import {
   isTutorialPveBattle,
   modeColor,
   modeColorOfKey,
+  rosterModeKey,
   modeKey,
   singleTeamRosterFromCounts,
 } from "./modeColors";
@@ -113,6 +114,110 @@ describe("modeKey", () => {
     expect(modeKey("clan", "domination_clan_3point", null)).toBe("clan");
   });
 
+  it("keeps a bot-filled random battle random (official bot fill since the 2026 client)", () => {
+    // The 2026-12-23 RandomBattle: matchGroup "pvp", gameType
+    // RandomBattle, scenario domination_2point, 12 humans + 12 official
+    // `:Name:` bots on both teams. A readable non-tournament scenario is
+    // read as official fill, so the bot count must not read as a custom
+    // MUT:bot-fill-stays-family — PR #382 assumed official bots never
+    // field in the pvp family —
+    // false).
+    expect(modeKey("pvp", "domination_2point", "", 12, 0)).toBe("pvp");
+    expect(modeKey("pvp", "domination_3point", null, 7, 0)).toBe("pvp");
+    expect(modeKey("random", "domination_2point", null, 12)).toBe("pvp");
+    // The other pvp-family groups keep their own labels with bots too.
+    expect(modeKey("ranked_sprint", "ranked_sprint_3point", null, 6)).toBe("ranked");
+    expect(modeKey("clan", "domination_clan_3point", null, 7)).toBe("clan");
+    expect(modeKey("brawl", "domination_2point", null, 7)).toBe("brawl");
+    expect(modeKey("squad", "domination_2point", null, 7)).toBe("squad");
+    // The pill colour follows the family key, not the room teal.
+    expect(modeColor("pvp", "domination_2point", "", 12).color).toBe(modeColorOfKey("pvp").color);
+  });
+
+  it("labels the tournament room with bots as a room vs bots", () => {
+    // PR #382's training-room evidence: the room-only tournament scenario is
+    // the fingerprint — with bots a room vs bots, without them a training
+    // room, whatever the matchGroup.
+    expect(modeKey("pvp", "domination_tournament_3point", null, 7)).toBe("room_bots");
+    expect(modeKey("pvp", "domination_tournament_3point", null, 1)).toBe("room_bots");
+    expect(modeKey("pvp", "domination_tournament_3point", null, 0)).toBe("training");
+    expect(modeKey("pve", "domination_tournament_3point", null, 7)).toBe("room_bots");
+    // A synthetic tournament-named variant pins the generic substring rule.
+    expect(modeKey("pvp", "domination_tournament_2point", null, 7)).toBe("room_bots");
+    expect(modeColor("pvp", "domination_tournament_3point", null, 7).color).toBe(
+      modeColorOfKey("room_bots").color,
+    );
+  });
+
+  it("keeps the historical room label when the descriptor has no scenario at all", () => {
+    // Conservative fallback: with an empty / null / undefined scenario the
+    // tournament fingerprint cannot be read, so a pvp-family roster with
+    // bots keeps PR #382's original label rather than guessing the family.
+    expect(modeKey("pvp", "", "", 12, 0)).toBe("room_bots");
+    expect(modeKey("pvp", null, null, 12, 0)).toBe("room_bots");
+    expect(modeKey("pvp", undefined, undefined, 12, 0)).toBe("room_bots");
+    // Whitespace is not a scenario either.
+    expect(modeKey("pvp", "   ", "", 12, 0)).toBe("room_bots");
+    expect(modeKey("ranked", null, null, 6)).toBe("room_bots");
+    // The whole pvp family shares the fallback.
+    expect(modeKey("clan", null, null, 7)).toBe("room_bots");
+    expect(modeKey("brawl", null, null, 7)).toBe("room_bots");
+    expect(modeKey("squad", null, null, 7)).toBe("room_bots");
+    expect(modeKey("random", null, null, 7)).toBe("room_bots");
+    // Without bots the no-scenario descriptor still reads as its family.
+    expect(modeKey("pvp", null, null, 0, 0)).toBe("pvp");
+  });
+
+  it("labels a roster-carrying header by the descriptor scenario, not the fallback", () => {
+    // The holographic map's header (rosterModeKey): it must forward the
+    // scenario it receives — a dropped scenario turned every bot-filled
+    // pvp replay into the no-scenario fallback (房间人机).
+    const vehicles = [
+      { id: 1, name: "langyo", relation: 0, shipId: 3765319664 },
+      { id: 2, name: ":Kuznetsov:", relation: 1, shipId: 4185864144 },
+      { id: 3, name: ":Fisher:", relation: 2, shipId: 4081006544 },
+    ];
+    expect(rosterModeKey("pvp", "domination_2point", vehicles)).toBe("pvp");
+    expect(rosterModeKey("pvp", "", vehicles)).toBe("room_bots");
+    expect(rosterModeKey("pvp", undefined, vehicles)).toBe("room_bots");
+    expect(rosterModeKey("pvp", "domination_tournament_3point", vehicles)).toBe(
+      "room_bots",
+    );
+    // The single-team roster flag rides along: a pve roster with no enemy
+    // side is a story operation.
+    expect(
+      rosterModeKey("pve", "", [
+        { name: "langyo", relation: 0 },
+        { name: ":Kuznetsov:", relation: 1 },
+      ]),
+    ).toBe("operation");
+    // ...and a two-team co-op roster through the SAME helper stays co-op (a
+    // hard-coded `true` would label every such header 行动).
+    expect(
+      rosterModeKey("pve", "", [
+        { name: "langyo", relation: 0 },
+        { name: ":Yumashev:", relation: 2 },
+      ]),
+    ).toBe("cooperative");
+    // A bot-free roster is not called a bot room: both counts come off
+    // the roster (humans only -> pvp; a bot-less tournament room -> training).
+    const humans = [
+      { name: "langyo", relation: 0 },
+      { name: "other", relation: 2 },
+    ];
+    expect(rosterModeKey("pvp", "", humans)).toBe("pvp");
+    expect(rosterModeKey("pvp", "domination_tournament_3point", humans)).toBe(
+      "training",
+    );
+    // The scripted-unit count rides along too: a pve roster with an
+    // enemy-side scripted unit and no scenario is an operation, not cooperative.
+    expect(
+      rosterModeKey("pve", "", [
+        { name: "langyo", relation: 0 },
+        { name: "#Scripted", relation: 2 },
+      ]),
+    ).toBe("operation");
+  });
   it("resolves a colour triple for every classified key", () => {
     const c = modeColor("pve", undefined, "PCVO009_OP_02_02_s06_Atoll_MEDIUM_LVL");
     expect(c.background).toContain("rgb(");

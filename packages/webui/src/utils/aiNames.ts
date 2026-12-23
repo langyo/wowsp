@@ -54,8 +54,9 @@ export function isScriptedUnitName(name: string): boolean {
  *  side) while a human teammate's sinking still shows. Roster-LESS hostile
  *  waves (the op roster covers the player team only) pass the gate — they
  *  are the kills the human team actually causes, and the feed attributes
- *  their killer through the post-battle payload (findNpcVictimRow). PvP has
- *  no AI ships, so the operation gate alone is a no-op there. The kill
+ *  their killer through the post-battle payload (findNpcVictimRow). PvP bot
+ *  fills are listed roster players, so the operation gate alone keeps their
+ *  sinkings in the feed. The kill
  *  counters are unaffected — this is a feed-only rule. */
 export function isAiSinkVictim(
   operation: boolean,

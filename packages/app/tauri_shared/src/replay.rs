@@ -32,9 +32,10 @@ pub struct ReplayMeta {
     pub event_type: Option<String>,
     /// Roster entries whose nickname is the client's bot style (`:Name:`
     /// bots, `IDS_*` / `#Name` scripted units).
-    /// Factual count only — official co-op / asymmetric battles fill bots the
-    /// same way, so deciding "custom room with bots" from it (pvp-family match
-    /// group or tournament scenario) is the frontend classifier's job.
+    /// Factual count only — official co-op / asymmetric / random fills carry
+    /// bots the same way, so deciding "custom room with bots" from it (the
+    /// tournament scenario, or a pvp-family match group with no scenario) is
+    /// the frontend classifier's job.
     #[serde(default)]
     pub bot_count: u32,
     /// Roster entries whose nickname is a scripted-unit key (`IDS_*`) or the
