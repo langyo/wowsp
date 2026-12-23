@@ -10,7 +10,10 @@ sandbox has no networking, so this probe observes and bridges out:
     the wowsp companion process to read,
   - live alive flags are bridged out as telemetry for the transparent
     overlay window (priority: mod telemetry > screen-capture inference >
-    static roster order), together with the game's own Tab sort keys
+    static roster order) for every Tab row — bots get their verdict
+    too (the roster records carry isAlive for humans and bots alike), so
+    a bot-filled battle's alive/sunk partition is as authoritative as a
+    human one's — together with the game's own Tab sort keys
     (sortKeys), the roster's record sequence (rosterOrder — the tie base
     for equal client keys), the records' localized ship names
     (shipNames — the CN name-order segment verbatim), the crosshair
@@ -180,10 +183,12 @@ BARCODE_BACK = 0xFF101010
 AIM_LOCKABLE = 0x35C7
 AIM_MAIN_BITS = 0x7
 
-# Empty-result retry cap for the per-battle sort-key cache (see
-# write_telemetry): while the ship collection keeps answering with no
-# pairable keys (the login-sync window), the cache re-walks; past the
-# cap the empty verdict latches for the rest of the battle.
+# Retry cap for the per-battle sort-key cache (see write_telemetry):
+# while the map does not yet cover every Tab row — the ship collection
+# answering empty (the login-sync window) or an avatar still unpaired —
+# the cache re-walks; past the cap the partial verdict latches — a walk
+# signature change still probes once, and re-arms the budget only when
+# that probe keys a new name.
 SORT_KEY_MAX_TRIES = 15
 
 # Crash-window bound for the journal's mark flush (see journal_mark):
@@ -791,6 +796,32 @@ def bare_name(name):
     return name.split(']', 1)[-1] if name.startswith('[') else name
 
 
+def bot_name_style(name):
+    """The scripted-name half of the bot rule: ':' bots, 'IDS_*' text
+    keys, '#Name' scenario units. Never raises."""
+    try:
+        return (name.startswith(':') or name.startswith('IDS_') or
+                name.startswith('#'))
+    except:
+        return False
+
+
+def record_is_bot(record, name):
+    """One roster record's AI verdict by the bot bridge's rule: the
+    record's own isBot flag, else the scripted-name styles. Shared by
+    bot_names, bot_roster_rows and the alive map's walk-seen bots so
+    none of them can drift. Never raises."""
+    flagged = False
+    try:
+        if record['isBot']:
+            flagged = True
+    except:
+        pass
+    if not flagged:
+        flagged = bot_name_style(name)
+    return flagged
+
+
 # Lesta's ModsAPI injects no `ui` module at all (live census 2026-10-08:
 # events/utils/battle/callbacks/dataHub/constants yes, `ui` no). Resolve it
 # ONCE here behind a guard so every panel path checks a plain value instead
@@ -1200,6 +1231,14 @@ class Probe:
         # The per-battle bot-name cache (see bot_names): None = nothing
         # derived yet this battle.
         self.last_bots_cache = None
+        # The bots' stable name list and last alive verdicts (see
+        # bot_roster_rows / write_telemetry's 'alive-bots' stage).
+        self.bot_roster = []
+        # Bots only the entity walk ever showed (the records-dead build
+        # class): latched per battle the same way, so a sunk one survives
+        # its avatar's teardown (see write_telemetry's 'alive-bots' stage).
+        self.walk_bots = []
+        self.bot_alive = {}
         self.raw_isalive_seen = False
         self.discovered = False
         # builds.json bookkeeping (see write_builds): the one-shot guard
@@ -1244,9 +1283,12 @@ class Probe:
         self.sort_keys = {}
         # The sort-key cache gates (see write_telemetry): the avatar-name
         # signature the cached keys were computed under, and the
-        # empty-result retry counter.
+        # uncovered-name retry counter (re-armed only by a probe that keys
+        # a new name — see write_telemetry).
         self.sort_key_sig = None
         self.sort_key_tries = 0
+        # The strip panel's once-per-battle diagnostic (see refresh_panel).
+        self.panel_logged = False
         self.states = {}
         self.last_panel = ''
         # Aim state: the current target walk verdict ({name, flags} or
@@ -1644,10 +1686,13 @@ class Probe:
     # -- UI data components (stage-B groundwork) ---------------------------
 
     def put(self, key, data):
+        """Write one UI data component. Returns the verdict — 'ok',
+        'no-ui' (no `ui` module on this client: the strips' data
+        component is unavailable, a silent no-op, not an error) or
+        'failed' (the soft-latched exception) — so a diagnostic never
+        reports a write that did not happen."""
         if _UI is None:
-            # No `ui` module on this client (Lesta): the strips' data
-            # component is unavailable — a silent no-op, not an error.
-            return
+            return 'no-ui'
         try:
             if key not in self.entities:
                 entity = _UI.createUiElement()
@@ -1657,6 +1702,8 @@ class Probe:
                 _UI.updateUiElementData(self.entities[key], data)
         except:
             self.soft('ui put failed=' + _exc_text(80))
+            return 'failed'
+        return 'ok'
 
     # -- battle lifecycle --------------------------------------------------
 
@@ -2004,6 +2051,75 @@ class Probe:
             self.soft('avatar pairing failed=' + _exc_text(120))
         return keys
 
+    def sort_key_wanted(self, states):
+        """Every name the sort-key map should cover this tick: the walk's
+        avatar names plus the roster records' names, humans and bots
+        alike — both hold Tab rows, so the companion grades a side exact
+        only once BOTH carry keys. Returned as a dict used as a set (the
+        sandbox withholds set()). Pure syntax: no builtin names."""
+        wanted = {}
+        for name in states:
+            wanted[name] = None
+        try:
+            for p in self.latest_raw.values():
+                try:
+                    nm = p['name']
+                except:
+                    continue
+                if nm:
+                    wanted[nm] = None
+        except:
+            pass
+        return wanted
+
+    def sort_key_covered(self, wanted):
+        """True when every wanted name already carries a key. A name the
+        client can never key (a record without an avatar) keeps this
+        False, which only spends the bounded retry budget."""
+        for name in wanted:
+            if not self.sort_keys.get(name):
+                return False
+        return True
+
+    def sort_key_derive(self, records):
+        """Fill the gaps the ship pairing left with SHIP-identical rows.
+
+        The client's Tab key is a function of the SHIP alone (class, tier,
+        nation, shortName — ShipSystem.add), never of the player, so a
+        record whose shipParamsId equals an already-keyed record's carries
+        that same key. This is the one sanctioned inference: nothing here
+        invents a key (a record with no keyed ship twin stays keyless and
+        the companion keeps its offline order for that side). Nothing ever
+        raises."""
+        try:
+            by_ship = {}
+            for p in records.values():
+                try:
+                    nm = p['name']
+                    key = self.sort_keys.get(nm)
+                except:
+                    continue
+                if not nm or not key:
+                    continue
+                try:
+                    sid = _to_int(p['shipParamsId'])
+                except:
+                    continue
+                if sid:
+                    by_ship[sid] = key
+            for p in records.values():
+                try:
+                    nm = p['name']
+                    sid = _to_int(p['shipParamsId'])
+                except:
+                    continue
+                if not nm or not sid or self.sort_keys.get(nm):
+                    continue
+                key = by_ship.get(sid)
+                if key:
+                    self.sort_keys[nm] = key
+        except:
+            self.soft('sort key derive failed=' + _exc_text(120))
     # -- client order probe -------------------------------------------------
     # The TAB table's row order is the client's OWN rendered sequence. The
     # client builds it in AvatarSystem (scripts/mcb5884c1/m9be68bb6.pyc:
@@ -2600,8 +2716,12 @@ class Probe:
         # inherit the previous roster's prebattle ids.
         self.last_divisions_cache = None
         # The bot-name cache is per battle with the rest of the roster
-        # derivations (see bot_names).
+        # derivations (see bot_names), and so are the bots' stable name
+        # list and last alive verdicts (see bot_roster_rows).
         self.last_bots_cache = None
+        self.bot_roster = []
+        self.walk_bots = []
+        self.bot_alive = {}
         # The aim verdict is per-battle too.
         self.aim = None
         # Re-arm the aim log gate: the next battle's first switch must
@@ -2634,6 +2754,8 @@ class Probe:
         # keys themselves (see write_telemetry).
         self.sort_key_sig = None
         self.sort_key_tries = 0
+        # The strip panel's once-per-battle diagnostic (see refresh_panel).
+        self.panel_logged = False
         # Defensive: the walk-width latch is refreshed by write_telemetry
         # before any walk-sourced consumption could read it, but a future
         # tick() reordering must not inherit the previous battle's width.
@@ -2916,22 +3038,10 @@ class Probe:
                     continue
                 if not nm:
                     continue
-                flagged = False
-                try:
-                    if p['isBot']:
-                        flagged = True
-                except:
-                    pass
-                if not flagged:
-                    # The name-style half under its own guard: a record
-                    # whose name field holds a non-string skips (the
-                    # per-record drift contract), never the whole list.
-                    try:
-                        if nm.startswith(':') or nm.startswith('IDS_') or nm.startswith('#'):
-                            flagged = True
-                    except:
-                        pass
-                if not flagged:
+                # The flag half and the name-style half (a record whose
+                # name field holds a non-string skips — the per-record
+                # drift contract, never the whole list).
+                if not record_is_bot(p, nm):
                     continue
                 if nm not in names:
                     names.append(nm)
@@ -2941,6 +3051,36 @@ class Probe:
             self.last_bots_cache = names
             return names
         return self.last_bots_cache or []
+
+    def bot_roster_rows(self, records):
+        """The bots' stable name list, in record order: every record
+        record_is_bot flags. Latched ADDITIVELY per battle (a bot never
+        leaves a battle; details_reset clears the list): a transient EMPTY
+        getPlayersInfo() (the local death screen blanks it for a second or
+        two) or a PARTIAL mapping (one record missing for a tick) answers
+        the latched list, so write_telemetry's alive map keeps its bot rows
+        through the gap instead of dropping a bot for those ticks — a
+        dropped sunk bot reads alive again in the companion and jumps back
+        into the alive block. Nothing here ever raises."""
+        names = []
+        try:
+            for p in records.values():
+                try:
+                    nm = p['name']
+                except:
+                    continue
+                if not nm or nm in names:
+                    continue
+                if record_is_bot(p, nm):
+                    names.append(nm)
+        except:
+            self.soft('bot roster failed=' + _exc_text(120))
+            return self.bot_roster
+        if names:
+            for nm in names:
+                if nm not in self.bot_roster:
+                    self.bot_roster.append(nm)
+        return self.bot_roster
 
     def observe_raw(self, records):
         """Project roster records plus entity-component state into the
@@ -3344,20 +3484,45 @@ class Probe:
             # but the probe re-walked the ship AND avatar collections —
             # probing every component of every entity, ~1 300 exception
             # misses per tick on the live client — every second for
-            # identical output. The cache recomputes when the walk's
-            # avatar-name signature changes or while the probe keeps
-            # answering empty (the login-sync window), and latches after
-            # SORT_KEY_MAX_TRIES empty results so a keyless build stops
-            # paying the walks (a roster change still re-arms it — deaths
-            # swap the signature — bounded by the battle's own roster
-            # changes).
+            # identical output. When the cache re-probes is the coverage
+            # rule right below.
             sig = {n: None for n in states}
-            if ((not self.sort_keys and
-                 self.sort_key_tries < SORT_KEY_MAX_TRIES) or
-                    sig != self.sort_key_sig):
+            # COVERAGE decides the re-probe (the 2026-12-23 bot-filled
+            # battle): the old rule re-walked only while the map was
+            # empty, so a first probe that paired SOME avatars latched
+            # the partial map until the next signature change — and a
+            # re-probe that lost an avatar (sunk ships tear their
+            # entities down) dropped that player's key for the rest of
+            # the battle. Either way the companion saw a side lose full
+            # coverage and fall from the exact client order back to
+            # offline inference mid-battle. Now: a signature change
+            # always re-probes (re-arming the budget only when that probe
+            # keys a new name — see below); otherwise an uncovered name
+            # keeps re-probing inside the same bounded budget (a complete
+            # map costs no extra walk at all).
+            wanted = self.sort_key_wanted(states)
+            if (sig != self.sort_key_sig or
+                    (not self.sort_key_covered(wanted) and
+                     self.sort_key_tries < SORT_KEY_MAX_TRIES)):
                 self.sort_key_tries += 1
                 self.sort_key_sig = sig
-                self.sort_keys = self.sort_key_probe()
+                # MERGE, never replace: keys are static for a whole
+                # battle, so a name keyed once stays keyed even after
+                # its avatar leaves the walk. The ship-twin derivation
+                # then fills what pairing could not.
+                before = len(self.sort_keys)
+                fresh = self.sort_key_probe()
+                for nm in fresh:
+                    self.sort_keys[nm] = fresh[nm]
+                self.sort_key_derive(self.latest_raw)
+                # The budget re-arms only on a PRODUCTIVE probe — one
+                # that keyed a name that had none. A build whose coverage
+                # never completes (keyless ships, a permanently unkeyable
+                # record) then pays one probe per signature change, exactly
+                # the pre-2026-12-23 cost, instead of a full budget after
+                # every avatar that leaves the walk (each sink).
+                if len(self.sort_keys) > before:
+                    self.sort_key_tries = 0
             # Shared with the strip row builder so alive flags + sides cost
             # one entity walk per tick, not two.
             self.states = states
@@ -3440,6 +3605,86 @@ class Probe:
                 if p.get('account_id') or p.get('realm'):
                     identity[name] = {'account_id': p.get('account_id', 0),
                                       'realm': p.get('realm', '')}
+            # Bots hold Tab rows too (the 2026-12-23 bot-filled random
+            # battle: six sunk enemy bots sat in the alive block all
+            # battle because the companion never learned of their
+            # deaths). The roster projection above stays humans-only (it
+            # is the STATS roster); here every remaining record the bots
+            # bridge would list (bot_names' own rule: isBot, ':' bots,
+            # scripted names) gets the same verdict precedence as a human:
+            # latch, record isAlive, walk fallback.
+            stage = 'alive-bots'
+            # The bot rows ride a stable, latched name list
+            # (bot_roster_rows): a transient EMPTY getPlayersInfo — the
+            # local death screen blanks it for a second or two — must not
+            # drop the bots out of the alive map for those ticks and flip
+            # every sunk bot back into the alive block (humans ride the
+            # stable stats roster through the same window). A record
+            # roster bot with no record this tick (a blank or partial
+            # mapping) keeps its last verdict; the latch still wins.
+            # Bots the WALK alone shows (the records-dead build class,
+            # whose records never arrive) ride their walk read instead —
+            # they hold Tab rows there too.
+            bot_records = {}
+            for p in self.latest_raw.values():
+                try:
+                    nm = p['name']
+                except:
+                    continue
+                if nm:
+                    bot_records[nm] = p
+            # A slice copies the latched list (no `list` in the sandbox).
+            names = self.bot_roster_rows(self.latest_raw)[:]
+            for nm in states:
+                if bot_name_style(nm) and nm not in self.walk_bots:
+                    self.walk_bots.append(nm)
+            # Latched walk-only bots that have since left the walk (a
+            # sunk avatar's teardown) stay in the list too and HOLD their
+            # last verdict: the dead latch keeps a sunk one dead only where
+            # it could latch (the records-dead class); in a records-driven
+            # session the gate leaves its dead read unlatched, so without
+            # the hold the teardown would read it alive again.
+            for nm in self.walk_bots:
+                if (nm not in names and nm not in players):
+                    names.append(nm)
+            for nm in names:
+                if nm in players:
+                    continue
+                if nm in self.dead_latch:
+                    alive = False
+                elif ((nm not in bot_records and nm in self.bot_roster) or
+                      (nm not in states and nm not in raw_alive)):
+                    # Hold the last verdict when no record verdict can
+                    # be read: a record-roster bot whose record went
+                    # missing (blank or partial mapping) holds regardless
+                    # of its avatar — the walk read resumes only once the
+                    # record is back — and any bot whose avatar left the
+                    # walk with no record verdict of its own holds too (a
+                    # dead walk read is unlatched in a records-driven
+                    # session, so the fallback alone would read it alive).
+                    # A record that carries isAlive always decides, avatar
+                    # or not — it fails both disjuncts.
+                    alive = self.bot_alive.get(nm, True)
+                else:
+                    raw_val = raw_alive.get(nm)
+                    if raw_val is False:
+                        self.dead_latch.add(nm)
+                        alive = False
+                    elif raw_val is True:
+                        alive = True
+                    else:
+                        walk_dead = (states.get(nm) is not None and
+                                     states[nm].get('alive') == 'False')
+                        if walk_dead and not self.raw_isalive_seen:
+                            self.dead_latch.add(nm)
+                        alive = not walk_dead
+                self.bot_alive[nm] = alive
+                players[nm] = alive
+                if nm in states:
+                    states[nm]['alive'] = 'True' if alive else 'False'
+            # Only now is the alive map whole: a failure inside the bot
+            # loop must not publish a humans-only `players` (the fail-safe
+            # body omits the map unless the roster AND the bots completed).
             players_complete = True
             stage = 'self'
             self_name = ''
@@ -3547,8 +3792,8 @@ class Probe:
             self.soft('telemetry failed@' + stage + '=' + _exc_text(120))
             # Fail-safe: one auxiliary stage must not freeze the whole
             # telemetry stream. Emit what was actually collected; publish
-            # the alive map only when the roster loop completed (a
-            # present `players` object is authoritative to consumers, so
+            # the alive map only when the roster AND bot loops completed
+            # (a present `players` object is authoritative to consumers, so
             # an empty/partial map would falsely assert "everyone alive").
             # Without `players` the consumers ignore the frame and the
             # app's stale-stream fallback still applies.
@@ -3677,7 +3922,18 @@ class Probe:
             if body == self.last_panel:
                 return
             self.last_panel = body
-            self.put(PANEL_KEY, data)
+            verdict = self.put(PANEL_KEY, data)
+            # Once per battle (panel_logged is armed per battle by
+            # details_reset): say in python.log whether the strip panel's
+            # data component was actually written — the 2026-12-23 battle
+            # rendered no strips at all and nothing said so. The verdict
+            # is the put's own, never an assumed success.
+            if (ally or enemy) and not self.panel_logged:
+                self.panel_logged = True
+                log('panel strips put=' + verdict +
+                    ' ally=' + _fmt(len(ally)) +
+                    ' enemy=' + _fmt(len(enemy)) +
+                    ' barcode=' + _fmt(data['barcode']))
         except:
             self.soft('panel failed=' + _exc_text(120))
 

@@ -101,6 +101,7 @@ import { divisionLetters } from "@/utils/divisions";
 import { displayMapName } from "@/utils/mapNames";
 import { branchFromPlayerRealm } from "@/utils/realms";
 import { orderForTab, type TabOrderedVehicle } from "./liveTabOrder";
+import { telemetryFrameVerdict } from "./telemetryFrameGate";
 import LiveShipMeta from "./LiveShipMeta";
 import { playerBuildView, type PlayerBuildView } from "./playerBuild";
 import LiveStatsModeChip from "./LiveStatsModeChip";
@@ -812,8 +813,12 @@ export default defineComponent({
         // queued its players as divisions). Stale frames drop the map;
         // fresh ones store it (empty → null), and the epoch bumps on
         // CHANGE only — the Rust poller dedupes events on content, so
-        // consecutive frames usually agree.
-        if (Date.now() - payload.t > 30_000) {
+        // consecutive frames usually agree. The frame's gate is decided
+        // ONCE here (one clock sample) and reused by the alive-set block
+        // below: a frame must not read fresh to one consumer and stale to
+        // another.
+        const gate = telemetryFrameVerdict(payload);
+        if (gate.verdict === "stale") {
           if (telemetryDivisions != null) {
             telemetryDivisions = null;
             divisionsEpoch.value += 1;
@@ -844,7 +849,7 @@ export default defineComponent({
         // Stale file from a previous battle (game closed without a quit
         // event): the plugin clears players on quit, so an empty map IS a
         // reset; a fresh timestamp is required either way.
-        if (Date.now() - payload.t > 30_000) {
+        if (gate.verdict === "stale") {
           // Stale stream (plugin died mid-battle): release the lock so the
           // luma solver resumes instead of staying frozen forever. The
           // sort-key map goes with it — a dead plugin must not keep
@@ -865,6 +870,15 @@ export default defineComponent({
           }
           return;
         }
+        // A fresh frame without a `players` map is the probe's fail-safe
+        // body (a mid-tick failure omits the alive map rather than
+        // publishing a partial one) — an outage, not a verdict: hold the
+        // last state. The gate decides this AFTER its stale verdict (its
+        // precedence is pinned by telemetryFrameGate.test.ts), so a stale
+        // players-less frame still released the lock above, and only an
+        // "apply" gate carries the map the loop below reads — the wiring
+        // holds no hand-ordered bare check.
+        if (gate.verdict !== "apply") return;
         const ally = new Set<string>();
         const enemy = new Set<string>();
         const rosterNames = new Set<string>();
@@ -878,7 +892,7 @@ export default defineComponent({
         ] as const) {
           for (const v of list) {
             rosterNames.add(v.name);
-            if (payload.players[v.name] === false) set.add(v.name);
+            if (gate.players[v.name] === false) set.add(v.name);
           }
         }
         telemetryAuthoritative = true;

@@ -50,6 +50,10 @@ import { aggregateTeamStats, type TeamAggregate } from "@/utils/teamAggregate";
 // The per-side row list (believed Tab order, [alive] ++ [sunk] by the
 // trusted set) — see rowList.ts.
 import { splitRowsBySunk, type RosterRow } from "./rowList";
+// The shared telemetry frame gate (stale / no-map / apply) — the same
+// one the live panel consumes, so both webui consumers agree on a
+// players-less frame.
+import { telemetryFrameVerdict } from "@/features/replay/telemetryFrameGate";
 // The team-averages line's comparative tone verdict (hi/lo/none) — see
 // teamAvgTone.ts.
 import { teamAvgTone } from "./teamAvgTone";
@@ -2656,7 +2660,12 @@ async function start() {
     // per name, and a window created with NO detected realm (lookups
     // normally stay disabled rather than guess) unlocks on the probe's
     // self realm.
-    if (payload?.t && Date.now() - payload.t <= 30_000 && payload.identity) {
+    // One gate per frame, decided ONCE (the live panel's own): stale
+    // releases the lock even when the frame carries no `players` map, a
+    // fresh players-less frame (the probe's fail-safe body) holds the last
+    // state, and only an "apply" gate carries the map.
+    const gate = payload ? telemetryFrameVerdict(payload) : null;
+    if (payload && gate?.verdict !== "stale" && payload.identity) {
       if (payload.battle && payload.battle !== identityBattle) {
         identityBattle = payload.battle;
         identityRealms = {};
@@ -2678,12 +2687,15 @@ async function start() {
         void loadRuntimeKit();
       }
     }
-    if (!payload?.players || !arena) return;
-    if (Date.now() - (payload.t ?? 0) > 30_000) {
+    if (gate?.verdict === "stale") {
       // Stale stream (the Rust poller normally pre-filters these — this is
-      // the defensive belt): release the authoritative lock so the
-      // inference chain resumes, and drop the trusted sets + the game-true
-      // sort keys with it (a dead plugin must not keep pinning rows).
+      // the defensive belt). The release deliberately runs BEFORE the
+      // roster-mode and arena gates below (the live panel releases after
+      // its own): a dead stream must unpin the rows in every mode, arena
+      // or not — render() is arena-null-safe.
+      // Release the authoritative lock so the inference chain resumes, and
+      // drop the trusted sets + the game-true sort keys with it (a dead
+      // plugin must not keep pinning rows).
       telemetryAuthoritative = false;
       pluginSunkNames = null;
       telemetrySortKeys = null;
@@ -2692,6 +2704,8 @@ async function start() {
       render();
       return;
     }
+    // A fresh frame without its map is an outage, not a verdict: hold.
+    if (gate?.verdict !== "apply" || !payload || !arena) return;
     if ((anchor?.rosterMode ?? "") !== "plugin") {
       telemetryAuthoritative = false;
       return;
@@ -2713,7 +2727,7 @@ async function start() {
     ] as const) {
       for (const v of list) {
         rosterNames.add(v.name);
-        if (payload.players[v.name] === false) bySide[side]!.add(v.name);
+        if (gate.players[v.name] === false) bySide[side]!.add(v.name);
       }
     }
     telemetryAuthoritative = true;

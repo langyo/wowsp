@@ -261,6 +261,30 @@ describe("overlay page render", () => {
       expect(document.querySelectorAll(".overlay-chip__name").length).toBe(10),
     );
 
+    // The frame gate's WIRING pin (not only the gate's unit test): a STALE
+    // frame WITHOUT a `players` map — the probe's fail-safe body on a dead
+    // stream — must still release the lock. The old players-first check
+    // returned before its stale branch and kept the exact order pinned.
+    handlers.get("wowsp://ingame-telemetry")!({
+      payload: { t: Date.now(), battle: "exact_order", players: alive, sortKeys: fullKeys },
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(0),
+    );
+    // A FRESH frame without its map is an outage, not a verdict: hold.
+    handlers.get("wowsp://ingame-telemetry")!({
+      payload: { t: Date.now(), battle: "exact_order" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.querySelectorAll(".overlay-chip__name").length).toBe(0);
+    // Stale, no map: releases all the same (every name returns).
+    handlers.get("wowsp://ingame-telemetry")!({
+      payload: { t: 1, battle: "exact_order" },
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll(".overlay-chip__name").length).toBe(10),
+    );
+
     // Numbers off (and no seals under this file's en-US locale): nothing on
     // any row can render, exact or not — the rows disappear outright
     // instead of painting empty chip pills.

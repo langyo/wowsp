@@ -1760,7 +1760,11 @@ export const replayApi = {
     transport.listen?.<SinkAttribution>("wowsp://sink-attrib", handler),
   /** In-game plugin telemetry broadcast (commands/ingame_plugin.rs poller):
    *  { t, battle, players: { [name]: alive } } — the authoritative alive
-   *  set when the roster mode is "plugin". Probe builds with realm
+   *  set when the roster mode is "plugin" (`players` is ABSENT on the
+   *  probe's fail-safe frame, a mid-tick failure that omits the map rather
+   *  than publishing a partial one — a FRESH frame holds the previous
+   *  state while staleness is decided first, see
+   *  features/replay/telemetryFrameGate.ts). Probe builds with realm
    *  reporting add ground-truth identity: `self` (the local player's name
    *  + realm) and `identity` (name → account/realm) straight off the
    *  game's own roster records; older builds omit both. Probes reading the
