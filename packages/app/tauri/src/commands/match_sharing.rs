@@ -192,16 +192,18 @@ fn allowed_from(
 }
 
 /// For a POST, re-read the authoritative record rather than trusting a stale
-/// cache. A unreadable/absent record denies; disk consent transitions win.
+/// cache (one read: the answer and the cache refresh share it). An
+/// unreadable/absent record denies; disk consent transitions win.
 pub(crate) fn upload_allowed() -> bool {
     let Some(dir) = record_dir() else {
         return false;
     };
-    let allowed = load_in(&dir)
+    let loaded = load_in(&dir);
+    let allowed = loaded
+        .as_ref()
         .is_ok_and(|record| MatchSharingState::consent_enables(record.consent_version));
-    let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
-    if let Ok(record) = load_in(&dir) {
-        *cache = Some(record);
+    if let Ok(record) = loaded {
+        *RECORD.lock().unwrap_or_else(|p| p.into_inner()) = Some(record);
     }
     allowed
 }

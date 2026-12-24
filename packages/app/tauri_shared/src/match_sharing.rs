@@ -1,14 +1,17 @@
 //! Match-summary sharing consent (对局摘要共享) — the versioned opt-in
-//! record behind the stats cache-mesh gate (the Rust side lives in
-//! `commands/match_sharing.rs`).
+//! record behind two gates, the stats cache-mesh acceleration and the
+//! post-battle summary upload (the Rust side lives in
+//! `commands/match_sharing.rs` and `commands/match_summary.rs`).
 //!
 //! This is a SEPARATE consent from the replay-share contribution one
 //! (`contribution.rs`): that one authorizes uploading replay files to the
 //! community relay, while this one authorizes routing the app's stats
-//! lookups through the cache mesh — community cache nodes answer on the
+//! lookups through the cache mesh (community cache nodes answer on the
 //! upstream's behalf, so whoever runs a node sees which stats URLs this
-//! client looks up. Declining or revoking changes nothing else: lookups go
-//! straight to the official upstream chain.
+//! client looks up) AND uploading one post-battle summary per finished battle
+//! (see the design doc for the exact fields). Declining or revoking changes
+//! nothing else: lookups go straight to the official upstream chain and no
+//! summary is sent.
 //!
 //! The consent is VERSIONED: a record covers exactly the data practices the
 //! user was shown for [`MATCH_SHARING_CURRENT_VERSION`]. Bumping the constant

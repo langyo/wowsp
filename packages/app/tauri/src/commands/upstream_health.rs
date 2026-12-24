@@ -575,38 +575,20 @@ pub(crate) fn stats_cache_lookup_target(url: &str) -> Option<(Vec<String>, Strin
         Vec::new()
     };
     let negative = super::stats_cache::mesh_negative_cached_roots();
-    stats_cache_lookup_target_production(url, &config, &discovered, &negative, gate, &|| Vec::new())
+    stats_cache_lookup_target_production(url, &config, &discovered, &negative, gate)
 }
-/// Production planning core by directory: the same strict early gates, disk
-/// config and cache-gate injection as above, with no public upstream reach.
+/// Production planning core: the strict early gates, then the ordered ladder
+/// over the already-discovered roots (the caller ran discovery itself, after
+/// the consent gate, so a declined client never dials the peers list).
 pub(crate) fn stats_cache_lookup_target_production(
     url: &str,
     config: &super::network::NetworkConfig,
     autodiscovered: &[String],
     negative: &[String],
     consent_granted: bool,
-    discover: &impl Fn() -> Vec<String>,
 ) -> Option<(Vec<String>, String)> {
-    if !is_stats_lookup_url(url) || !consent_granted || !config.stats_cache_enabled {
-        return None;
-    }
-    let discovered = if config.stats_peer_autodiscover {
-        discover()
-    } else {
-        Vec::new()
-    };
-    stats_cache_lookup_target_with(
-        url,
-        config,
-        &[autodiscovered, &discovered].concat(),
-        negative,
-        consent_granted,
-    )
+    stats_cache_lookup_target_with(url, config, autodiscovered, negative, consent_granted)
 }
-/// Testable by-directory core used by the hermetic production gate test
-/// (stats_cache.rs): the REAL gate (`cache_allowed`, which reads the test
-/// record dir), the config loaded from `dir`, and no discovery. The caller
-/// must hold `match_sharing::test_gate()`.
 /// Testable core used by the hermetic production gate test
 /// (stats_cache.rs): the REAL gate (`cache_allowed`, which reads the test
 /// record dir) over the caller's config, no discovery. The caller must hold
@@ -624,7 +606,6 @@ pub(crate) fn stats_cache_lookup_target_in(
         autodiscovered,
         negative,
         super::match_sharing::cache_allowed(),
-        &|| Vec::new(),
     )
 }
 /// Testable core of [`stats_cache_lookup_target`] — consent, config,

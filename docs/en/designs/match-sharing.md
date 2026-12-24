@@ -184,8 +184,8 @@ model is a DIFFERENT purpose and needs its own consent item.
 Never collected, under any consent in this document: replay files, ship
 positions or tracks, aiming and firing events, torpedoes, consumable and
 build details, chat, camera, IP or device identifiers. The summary of a
-battle carries the nicknames and account identifiers of every player in it
-because a roster is what a battle is; those are the same public identifiers
+battle carries the nickname of every player in it — and an account id only
+where one is reliably known — because a roster is what a battle is; those are the same public identifiers
 the game shows on the result screen, and they are not resold or shared.
 
 ## 8. Revocation and retention

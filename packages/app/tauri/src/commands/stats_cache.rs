@@ -1375,9 +1375,11 @@ mod tests {
         };
         let url = "https://vortex.wowsgame.cn/";
         let write_config = |enabled: bool| {
-            let mut cfg = crate::commands::network::NetworkConfig::default();
-            cfg.stats_cache_enabled = enabled;
-            cfg.stats_peer_autodiscover = false;
+            let cfg = crate::commands::network::NetworkConfig {
+                stats_cache_enabled: enabled,
+                stats_peer_autodiscover: false,
+                ..crate::commands::network::NetworkConfig::default()
+            };
             crate::commands::appdata::write_json_in(
                 &dir,
                 crate::commands::network::NETWORK_CONFIG_FILE,

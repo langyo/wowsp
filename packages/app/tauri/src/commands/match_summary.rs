@@ -3,12 +3,12 @@
 //! The first snapshot marks existing files as seen WITHOUT uploading them.
 //! Four light BattleResults scans per tick, on the blocking pool. Scanned
 //! packets never contain a trustworthy score or public-name map; score is
-//! always an empty array, only the recorder match/account may be resolved.
-//! `stats-cache/<realm>_<accountId>.json` is the sole career cache source,
-//! read only for the recorder; no extra stats request or spell is ever sent.
-//! Other players have accountId and match null, and career comes only from
-//! their previously stored stats cache if an account is already reliably
-//! known (never from the client-local descriptor vehicle ID).
+//! always an empty array. `stats-cache/<realm>_<accountId>.json` is the sole
+//! career source and no extra stats request is ever sent. The recorder is
+//! identified by the bound account; another player is identified ONLY when an
+//! already-cached same-side stats record matches their public name — then
+//! account id, career and match figures are filled; otherwise those stay null
+//! (never from the client-local descriptor vehicle ID).
 //!
 //! `match-summary.json` (atomic under AppData) holds insertion-ordered seen
 //! (LRU cap 2000) and validated pending JSON. 2xx removes pending; 408/429/5xx
@@ -158,11 +158,13 @@ fn digest_of(c: &Candidate, cache: &mut DigestCache) -> Result<String> {
     );
     Ok(id)
 }
-/// Read a candidate's bytes after confirming its identity has not changed.
+/// Test-only observation of `read_verified`: how many replay files were read
+/// and which (the history-cutoff test asserts a history replay is never read).
 #[cfg(test)]
 static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[cfg(test)]
 static READ_PATHS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Read a candidate's bytes after confirming its identity has not changed.
 fn read_verified(c: &Candidate) -> Option<Vec<u8>> {
     if !same_file_identity(&c.path, c) || c.len > MAX_FILE_BYTES {
         return None;
@@ -437,7 +439,7 @@ fn deliver_due(
     let (body, _) = pick_due(ledger, now, gate);
     let body = body?;
     let outcome = send(&body).map(classify_status).unwrap_or(Delivery::Retry);
-    Some(complete_due(ledger, now, &body, outcome).outcome?)
+    complete_due(ledger, now, &body, outcome).outcome
 }
 /// The async delivery path the poller uses: pick (fresh gate) → AWAIT the
 /// injected sender → record. The sender is an async closure/fn returning a
@@ -1505,7 +1507,6 @@ async fn tick_once_with<F>(
 ) where
     F: Fn(&[u8]) -> BoxSendFuture,
 {
-    let sender = sender;
     if !gate() {
         // The fresh disk gate says the consent is not current. A pending body
         // is dropped (not marked seen): after a re-grant the replay is still
@@ -1592,9 +1593,9 @@ async fn tick_once_with<F>(
         next = reloaded;
     }
 }
-/// Persist only when the on-disk ledger differs from memory (tombstones are
-/// avoided because every tick may race with a wake-up); ignores I/O errors
-/// with a log — the next tick reloads the old ledger and retries.
+/// Save the ledger unconditionally (the CALLER's dirty flag decides whether a
+/// save is due); an I/O error is logged, not propagated — the next tick
+/// reloads the old ledger and retries.
 fn delta_save(dir: &Path, ledger: Ledger, why: &str) -> Result<()> {
     let result = ledger.save(dir);
     if let Err(error) = &result {
@@ -1664,7 +1665,7 @@ mod tests {
     fn build_24() -> (serde_json::Value, Vec<VehicleEntry>, serde_json::Value) {
         let mut r = raw();
         r["vehicles"] = serde_json::Value::Array((0..24).map(|i| serde_json::json!({
-            "id": i + 1, "name": format!("Player_{i:02}_{}", "长".repeat(4)), "relation": if i == 0 { 0 } else if i < 12 { 1 } else if i < 13 { 2 } else { 2 }, "shipId": 3765465488u64
+            "id": i + 1, "name": format!("Player_{i:02}_{}", "长".repeat(4)), "relation": if i == 0 { 0 } else if i < 12 { 1 } else { 2 }, "shipId": 3765465488u64
         })).collect());
         let mut rs = serde_json::json!({"accountDBID": 300_000_001u64, "commonList": [0,0,0,0,5,0,0,0,1020],
             "playersPublicInfo": {"300000001": result_row(300_000_001, 0, true)}});
@@ -1964,9 +1965,10 @@ mod tests {
         assert_eq!(p.teams[1].result, TeamResult::Loss);
         assert_eq!(p.battle.win_reason, WinReason::Time);
     }
-    /// Test ships are never reported: with the ship table loaded, a roster
-    /// ship the table does not know makes the builder skip the battle; with
-    /// an empty table (no encyclopedia on the machine) nothing is skipped.
+    /// Test ships are skipped only while the ship table matches the replay's
+    /// client version (major.minor): a roster ship such a table does not know
+    /// makes the builder skip the battle; an empty table, a table for another
+    /// client version, or a malformed version on either side disables the rule.
     #[test]
     fn unknown_ships_are_treated_as_test_ships_and_skipped() {
         let r = raw();
@@ -2464,8 +2466,7 @@ mod tests {
         // on the next ON tick (marked seen, never queued). It is backdated
         // past the settle age but BEFORE the cutoff just recorded.
         let fresh_at_grant = dir.0.join("20261224_070500_Y.wowsreplay");
-        fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap(); // The file must count as settled for the listing (30 s), so backdate
-        // it past the settle age but BEFORE the cutoff just recorded.
+        fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap();
         {
             let handle = fs::File::options()
                 .write(true)
