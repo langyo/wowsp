@@ -18,9 +18,14 @@
  *
  * The eventType is the most specific signal (a WG battle-script id); scenario
  * is next; matchGroup is the fallback. botCount subdivides WITHIN that layering
- * (see modeKey): the same bot-nickname style fills official co-op rosters, so
- * it only reclassifies a battle where official bots cannot appear.
+ * (see modeKey): the same bot-nickname style fills official co-op rosters AND,
+ * since the 2026 client, official random-battle rosters too, so the bot count
+ * alone never reclassifies a battle with a readable scenario — only the
+ * room-only tournament scenario does (a no-scenario descriptor keeps the
+ * historical conservative room label).
  */
+
+import { AI_NAME, isScriptedUnitName } from "@/utils/aiNames";
 
 export interface ModeColor {
   background: string;
@@ -103,15 +108,27 @@ export function singleTeamRosterFromCounts(
  * scenario, then matchGroup.
  *
  * The custom-room subdivision sits between eventType and scenario because a
- * training room copies whatever template it was created from: its descriptor
- * reports a pvp-family matchGroup and scenario names like
- * `domination_tournament_3point`. Two fingerprints, usable together or alone:
- *   - the tournament scenario variants — room-only, regardless of roster;
- *   - `:Name:` bot rosters — but official co-op fills bots the SAME way, so
- *     this means "custom room" only where official bots cannot appear: a
- *     pvp-family matchGroup (pvp / ranked / clan / brawl / squad), or when
- *     the tournament scenario confirms the room. Bot rosters in pve-family
- *     groups keep their official labels (Co-op, Asymmetric, Operations).
+ * training room's descriptor reports a pvp-family matchGroup under the
+ * room-only "tournament" scenario variants (`domination_tournament_3point` —
+ * PR #382's training-room evidence, the one real sample this fingerprint
+ * rests on). #382 also let the `:Name:` bot roster relabel ANY pvp-family
+ * battle, assuming official bots cannot field there — false since the 2026
+ * client fills empty random-battle slots with official bots (the 2026-12-23
+ * RandomBattle: 12 humans + 12 `:Name:` bots on `domination_2point`). The
+ * tournament scenario is therefore the room fingerprint; the bot roster only
+ * refines it, and a readable scenario decides:
+ *   - the tournament scenario variants — room-only, regardless of roster:
+ *     with bots it is a room vs bots (room_bots), without them a training
+ *     room (training);
+ *   - a pvp-family matchGroup (pvp / ranked / clan / brawl / squad) whose
+ *     scenario names a regular battle template keeps its family label at any
+ *     bot count — official random fills carry the same bots as a room;
+ *   - a pvp-family descriptor with NO scenario at all (empty / undefined) and
+ *     bots keeps the historical room_bots label: the tournament fingerprint
+ *     cannot be read there, so the conservative fallback stands instead of
+ *     guessing the family.
+ * Bot rosters in pve-family groups keep their official labels (Co-op,
+ * Asymmetric, Operations).
  *
  * Story operations are also fingerprinted by their NAMES: any scenario or
  * battle script containing "operation" is 行动 (the WW2 story family —
@@ -162,7 +179,14 @@ export function modeKey(
   if (et.includes("operation")) return "operation";
   if (et.includes("_op_")) return "operation";
 
-  // Custom-room level (see doc above).
+  // Custom-room level (see doc above). The tournament scenario is the
+  // room-only fingerprint — with bots a room vs bots, without them a
+  // training room. The bot roster alone relabels a pvp-family battle only
+  // when the descriptor carries NO scenario at all: the tournament
+  // fingerprint cannot be read there, so the historical conservative rule
+  // (PR #382's `botCount > 0 && pvpFamily`) stands. A readable
+  // non-tournament scenario is read as official random fill (since the
+  // 2026 client) and falls through to the family label.
   const tournamentRoom = sc.includes("tournament");
   const pvpFamily =
     mg === "pvp" ||
@@ -171,7 +195,8 @@ export function modeKey(
     mg.includes("clan") ||
     mg.includes("brawl") ||
     mg.includes("squad");
-  if (botCount > 0 && (pvpFamily || tournamentRoom)) return "room_bots";
+  const scenarioAbsent = sc.trim().length === 0;
+  if (botCount > 0 && (tournamentRoom || (pvpFamily && scenarioAbsent))) return "room_bots";
   if (tournamentRoom) return "training";
 
   // Scenario level. A `pcvo*` scenario id is an operation script echoed
@@ -394,6 +419,28 @@ export function isSingleTeamTabLayout(
   if (isOperationBattle(matchGroup, scenario, eventType, names, singleTeamRoster)) return true;
   if (!isCoopBattle(matchGroup, scenario, eventType, names, singleTeamRoster)) return false;
   return modeKey(matchGroup, scenario, eventType) !== "asymmetric";
+}
+
+/**
+ * `modeKey` for a roster-carrying surface that holds the descriptor's match
+ * group and scenario (the holographic map's header): the bot and
+ * scripted-unit counts come off the roster, and the scenario is FORWARDED —
+ * a dropped scenario would fall into the no-scenario fallback and label a
+ * bot-filled random battle a custom room. */
+export function rosterModeKey(
+  matchGroup: string | null | undefined,
+  scenario: string | null | undefined,
+  vehicles: readonly { name: string; relation: number }[],
+): string {
+  const rosterNames = vehicles.map((v) => v.name);
+  return modeKey(
+    matchGroup,
+    scenario || undefined,
+    undefined,
+    rosterNames.filter((n) => AI_NAME.test(n)).length,
+    rosterNames.filter((n) => isScriptedUnitName(n)).length,
+    hasSingleTeamRoster(vehicles),
+  );
 }
 
 /** Resolve the colour triple for a battle mode. Unknown modes fall back to

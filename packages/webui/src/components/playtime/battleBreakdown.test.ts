@@ -177,23 +177,26 @@ describe("breakdownByMode", () => {
       // pve + scripted units → operation, plain pve → cooperative
       row({ matchGroup: "pve", botCount: 8, scriptedUnitCount: 8 }),
       row({ matchGroup: "pve", botCount: 9 }),
-      // pvp + bots → custom room vs bots
+      // pvp + bots + NO scenario → custom room vs bots (the conservative
+      // fallback); pvp + bots + a regular scenario → the 2026-12-23 official
+      // random fill stays a random battle.
       row({ matchGroup: "pvp", botCount: 7 }),
+      row({ matchGroup: "pvp", scenario: "domination_2point", botCount: 12 }),
     ];
     const out = breakdownByMode(rows);
-    // All counts tie at 1, so the order is the tie rule: key ascending.
+    // pvp leads on count; the singletons tie on 1, so key ascending.
     expect(out.map((e) => e.key)).toEqual([
+      "pvp",
       "asymmetric",
       "cooperative",
       "operation",
-      "pvp",
       "ranked",
       "room_bots",
     ]);
     expect(out.find((e) => e.key === "pvp")).toEqual({
       key: "pvp",
-      count: 1,
-      share: 1 / 6,
+      count: 2,
+      share: 2 / 7,
     });
   });
 

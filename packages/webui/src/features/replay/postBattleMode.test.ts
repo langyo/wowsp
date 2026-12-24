@@ -56,8 +56,8 @@ describe("postBattleModeKey", () => {
       [{ matchGroup: "clan", scenario: null }, "clan"],
       [{ matchGroup: "pve", scenario: "asymm_3point_coop" }, "asymmetric"],
       [{ matchGroup: "event", scenario: "convoy_escort" }, "convoy"],
-      // Custom-room subdivision: a pvp-family tournament room is a training
-      // room (bots + tournament scenario) and never takes the verdict.
+      // Custom-room subdivision: a bot-less pvp-family tournament room is a
+      // training room, not a verdict.
       [{ matchGroup: "pvp", scenario: "domination_tournament_3point" }, "training"],
     ] as const) {
       expect(postBattleModeKey(head, false, true)).toBe(expected);

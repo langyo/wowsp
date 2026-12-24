@@ -283,7 +283,7 @@ import { shipTierOf } from "@/utils/shipClass";
 import { useLanguage } from "@/i18n/useLanguage";
 import { splitRosterSides } from "@/utils/rosterSides";
 import { isScriptedUnitName } from "@/utils/aiNames";
-import { hasSingleTeamRoster, modeKey } from "@/utils/modeColors";
+import { rosterModeKey } from "@/utils/modeColors";
 import { modeLabelOfKey } from "@/features/replay/ReplayListFilter";
 import { displayMapName } from "@/utils/mapNames";
 import { useReplayStore } from "@/stores/replay";
@@ -465,7 +465,8 @@ export default defineComponent({
     /** Operation/scenario battle-task timeline (BattleLogic state.tasks) — the
      *  mission board overlay; empty outside PvE scenarios. */
     battleTasks: { type: Array as () => BattleTaskEvent[], default: () => [] },
-    /** Scenario id from the replay descriptor (mission-board subtitle lookup). */
+    /** Scenario id from the replay descriptor (mission-board subtitle lookup
+     *  and the header's mode label). */
     scenario: { type: String, default: "" },
     /** The arena's initial player state (onArenaStateReceived) — the
      *  authoritative ship-entity → team/player join for markers, minimap
@@ -4541,16 +4542,11 @@ const RECORDED_DOLLY_MIN = -40;
         // and the post-battle winner verdict. Every word is the app's own
         // (displayMapName / modeLabelOfKey / i18n); a missing source drops
         // its line rather than printing a guess.
-        const rosterNames = props.vehicles.map((v) => v.name);
+        // The scenario rides along (rosterModeKey forwards it): a
+        // bot-filled random battle is a random battle here too, exactly
+        // as the replay header reads it.
         const modeText = modeLabelOfKey(
-          modeKey(
-            props.matchGroup,
-            undefined,
-            undefined,
-            rosterNames.filter((n) => AI_NAME.test(n)).length,
-            rosterNames.filter((n) => isScriptedUnitName(n)).length,
-            hasSingleTeamRoster(props.vehicles),
-          ),
+          rosterModeKey(props.matchGroup, props.scenario, props.vehicles),
         );
         const mapText = displayMapName(props.mapName || props.mapId, dataLanguage.value);
         const startText = replayStampLabel(recordedStamp.value);
