@@ -59,13 +59,15 @@ pub const RATE_PER_HOUR: u64 = 60;
 pub const USER_AGENT: &str = "WoWSP-match-share/1.0";
 /// Length of `battle.contentId` (lowercase hex).
 pub const CONTENT_ID_LEN: usize = 64;
-/// Teams per match. A PvP battle is two; the headroom costs nothing
-/// (the body cap bounds the payload anyway).
-pub const TEAMS_MIN: usize = 1;
-pub const TEAMS_MAX: usize = 4;
-/// Highest team id: ids are distinct inside one match and stay below
-/// [`TEAMS_MAX`], so a `winner` can only name 0..=3.
-pub const TEAM_ID_MAX: u8 = 3;
+/// Teams per match: EXACTLY the two sides of a PvP battle. The intake is
+/// strict — a client that cannot shape a two-sided roster skips the
+/// battle instead of sending a reduced one (docs/en/designs/
+/// match-sharing.md section 4).
+pub const TEAMS_MIN: usize = 2;
+pub const TEAMS_MAX: usize = 2;
+/// Highest team id: the two ids are distinct and below [`TEAMS_MAX`], so
+/// they are exactly 0 and 1 and a `winner` can only name one of them.
+pub const TEAM_ID_MAX: u8 = 1;
 /// Players per team (a 12 v 12 battle is the game's largest format).
 pub const PLAYERS_PER_TEAM_MAX: usize = 12;
 /// Character caps of the free-text members (chars, not bytes).
@@ -424,7 +426,9 @@ fn check_caps(p: &MatchPayload) -> Result<(), Invalid> {
         if std::mem::replace(&mut seen_teams[team.team_id as usize], true) {
             return Err(Invalid::new(format!("teams[{t}].teamId")));
         }
-        if team.players.len() > PLAYERS_PER_TEAM_MAX {
+        // A side with no players is not a roster: both sides are non-empty
+        // and neither exceeds the game's largest format.
+        if team.players.is_empty() || team.players.len() > PLAYERS_PER_TEAM_MAX {
             return Err(Invalid::new(format!("teams[{t}].players")));
         }
         for (j, player) in team.players.iter().enumerate() {
@@ -454,6 +458,11 @@ fn check_caps(p: &MatchPayload) -> Result<(), Invalid> {
                 return Err(Invalid::new(path("match.kills")));
             }
         }
+    }
+    // A decided battle names one of the two sides present (the id cap above
+    // already confines it to 0 / 1; this ties it to the roster as well).
+    if b.winner.is_some_and(|w| !seen_teams[w as usize]) {
+        return Err(Invalid::new("battle.winner"));
     }
     Ok(())
 }
@@ -686,7 +695,8 @@ mod tests {
         json!({ "teamId": id, "result": "win", "players": vec![player(); players] })
     }
 
-    /// The contract's example document (one team shown).
+    /// The contract's example document (both sides; the second shows the
+    /// minimal one-player roster).
     fn example() -> Value {
         json!({
             "schema": 1,
@@ -702,7 +712,7 @@ mod tests {
                 "winReason": "captures",
                 "score": [1000, 540]
             },
-            "teams": [team(0, 1)]
+            "teams": [team(0, 1), team(1, 1)]
         })
     }
 
@@ -883,16 +893,22 @@ mod tests {
     }
 
     #[test]
-    fn teams_count_is_capped() {
+    fn teams_are_exactly_the_two_sides() {
         assert_eq!(detail(&edited(|v| v["teams"] = json!([]))), "teams");
+        // One side, three sides, five sides: never a two-sided battle.
+        assert_eq!(detail(&edited(|v| v["teams"] = json!([team(0, 1)]))), "teams");
+        let three = json!([team(0, 1), team(1, 1), team(0, 1)]);
+        assert_eq!(detail(&edited(|v| v["teams"] = three)), "teams");
         let five = json!([team(0, 1), team(1, 1), team(2, 1), team(3, 1), team(0, 1)]);
         assert_eq!(detail(&edited(|v| v["teams"] = five)), "teams");
-        let four = json!([team(0, 1), team(1, 1), team(2, 1), team(3, 1)]);
-        assert!(validate(&edited(|v| v["teams"] = four)).is_ok());
-        let body = edited(|v| v["teams"] = json!([team(4, 1)]));
+        // Ids are 0 and 1, distinct.
+        let body = edited(|v| v["teams"] = json!([team(2, 1), team(1, 1)]));
         assert_eq!(detail(&body), "teams[0].teamId");
         let body = edited(|v| v["teams"] = json!([team(1, 1), team(1, 1)]));
         assert_eq!(detail(&body), "teams[1].teamId");
+        // A decided battle names a side that is present.
+        let body = edited(|v| v["battle"]["winner"] = json!(2));
+        assert_eq!(detail(&body), "battle.winner");
     }
 
     #[test]
@@ -900,8 +916,11 @@ mod tests {
         assert!(validate(&edited(|v| v["teams"] = json!([team(0, 12), team(1, 12)]))).is_ok());
         let body = edited(|v| v["teams"] = json!([team(0, 12), team(1, 13)]));
         assert_eq!(detail(&body), "teams[1].players");
-        // An empty team is a legal roster shape.
-        assert!(validate(&edited(|v| v["teams"] = json!([team(0, 0)]))).is_ok());
+        // A side with no players is not a roster.
+        assert_eq!(
+            detail(&edited(|v| v["teams"] = json!([team(0, 0), team(1, 1)]))),
+            "teams[0].players"
+        );
     }
 
     #[test]
@@ -1044,7 +1063,7 @@ mod tests {
             ("battle.score", Box::new(|v| v["battle"]["score"] = json!([1, 2, 3]))),
             ("battle.score[1]", Box::new(|v| v["battle"]["score"] = json!([1, 100_001]))),
             ("teams[0].players[1].tier", Box::new(|v| {
-                v["teams"] = json!([team(0, 2)]);
+                v["teams"] = json!([team(0, 2), team(1, 1)]);
                 v["teams"][0]["players"][1]["tier"] = json!(16);
             })),
             ("teams[0].players[0].match.kills", Box::new(|v| {
@@ -1068,7 +1087,7 @@ mod tests {
         // The boundary values pass.
         let edge = edited(|v| {
             v["battle"]["durationSecs"] = json!(86_400);
-            v["battle"]["winner"] = json!(3);
+            v["battle"]["winner"] = json!(1);
             v["battle"]["score"] = json!([100_000, null]);
             let p = &mut v["teams"][0]["players"][0];
             p["tier"] = json!(1);

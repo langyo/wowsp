@@ -142,8 +142,22 @@ export default defineComponent({
 
           {failed && s ? (
             <p class="match-sharing-consent__error" role="alert">
-              {msg("saveError", { message: store.error })}
+              {msg(store.errorKind === "read" ? "loadError" : "saveError", {
+                message: store.error,
+              })}
             </p>
+          ) : null}
+          {failed && s && store.errorKind === "read" ? (
+            <div class="match-sharing-consent__actions">
+              <HkButton
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void store.load()}
+              >
+                {msg("retry")}
+              </HkButton>
+            </div>
           ) : null}
 
           {/* The one switch. Off until the shell confirms consent at the

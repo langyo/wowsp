@@ -133,6 +133,61 @@ export function shouldRaiseDelta(input: {
   return input.completed && input.pending > 0;
 }
 
+/** The inputs the shell's delta raise rule watches. */
+export interface DeltaRaiseInput {
+  /** The full wizard is up (full wins — it asks every item). */
+  fullUp: boolean;
+  /** The full wizard already ran this boot (its finish marked every shown item). */
+  fullRanThisBoot: boolean;
+  /** The completed marker is present — an existing user. */
+  completed: boolean;
+  /** How many items are still pending. */
+  pending: number;
+}
+
+/** Stateful once-per-boot latch for the delta wizard. `up` is what AppShell
+ *  binds to the wizard's visibility; `raisedThisBoot` survives `close()` so
+ *  a delta answers at most one run per boot. */
+export interface DeltaRaiseLatch {
+  /** Whether the delta wizard is currently shown. */
+  up: boolean;
+  /** Whether this boot already raised a delta (stays true after close). */
+  raisedThisBoot: boolean;
+  /** Feed the current rule inputs; returns whether `up` changed. */
+  update(input: DeltaRaiseInput): boolean;
+  /** The delta wizard closed (its finish, or the shell dismissing it). */
+  close(): void;
+}
+
+/** Testable state machine behind AppShell's delta-raise watcher. */
+export function createDeltaRaiseLatch(): DeltaRaiseLatch {
+  let state = { up: false, raisedThisBoot: false };
+  return {
+    get up() {
+      return state.up;
+    },
+    get raisedThisBoot() {
+      return state.raisedThisBoot;
+    },
+    update(input) {
+      const raise = shouldRaiseDelta({
+        fullUp: input.fullUp,
+        deltaAskedThisBoot: state.raisedThisBoot,
+        fullRanThisBoot: input.fullRanThisBoot,
+        completed: input.completed,
+        pending: input.pending,
+      });
+      const next = raise ? { up: true, raisedThisBoot: true } : state;
+      const changed = next.up !== state.up;
+      state = next;
+      return changed;
+    },
+    close() {
+      state = { ...state, up: false };
+    },
+  };
+}
+
 export const useOnboardingItemsStore = defineStore("onboardingItems", () => {
   /** The reactive configured map (the module-level singleton) — the store
    *  is the write API; `configured` is what components watch. */

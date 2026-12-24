@@ -33,7 +33,7 @@
 //!   - the CONSENT GATE (match-sharing): every AUTOMATIC path above —
 //!     the transport hook's plan and the background autodiscover
 //!     refresh — runs only under the user's CURRENT match-sharing
-//!     consent (`super::match_sharing::cache_allowed`). Without it the
+//!     consent (`crate::commands::match_sharing::cache_allowed`). Without it the
 //!     lookups go straight to the official upstream chain, the
 //!     autodiscovered tail answers empty and no peer sync is ever
 //!     kicked. The two explicit commands (`stats_cache_probe`,
@@ -105,16 +105,20 @@ const NEGATIVE_CACHE_CAP: Duration = Duration::from_secs(60 * 60);
 /// failure shape lands in its row (the github_mirror_probe pattern).
 pub(crate) async fn probe_server(pair: &HttpPair, root: &str) -> StatsCacheProbeRow {
     let url = format!("{root}/api/health");
-    let host = super::upstream_health::host_of_url(&url).to_string();
+    let host = crate::commands::upstream_health::host_of_url(&url).to_string();
     let started = Instant::now();
-    let sent =
-        super::upstream_health::send_proxy_direct_chain(pair, &host, "cache-probe", |client| {
+    let sent = crate::commands::upstream_health::send_proxy_direct_chain(
+        pair,
+        &host,
+        "cache-probe",
+        |client| {
             client
                 .get(&url)
                 .header(reqwest::header::CACHE_CONTROL, "no-store")
                 .timeout(PROBE_TIMEOUT)
-        })
-        .await;
+        },
+    )
+    .await;
     let latency_ms = started.elapsed().as_millis() as u64;
     let row = |error: Option<String>| StatsCacheProbeRow {
         url: root.to_string(),
@@ -186,7 +190,7 @@ pub async fn stats_cache_probe(
             }
             seen
         },
-        None => super::network::load_config().stats_cache_servers,
+        None => crate::commands::network::load_config().stats_cache_servers,
     };
     if targets.is_empty() {
         return Ok(Vec::new());
@@ -262,12 +266,8 @@ fn store_autodiscovered(urls: Vec<String>) {
 /// it stored while consent was missing sits inert until consent is
 /// granted (and is subject to the same 6 h freshness).
 pub(crate) fn autodiscovered_servers() -> Vec<String> {
-    autodiscovered_servers_for(super::match_sharing::cache_allowed())
+    autodiscovered_servers_for(crate::commands::match_sharing::cache_allowed())
 }
-
-/// [`autodiscovered_servers`] with the consent view injected — the
-/// testable core. `consent_granted == false` is the "nothing runs" arm:
-/// no list, no kick, no state touched.
 pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
     if !consent_granted {
         return Vec::new();
@@ -299,6 +299,20 @@ pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
     }
     urls
 }
+#[cfg(test)]
+pub(crate) fn autodiscovered_servers_at(dir: &std::path::Path) -> Vec<String> {
+    let _serial = crate::commands::match_sharing::test_gate();
+    *crate::commands::match_sharing::TEST_RECORD_DIR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(dir.to_path_buf());
+    crate::commands::match_sharing::reset_cache_for_test();
+    let servers = autodiscovered_servers();
+    *crate::commands::match_sharing::TEST_RECORD_DIR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = None;
+    crate::commands::match_sharing::reset_cache_for_test();
+    servers
+}
 
 /// One live walk (§6.1): subscribe the official broadcast list
 /// (`GET {OFFICIAL_CACHE_SERVER_URL}/api/peers`), keep the
@@ -306,12 +320,15 @@ pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
 /// answer the verified roots in list order.
 async fn discover_mesh_servers(pair: &HttpPair) -> Vec<String> {
     let url = format!("{OFFICIAL_CACHE_SERVER_URL}/api/peers");
-    let host = super::upstream_health::host_of_url(&url).to_string();
+    let host = crate::commands::upstream_health::host_of_url(&url).to_string();
     let sent = tokio::time::timeout(
         PEERS_TIMEOUT,
-        super::upstream_health::send_proxy_direct_chain(pair, &host, "cache-peers", |client| {
-            client.get(&url).timeout(PEERS_TIMEOUT)
-        }),
+        crate::commands::upstream_health::send_proxy_direct_chain(
+            pair,
+            &host,
+            "cache-peers",
+            |client| client.get(&url).timeout(PEERS_TIMEOUT),
+        ),
     )
     .await;
     let resp = match sent {
@@ -571,14 +588,14 @@ pub(crate) async fn send_via_cache_mesh(
 ) -> Option<reqwest::Response> {
     // Cheap pre-gate on the host param (no I/O, no request build): only
     // stats-family traffic ever reaches the inspection below.
-    if !super::upstream_health::is_stats_host(host) {
+    if !crate::commands::upstream_health::is_stats_host(host) {
         return None;
     }
     // Build the request ONCE against the direct twin purely to inspect it
     // — the real chain re-runs `build` itself (the replayable rule).
     let inspect = build(pair.direct()).build().ok()?;
     let url = inspect.url().to_string();
-    let (servers, encoded_url) = super::upstream_health::stats_cache_lookup_target(&url)?;
+    let (servers, encoded_url) = crate::commands::upstream_health::stats_cache_lookup_target(&url)?;
     let method = inspect.method().clone();
     // §3.1 mirrors GET|POST only; a streaming body (unreadable bytes) or
     // one past the 8 KiB forward cap skips the mesh.
@@ -650,25 +667,30 @@ pub(crate) async fn lookup_via_servers(
 ) -> Option<reqwest::Response> {
     for server in plan.servers {
         let fetch_url = format!("{server}/api/lookup/fetch?url={}", plan.encoded_url);
-        let server_host = super::upstream_health::host_of_url(server).to_string();
+        let server_host = crate::commands::upstream_health::host_of_url(server).to_string();
         let attempt = tokio::time::timeout(
             LOOKUP_BUDGET,
-            super::upstream_health::send_proxy_direct_chain(pair, &server_host, label, |client| {
-                let request = if *plan.method == reqwest::Method::POST {
-                    client.post(&fetch_url)
-                } else {
-                    client.get(&fetch_url)
-                };
-                let request = match plan.body {
-                    Some(bytes) => request.body(bytes.to_vec()),
-                    None => request,
-                };
-                let request = match plan.content_type {
-                    Some(value) => request.header(reqwest::header::CONTENT_TYPE, value.clone()),
-                    None => request,
-                };
-                request.timeout(LOOKUP_BUDGET)
-            }),
+            crate::commands::upstream_health::send_proxy_direct_chain(
+                pair,
+                &server_host,
+                label,
+                |client| {
+                    let request = if *plan.method == reqwest::Method::POST {
+                        client.post(&fetch_url)
+                    } else {
+                        client.get(&fetch_url)
+                    };
+                    let request = match plan.body {
+                        Some(bytes) => request.body(bytes.to_vec()),
+                        None => request,
+                    };
+                    let request = match plan.content_type {
+                        Some(value) => request.header(reqwest::header::CONTENT_TYPE, value.clone()),
+                        None => request,
+                    };
+                    request.timeout(LOOKUP_BUDGET)
+                },
+            ),
         )
         .await;
         match attempt {
@@ -1326,6 +1348,97 @@ mod tests {
         );
         // Leave the shared state as the other tests found it.
         seed(&[]);
+    }
+    #[test]
+    fn production_cache_gates_read_only_temp_consent() {
+        // NOTE: no outer `test_gate()` lock here — the helpers below
+        // (`stats_cache_lookup_target_for_tests`, `autodiscovered_servers_at`)
+        // each take that non-reentrant std Mutex themselves; holding it across
+        // them deadlocked the test forever. Each helper call is internally
+        // serialized, and this test never touches the global record dir
+        // outside them (its own temp dir is set via the helpers).
+        let dir =
+            std::env::temp_dir().join(format!("wowsp-test-stats-gate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        struct Clean;
+        impl Drop for Clean {
+            fn drop(&mut self) {
+                *crate::commands::match_sharing::TEST_RECORD_DIR
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = None;
+                crate::commands::match_sharing::reset_cache_for_test();
+                *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+                    urls: vec![],
+                    fetched_at: None,
+                    attempt_at: None,
+                };
+            }
+        }
+        let _clean = Clean;
+        *crate::commands::match_sharing::TEST_RECORD_DIR
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
+        *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+            urls: vec!["https://mesh.example.org".into()],
+            fetched_at: None,
+            attempt_at: None,
+        };
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(autodiscovered_servers_at(&dir).is_empty());
+        assert!(
+            AUTODISCOVERED
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .attempt_at
+                .is_none(),
+            "unconsented gate must not even arm fetch"
+        );
+        assert!(
+            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
+                "https://vortex.wowsgame.cn/",
+                &dir
+            )
+            .is_none()
+        );
+        let mut cfg = crate::commands::network::NetworkConfig::default();
+        cfg.stats_cache_enabled = true;
+        crate::commands::appdata::write_json_in(
+            &dir,
+            crate::commands::network::NETWORK_CONFIG_FILE,
+            crate::commands::network::canonical_toml(&cfg)
+                .unwrap()
+                .as_str(),
+        )
+        .unwrap();
+        assert!(
+            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
+                "https://vortex.wowsgame.cn/",
+                &dir
+            )
+            .is_none()
+        );
+        crate::commands::appdata::write_json_in(
+            &dir,
+            crate::commands::match_sharing::MATCH_SHARING_FILE,
+            r#"{"consentVersion":1}"#,
+        )
+        .unwrap();
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(
+            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
+                "https://vortex.wowsgame.cn/",
+                &dir
+            )
+            .is_some()
+        );
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(
+            autodiscovered_servers_at(&dir)
+                .iter()
+                .any(|u| u == "https://mesh.example.org")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ── the §6.2 body guard ──────────────────────────────────────────────────

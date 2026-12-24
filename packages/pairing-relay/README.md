@@ -504,7 +504,8 @@ this section is the package-side map.
     `capabilities.matches = false`); the native server keeps the
     same collection in its SQLite `matches` table behind
     `matches_enabled`, and the Vercel edge adapter does NOT serve
-    `/api/matches`. There is no read API over stored summaries;  - the **per-IP hourly lookup budget** lives in the `LookupRate`
+    `/api/matches`. There is no read API over stored summaries.
+  - the **per-IP hourly lookup budget** lives in the `LookupRate`
     SQLite Durable Object (binding `LOOKUP_RATE`, migration
     **v6**, one self-deleting shard per (hour, IP)) — NOT a KV
     counter, which would PUT once per request against the shared

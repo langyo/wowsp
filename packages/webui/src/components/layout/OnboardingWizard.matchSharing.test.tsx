@@ -17,7 +17,8 @@ vi.mock("@/components/settings/matchSharing/MatchSharingConsent", () => ({
 }));
 vi.mock("@/utils/analytics", () => ({ initAnalytics: vi.fn() }));
 
-import { initLocaleMessages } from "@/i18n";
+import { initLocaleMessages, t } from "@/i18n";
+import { pendingItems } from "@/stores/onboardingItems";
 import OnboardingWizard from "./OnboardingWizard";
 
 beforeAll(async () => { await initLocaleMessages(); });
@@ -30,10 +31,26 @@ beforeEach(() => {
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
-async function mountWizard() {
-  const wrapper = mount(OnboardingWizard, { props: { modelValue: true, mode: "delta" }, global: { plugins: [createPinia()] } });
+async function mountWizard(mode: "delta" | "full" = "delta") {
+  const wrapper = mount(OnboardingWizard, { props: { modelValue: true, mode }, global: { plugins: [createPinia()] } });
   await flushPromises();
   return wrapper;
+}
+
+/** The footer primary (last step button label) — resolve the step to the last
+ *  one before pressing it, then click the real HkButton in the DOM. */
+async function pressFooterPrimary(wrapper: Awaited<ReturnType<typeof mountWizard>>) {
+  const flow = wrapper.findComponent({ name: "HkStepFlow" });
+  const steps = flow.props("steps") as { key: string }[];
+  flow.vm.$emit("update:modelValue", steps[steps.length - 1]!.key);
+  await flushPromises();
+  const buttons = document.querySelectorAll("button");
+  const primary = [...buttons].filter((b) =>
+    (b.textContent ?? "").includes(t("onboarding.start")),
+  ).at(-1);
+  expect(primary, "footer primary button").toBeTruthy();
+  primary!.click();
+  await flushPromises();
 }
 
 describe("OnboardingWizard matchSharing step", () => {
@@ -51,5 +68,29 @@ describe("OnboardingWizard matchSharing step", () => {
     flow.vm.$emit("update:modelValue", "sharing");
     await flushPromises();
     expect(wrapper.findComponent({ name: "MatchSharingConsent" }).props("ns")).toBe("onboarding");
+  });
+
+
+  it("finish() in delta mode records the shown matchSharing item in localStorage", async () => {
+    localStorage.setItem("wowsp-onboarding-completed", "1");
+    // Both items pending: this run shows preferences + sharing.
+    const wrapper = await mountWizard("delta");
+    expect(pendingItems()).toEqual(["liveWinprob", "matchSharing"]);
+    await pressFooterPrimary(wrapper);
+    const stored = JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}");
+    expect(stored).toMatchObject({ matchSharing: 1 });
+    expect(pendingItems()).not.toContain("matchSharing");
+    expect(pendingItems()).toEqual([]);
+  });
+
+  it("finish() in full mode marks only the items whose steps were shown", async () => {
+    // The full wizard walks every step, so both versioned items are recorded.
+    const wrapper = await mountWizard("full");
+    await pressFooterPrimary(wrapper);
+    expect(JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}")).toEqual({
+      liveWinprob: 1,
+      matchSharing: 1,
+    });
+    expect(pendingItems()).toEqual([]);
   });
 });

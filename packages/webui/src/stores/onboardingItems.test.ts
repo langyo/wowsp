@@ -3,6 +3,10 @@
  *  module-level reactive map hydrates from localStorage at import time, so
  *  every case re-imports the module against a freshly seeded storage
  *  (vi.resetModules) — the same shape statsPrefs.test.ts uses. */
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,9 +14,20 @@ import {
   ONBOARDING_ITEM_KEYS,
   ONBOARDING_ITEMS,
   ONBOARDING_ITEMS_STORAGE_KEY,
+  createDeltaRaiseLatch,
   parseConfiguredItems,
   shouldRaiseDelta,
 } from "./onboardingItems";
+
+/** The shared Rust constant lives outside the webui package; resolve it from
+ *  this test file so the check does not depend on the process cwd. */
+function rustCurrentVersionSource(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return readFileSync(
+    resolve(here, "../../../app/tauri_shared/src/match_sharing.rs"),
+    "utf8",
+  );
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -26,6 +41,16 @@ describe("ONBOARDING_ITEMS registry", () => {
     expect(ONBOARDING_ITEMS.liveWinprob).toBe(1);
     expect(ONBOARDING_ITEMS.matchSharing).toBe(1);
     expect(ONBOARDING_ITEM_KEYS).toEqual(["liveWinprob", "matchSharing"]);
+  });
+
+  it("pins matchSharing to the Rust MATCH_SHARING_CURRENT_VERSION (the two must move together)", () => {
+    // The onboarding item version and the Rust consent version are a single
+    // contract: bumping only one re-asks at the wrong version or enables an
+    // old consent text. Keep these literals in lockstep in the same change.
+    const source = rustCurrentVersionSource();
+    const hit = source.match(/MATCH_SHARING_CURRENT_VERSION:\s*u32\s*=\s*(\d+)\s*;/);
+    expect(hit, "MATCH_SHARING_CURRENT_VERSION literal in match_sharing.rs").toBeTruthy();
+    expect(Number(hit![1])).toBe(ONBOARDING_ITEMS.matchSharing);
   });
 });
 
@@ -198,5 +223,65 @@ describe("shouldRaiseDelta (the delta wizard's boot rule)", () => {
   it("stays down for a brand-new user (no completed marker) or nothing pending", () => {
     expect(shouldRaiseDelta({ ...base, completed: false })).toBe(false);
     expect(shouldRaiseDelta({ ...base, pending: 0 })).toBe(false);
+  });
+});
+describe("createDeltaRaiseLatch (AppShell delta visibility)", () => {
+  const pending = {
+    fullUp: false,
+    fullRanThisBoot: false,
+    completed: true,
+    pending: 1,
+  };
+
+  it("raises once per boot and stays down after close", () => {
+    const latch = createDeltaRaiseLatch();
+    expect(latch.update(pending)).toBe(true);
+    expect(latch.up).toBe(true);
+    expect(latch.raisedThisBoot).toBe(true);
+
+    latch.close();
+    expect(latch.up).toBe(false);
+    // The closed delta is not raised again even while the item remains pending.
+    expect(latch.update(pending)).toBe(false);
+    expect(latch.up).toBe(false);
+  });
+
+  it("keeps up true when the last item is answered mid-run", () => {
+    const latch = createDeltaRaiseLatch();
+    expect(latch.update({ ...pending, pending: 1 })).toBe(true);
+    // A one-item delta flipping the last switch leaves zero pending; the
+    // raised window must not snap shut under the user before finish().
+    expect(latch.update({ ...pending, pending: 0 })).toBe(false);
+    expect(latch.up).toBe(true);
+    expect(latch.raisedThisBoot).toBe(true);
+  });
+
+  it("never raises while the full wizard is up, and a full run this boot suppresses it", () => {
+    const full = createDeltaRaiseLatch();
+    expect(full.update({ ...pending, fullUp: true })).toBe(false);
+    expect(full.up).toBe(false);
+    expect(full.raisedThisBoot).toBe(false);
+
+    const ran = createDeltaRaiseLatch();
+    expect(ran.update({ ...pending, fullRanThisBoot: true })).toBe(false);
+    expect(ran.up).toBe(false);
+    expect(ran.raisedThisBoot).toBe(false);
+  });
+
+  it("does not raise for a new user or when nothing is pending", () => {
+    const fresh = createDeltaRaiseLatch();
+    expect(fresh.update({ ...pending, completed: false })).toBe(false);
+    expect(fresh.update({ ...pending, pending: 0 })).toBe(false);
+    expect(fresh.up).toBe(false);
+  });
+
+  it("does not re-raise for a different pending item after close", () => {
+    const latch = createDeltaRaiseLatch();
+    latch.update(pending);
+    expect(latch.up).toBe(true);
+    latch.close();
+    // The latch is per boot: pending changes after close do not reopen it.
+    expect(latch.update({ ...pending, pending: 1 })).toBe(false);
+    expect(latch.up).toBe(false);
   });
 });

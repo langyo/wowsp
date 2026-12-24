@@ -306,6 +306,72 @@ describe("CacheServersSection", () => {
     expect(switches[1]!.checked).toBe(false);
   });
 
+  it("cannot turn the mesh ON without consent when the saved preference is already off", async () => {
+    // Vacuous-guard regression: preference is OFF and consent is OFF, so the
+    // setEnabled(true) equality check cannot be what keeps the switch off.
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: null,
+      acceptedAt: null,
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: false,
+    });
+    mocks.getConfig.mockResolvedValue({
+      mode: "system",
+      proxy: null,
+      resourceCdn: null,
+      statsCacheEnabled: false,
+      statsCacheServers: [OFFICIAL, USER],
+      statsPeerAutodiscover: true,
+    });
+    await open();
+    await flushPromises();
+    let switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[0]!.checked).toBe(false); // consent off
+    expect(switches[1]!.checked).toBe(false); // preference off, so early return cannot explain this
+    // The consent explanation is already on screen, inline at the top of
+    // the pane (consent card + its switch).
+    const html = document.body.innerHTML;
+    expect(html).toContain(t("matchshare.title"));
+    expect(html).toContain(t("matchshare.toggleLabel"));
+    // With the preference off, the mesh is not active yet; the hint says
+    // only consent is the missing gate when the preference is preferred on.
+    expect(html).toContain(t("cacheServers.hint"));
+    clickSwitch(switches[1]!);
+    await flushPromises();
+    expect(mocks.setConfig).not.toHaveBeenCalled();
+    switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[1]!.checked).toBe(false);
+    // After trying to enable, the consent control is focused in the pane.
+    expect(document.activeElement?.classList.contains("match-sharing-consent")).toBe(true);
+    expect(document.body.innerHTML).toContain(t("matchshare.title"));
+  });
+
+  it("with consent granted but the mesh preference off, clicking ON persists statsCacheEnabled=true", async () => {
+    // Consent ON (default beforeEach), preference starts OFF -> clicking ON
+    // must write the preference, not early-return on equality.
+    mocks.getConfig.mockResolvedValue({
+      mode: "system",
+      proxy: null,
+      resourceCdn: null,
+      statsCacheEnabled: false,
+      statsCacheServers: [OFFICIAL, USER],
+      statsPeerAutodiscover: true,
+    });
+    await open();
+    await flushPromises();
+    const switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[0]!.checked).toBe(true); // consent
+    expect(switches[1]!.checked).toBe(false); // effective off because preference off
+    clickSwitch(switches[1]!);
+    await flushPromises();
+    expect(mocks.setConfig).toHaveBeenCalledTimes(1);
+    const payload = mocks.setConfig.mock.calls[0][0] as { statsCacheEnabled: boolean };
+    expect(payload.statsCacheEnabled).toBe(true);
+    // Echo adopted -> effective mesh on.
+    expect(([...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[])[1]!.checked).toBe(true);
+  });
+
   it("grants consent through match_sharing_set_consent(1), marks the onboarding item and shows effective mesh", async () => {
     mocks.matchGet.mockResolvedValue({
       consentVersion: null,

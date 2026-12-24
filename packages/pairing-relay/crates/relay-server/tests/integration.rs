@@ -921,8 +921,8 @@ async fn sweep_removes_expired_peer_rows() {
 
 const HEX64: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// The contract's example summary (one team shown) with the given
-/// content id — the document the desktop client POSTs.
+/// The contract's example summary (both sides) with the given content
+/// id — the document the desktop client POSTs.
 fn summary(content_id: &str) -> String {
     serde_json::to_string(&json!({
         "schema": 1,
@@ -949,6 +949,18 @@ fn summary(content_id: &str) -> String {
                 "class": "Battleship",
                 "career": { "battles": 12000, "wins": 6120, "pr": 1850.4, "avgDamage": 98000.5 },
                 "match": { "damage": 87210, "kills": 1, "xp": 1530, "survived": false },
+            }],
+        }, {
+            "teamId": 1,
+            "result": "loss",
+            "players": [{
+                "accountId": null,
+                "name": "opponent",
+                "shipId": 3765465488u64,
+                "tier": 10,
+                "class": "Cruiser",
+                "career": null,
+                "match": null,
             }],
         }],
     }))

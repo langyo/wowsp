@@ -39,10 +39,10 @@
 //! behind it (`stats_cache::autodiscovered_servers`). Cache nodes see which
 //! stats URLs this client looks up; a declined or revoked consent sends
 //! every lookup straight to the official upstream chain and nothing else
-//! changes. The match-summary UPLOAD the feature is named for is NOT built
-//! here: a later wave adds it, and it MUST re-check [`cache_allowed`] at its
-//! own call sites before any summary leaves the machine — a consent does
-//! not carry over to a new recipient or a new payload by name.
+//! changes. Post-battle summary upload is implemented in
+//! `commands/match_summary.rs`; it checks [`upload_allowed`] (fresh disk, never
+//! the stats cache) for scanning and again before each HTTP POST. It never
+//! backfills battles during a denied interval.
 //!
 //! # Read discipline
 //!
@@ -65,7 +65,7 @@ use super::appdata;
 
 /// The consent record under the app-data root (atomic writes via the
 /// shared appdata helper, like every other JSON ledger).
-const MATCH_SHARING_FILE: &str = "match-sharing.json";
+pub(crate) const MATCH_SHARING_FILE: &str = "match-sharing.json";
 
 /// The on-disk shape: ONLY the user's decision persists. `currentVersion`
 /// and `enabled` are derived at read time (`MatchSharingState::from_consent`),
@@ -88,6 +88,10 @@ static RECORD: Mutex<Option<ConsentRecord>> = Mutex::new(None);
 /// state; a present-but-unreadable one errors through (never a silent
 /// reset) — callers decide what that means: the gate fails closed, the
 /// consent commands surface it.
+fn load_once_in(dir: &Path) -> bool {
+    let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
+    allowed_from(&mut cache, || load_in(dir))
+}
 fn load_in(dir: &Path) -> Result<ConsentRecord> {
     match appdata::read_json_in(dir, MATCH_SHARING_FILE)? {
         Some(raw) => {
@@ -155,10 +159,10 @@ fn set_consent_in(dir: &Path, version: Option<u32>, now: &str) -> Result<Consent
 /// background peer sync) — and nothing else changes on `false`: lookups go
 /// straight to the official upstream chain.
 pub(crate) fn cache_allowed() -> bool {
-    let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
-    allowed_from(&mut cache, || {
-        appdata::appdata_dir_path().and_then(|dir| load_in(&dir))
-    })
+    let Some(dir) = record_dir() else {
+        return false;
+    };
+    load_once_in(&dir)
 }
 
 /// Injectable core of [`cache_allowed`]: resolve the record through `load`
@@ -190,24 +194,45 @@ fn allowed_from(
 /// For a POST, re-read the authoritative record rather than trusting a stale
 /// cache. A unreadable/absent record denies; disk consent transitions win.
 pub(crate) fn upload_allowed() -> bool {
-    let allowed = appdata::appdata_dir_path()
-        .and_then(|dir| load_in(&dir))
+    let Some(dir) = record_dir() else {
+        return false;
+    };
+    let allowed = load_in(&dir)
         .is_ok_and(|record| MatchSharingState::consent_enables(record.consent_version));
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
-    if let Ok(dir) = appdata::appdata_dir_path() {
-        if let Ok(record) = load_in(&dir) {
-            *cache = Some(record);
-        }
+    if let Ok(record) = load_in(&dir) {
+        *cache = Some(record);
     }
     allowed
 }
-
+#[cfg(test)]
+pub(crate) fn test_gate() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+#[cfg(test)]
+pub(crate) static TEST_RECORD_DIR: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+#[cfg(test)]
+pub(crate) fn reset_cache_for_test() {
+    *RECORD.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+fn record_dir() -> Option<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(dir) = TEST_RECORD_DIR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+    {
+        return Some(dir);
+    }
+    appdata::appdata_dir_path().ok()
+}
 /// `#[tauri::command]`: the consent card's view of the record. Reads the
 /// FILE (not the cache) so the card always shows the on-disk truth and the
 /// cache follows it; an unreadable record surfaces its error to the card.
 #[tauri::command]
 pub fn match_sharing_get() -> CommandResult<MatchSharingState> {
-    let dir = appdata::appdata_dir_path()?;
+    let dir = record_dir().ok_or_else(|| anyhow!("cannot resolve AppData dir"))?;
     // The cache lock spans the read so a concurrent gate check never
     // observes a half-updated cache.
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
@@ -224,7 +249,7 @@ pub fn match_sharing_get() -> CommandResult<MatchSharingState> {
 /// on the next lookup without a restart.
 #[tauri::command]
 pub fn match_sharing_set_consent(version: Option<u32>) -> CommandResult<MatchSharingState> {
-    let dir = appdata::appdata_dir_path()?;
+    let dir = record_dir().ok_or_else(|| anyhow!("cannot resolve AppData dir"))?;
     // Hold the cache lock across the write so no concurrent gate read sees
     // the new file with the old cached record (or the reverse).
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
@@ -395,5 +420,51 @@ mod tests {
         let replaced = set_consent_in(damaged.path(), Some(1), T1).unwrap();
         assert!(state_of(&replaced).enabled);
         assert_eq!(load_in(damaged.path()).unwrap(), replaced);
+    }
+    #[test]
+    fn consent_versions_and_real_cache_and_fresh_upload_gates() {
+        let _serial = test_gate();
+        let dir = TempDir::new("gates");
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                *TEST_RECORD_DIR.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                reset_cache_for_test();
+            }
+        }
+        let _cleanup = Cleanup;
+        *TEST_RECORD_DIR.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir.path().to_path_buf());
+        reset_cache_for_test();
+        assert!(!upload_allowed() && !cache_allowed(), "absent file denies");
+        for (version, enabled) in [
+            (None, false),
+            (Some(0), false),
+            (Some(2), false),
+            (Some(u32::MAX), false),
+            (Some(MATCH_SHARING_CURRENT_VERSION), true),
+        ] {
+            let data = record(version, Some(T1), None);
+            persist_in(dir.path(), &data).unwrap();
+            reset_cache_for_test();
+            assert_eq!(upload_allowed(), enabled, "fresh upload {version:?}");
+            assert_eq!(cache_allowed(), enabled, "cache {version:?}");
+            assert_eq!(cache_allowed(), enabled, "cache after load {version:?}");
+        }
+        persist_in(dir.path(), &record(None, None, Some(T2))).unwrap();
+        reset_cache_for_test();
+        assert!(!upload_allowed() && !cache_allowed(), "revocation wins");
+        std::fs::write(dir.path().join(MATCH_SHARING_FILE), "{damaged").unwrap();
+        reset_cache_for_test();
+        assert!(!upload_allowed() && !cache_allowed(), "damaged file denies");
+        std::fs::write(
+            dir.path().join(MATCH_SHARING_FILE),
+            r#"{"consentVersion":1}"#,
+        )
+        .unwrap();
+        reset_cache_for_test();
+        assert!(
+            upload_allowed() && cache_allowed(),
+            "fresh disk current consent"
+        );
     }
 }

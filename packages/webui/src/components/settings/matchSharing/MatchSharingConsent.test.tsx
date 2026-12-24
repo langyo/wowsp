@@ -10,6 +10,7 @@ vi.mock("@/api", () => ({
 }));
 
 import { initLocaleMessages, t } from "@/i18n";
+import { useMatchSharingStore } from "@/stores/matchSharing";
 import MatchSharingConsent from "./MatchSharingConsent";
 
 enableAutoUnmount(afterEach);
@@ -29,7 +30,9 @@ beforeEach(() => {
 });
 
 function mountConsent(ns: "onboarding" | "settings" = "settings") {
-  return mount(MatchSharingConsent, { props: { ns }, global: { plugins: [createPinia()] } });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  return mount(MatchSharingConsent, { props: { ns }, global: { plugins: [pinia] } });
 }
 
 describe("MatchSharingConsent", () => {
@@ -106,5 +109,40 @@ describe("MatchSharingConsent", () => {
     wrapper.findComponent({ name: "HkSwitch" }).vm.$emit("update:modelValue", true);
     await flushPromises();
     expect(JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}")).not.toHaveProperty("matchSharing");
+  });
+
+
+  it("labels a failed reload as a read error, keeps the confirmed state, and offers retry", async () => {
+    mocks.get.mockResolvedValue(on);
+    const wrapper = mountConsent();
+    await flushPromises();
+    expect(wrapper.text()).toContain("Agreed to v1");
+    // A later reload fails: keep the confirmed state, show the load error
+    // wording (not saveError) plus a retry action.
+    mocks.get.mockRejectedValue(new Error("ipc blip"));
+    // Trigger the explicit reload through the same store instance the
+    // control renders from (AppShell/section re-activation path).
+    await useMatchSharingStore().load();
+    await flushPromises();
+    expect(wrapper.text()).toContain(t("matchshare.loadError", { message: "ipc blip" }));
+    expect(wrapper.text()).not.toContain(t("matchshare.saveError", { message: "ipc blip" }));
+    expect(wrapper.text()).toContain("Agreed to v1");
+    const retry = wrapper.findAll("button").find((b) => b.text().includes(t("matchshare.retry")));
+    expect(retry).toBeTruthy();
+    mocks.get.mockResolvedValue(on);
+    await retry!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain(t("matchshare.loadError", { message: "ipc blip" }));
+  });
+
+  it("shows saveError wording when an explicit write fails", async () => {
+    mocks.get.mockResolvedValue(off);
+    mocks.set.mockRejectedValue(new Error("disk full"));
+    const wrapper = mountConsent();
+    await flushPromises();
+    wrapper.findComponent({ name: "HkSwitch" }).vm.$emit("update:modelValue", true);
+    await flushPromises();
+    expect(wrapper.text()).toContain(t("matchshare.saveError", { message: "disk full" }));
+    expect(wrapper.text()).not.toContain(t("matchshare.loadError", { message: "disk full" }));
   });
 });

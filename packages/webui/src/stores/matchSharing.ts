@@ -27,12 +27,18 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
   const state = ref<MatchSharingState | null>(null);
   /** Plain message of the last failed read/write, null when healthy. */
   const error = ref<string | null>(null);
+  /** Which operation failed — a failed reload keeps the last confirmed state
+   *  and is labelled as a read error, not a save error. */
+  const errorKind = ref<"read" | "write" | null>(null);
   /** A read or write is in flight (switches show busy, not a stale flip). */
   const busy = ref(false);
   /** Monotonic request sequence: a slow get must not overwrite a newer
    *  write's echo, and a slower write must not overwrite a newer one. */
   let seq = 0;
-  let pendingExplicit = 0;
+  /** Explicit reads + writes still in flight. Silent background refreshes do
+   *  not hold the control busy; a superseded read/write still drains here so
+   *  busy stays true until every user-visible request has settled. */
+  let pendingUser = 0;
 
   /** The consent is in force NOW: only `enabled` (current version
    *  accepted) counts. Not loaded / failed read / old version all = false. */
@@ -55,7 +61,7 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
   async function load(opts: { silent?: boolean } = {}): Promise<boolean> {
     const ticket = ++seq;
     if (!opts.silent) {
-      pendingExplicit += 1;
+      pendingUser += 1;
       busy.value = true;
     }
     try {
@@ -66,17 +72,21 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
       state.value = next;
       loaded.value = true;
       error.value = null;
+      errorKind.value = null;
       return true;
     } catch (e) {
       // A silent probe for another surface does not hide the explicit
       // control's error: the explicit load records the failure even if a
       // newer silent refresh superseded it.
-      if (!opts.silent) error.value = errorMessage(e);
+      if (!opts.silent) {
+        error.value = errorMessage(e);
+        errorKind.value = "read";
+      }
       return false;
     } finally {
       if (!opts.silent) {
-        pendingExplicit = Math.max(0, pendingExplicit - 1);
-        busy.value = pendingExplicit > 0;
+        pendingUser = Math.max(0, pendingUser - 1);
+        busy.value = pendingUser > 0;
       }
     }
   }
@@ -86,6 +96,7 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
    *  error is recorded in `error`). */
   async function write(version: number | null): Promise<MatchSharingState | null> {
     const ticket = ++seq;
+    pendingUser += 1;
     busy.value = true;
     try {
       const next = await api.matchSharingSetConsent(version);
@@ -93,14 +104,19 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
       state.value = next;
       loaded.value = true;
       error.value = null;
+      errorKind.value = null;
       notifySettingsSaved();
       return next;
     } catch (e) {
       if (ticket !== seq) return null;
       error.value = errorMessage(e);
+      errorKind.value = "write";
       return null;
     } finally {
-      if (ticket === seq) busy.value = false;
+      // Decrement even when superseded: the newer request holds its own slot,
+      // so busy drops only once the last explicit request settles.
+      pendingUser = Math.max(0, pendingUser - 1);
+      busy.value = pendingUser > 0;
     }
   }
 
@@ -122,5 +138,17 @@ export const useMatchSharingStore = defineStore("matchSharing", () => {
     return write(null);
   }
 
-  return { loaded, state, error, busy, isEnabled, isStale, currentVersion, load, setConsent, revoke };
+  return {
+    loaded,
+    state,
+    error,
+    errorKind,
+    busy,
+    isEnabled,
+    isStale,
+    currentVersion,
+    load,
+    setConsent,
+    revoke,
+  };
 });

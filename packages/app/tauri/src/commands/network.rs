@@ -368,7 +368,7 @@ struct NetworkConfigTomlFile {
 }
 
 /// Serialize the canonical file text (header + flat TOML keys).
-fn canonical_toml(config: &NetworkConfig) -> anyhow::Result<String> {
+pub(crate) fn canonical_toml(config: &NetworkConfig) -> anyhow::Result<String> {
     let file = NetworkConfigTomlFile {
         mode: config.mode,
         proxy: config.proxy.clone(),
@@ -395,7 +395,7 @@ pub fn load_config() -> NetworkConfig {
 /// sanitize, and heal-write whenever the disk does not already hold the
 /// canonical text — the migration and the invalid-value correction are the
 /// same code path by design.
-fn load_config_from(dir: &Path) -> NetworkConfig {
+pub(crate) fn load_config_from(dir: &Path) -> NetworkConfig {
     let loaded = settings_store::load_raw(dir, NETWORK_CONFIG_FILE, LEGACY_NETWORK_CONFIG_FILE);
     let Some(raw) = loaded.raw else {
         return NetworkConfig::default();

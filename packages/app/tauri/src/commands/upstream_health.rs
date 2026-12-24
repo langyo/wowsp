@@ -561,26 +561,65 @@ fn percent_encode_query_value(value: &str) -> String {
 /// the user's saved list first, autodiscovered community nodes after
 /// (§6.1) — and the percent-encoded upstream URL for the `?url=` slot.
 pub(crate) fn stats_cache_lookup_target(url: &str) -> Option<(Vec<String>, String)> {
-    if !is_stats_lookup_url(url) {
-        return None;
-    }
-    let consent_granted = super::match_sharing::cache_allowed();
-    if !consent_granted {
+    let gate = super::match_sharing::cache_allowed();
+    if !gate || !is_stats_lookup_url(url) {
         return None;
     }
     let config = super::network::load_config();
     if !config.stats_cache_enabled {
         return None;
     }
-    let autodiscovered = if config.stats_peer_autodiscover {
+    let discovered = if config.stats_peer_autodiscover {
         super::stats_cache::autodiscovered_servers()
     } else {
         Vec::new()
     };
     let negative = super::stats_cache::mesh_negative_cached_roots();
-    stats_cache_lookup_target_with(url, &config, &autodiscovered, &negative, consent_granted)
+    stats_cache_lookup_target_production(url, &config, &discovered, &negative, gate, &|| Vec::new())
 }
-
+/// Production planning core by directory: the same strict early gates, disk
+/// config and cache-gate injection as above, with no public upstream reach.
+pub(crate) fn stats_cache_lookup_target_production(
+    url: &str,
+    config: &super::network::NetworkConfig,
+    autodiscovered: &[String],
+    negative: &[String],
+    consent_granted: bool,
+    discover: &impl Fn() -> Vec<String>,
+) -> Option<(Vec<String>, String)> {
+    if !is_stats_lookup_url(url) || !consent_granted || !config.stats_cache_enabled {
+        return None;
+    }
+    let discovered = if config.stats_peer_autodiscover {
+        discover()
+    } else {
+        Vec::new()
+    };
+    stats_cache_lookup_target_with(
+        url,
+        config,
+        &[autodiscovered, &discovered].concat(),
+        negative,
+        consent_granted,
+    )
+}
+#[cfg(test)]
+pub(crate) fn stats_cache_lookup_target_for_tests(
+    url: &str,
+    dir: &std::path::Path,
+) -> Option<(Vec<String>, String)> {
+    let _serial = super::match_sharing::test_gate();
+    *super::match_sharing::TEST_RECORD_DIR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(dir.to_path_buf());
+    super::match_sharing::reset_cache_for_test();
+    let servers = stats_cache_lookup_target(url);
+    *super::match_sharing::TEST_RECORD_DIR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = None;
+    super::match_sharing::reset_cache_for_test();
+    servers
+}
 /// Testable core of [`stats_cache_lookup_target`] — consent, config,
 /// discovered list and negative-cache view injected, no filesystem or
 /// mesh state. `consent_granted` (the match-sharing consent view) and

@@ -28,7 +28,7 @@ import { useCloseBehaviorStore } from "@/stores/closeBehavior";
 import { useIngamePluginStore } from "@/stores/ingamePlugin";
 import { usePluginPromptStore } from "@/stores/pluginPrompt";
 import { useDuplicateInstallStore } from "@/stores/duplicateInstall";
-import { shouldRaiseDelta, useOnboardingItemsStore } from "@/stores/onboardingItems";
+import { createDeltaRaiseLatch, useOnboardingItemsStore } from "@/stores/onboardingItems";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import {
   initModelPack,
@@ -185,31 +185,20 @@ export default defineComponent({
     // The delta wizard's raise rule (see showDeltaOnboarding above): the
     // completed marker present, at least one pending item, no full wizard
     // up and no full run this boot. Immediate, so a pending registry raises
-    // it right at boot.
-    //
-    // RAISED ONCE PER BOOT, and lowered only by the wizard itself (its
-    // finish marks the shown items configured): answering an item mid-run
-    // drops it out of `pending`, and that must not snap the window shut
-    // under the user — flipping the estimate's switch on a one-item delta
-    // would otherwise close the wizard before the button under the
-    // switch is read. After a delta ran this boot it stays down until the
-    // next boot.
-    const deltaAskedThisBoot = ref(false);
+    // it right at boot. The stateful once-per-boot latch lives in
+    // stores/onboardingItems (createDeltaRaiseLatch) so the rule that an
+    // answer mid-run never snaps the window shut is unit-tested directly.
+    const deltaLatch = createDeltaRaiseLatch();
     watch(
       () => [onboardingItems.pending.length, showOnboarding.value] as const,
       ([pending, full]) => {
-        if (
-          shouldRaiseDelta({
-            fullUp: full,
-            deltaAskedThisBoot: deltaAskedThisBoot.value,
-            fullRanThisBoot: wizardHandledGameSetup.value,
-            completed: onboardingCompleted(),
-            pending,
-          })
-        ) {
-          deltaAskedThisBoot.value = true;
-          showDeltaOnboarding.value = true;
-        }
+        deltaLatch.update({
+          fullUp: full,
+          fullRanThisBoot: wizardHandledGameSetup.value,
+          completed: onboardingCompleted(),
+          pending,
+        });
+        showDeltaOnboarding.value = deltaLatch.up;
       },
       { immediate: true },
     );
@@ -758,9 +747,13 @@ export default defineComponent({
           onUpdate:modelValue={(v: boolean) => {
             if (v) return;
             // finish() closes whichever mode is up (the full wizard, else
-            // the delta).
+            // the delta). The delta latch's close() keeps raisedThisBoot so
+            // the window never re-raises in the same boot.
             if (showOnboarding.value) showOnboarding.value = false;
-            else showDeltaOnboarding.value = false;
+            else {
+              deltaLatch.close();
+              showDeltaOnboarding.value = false;
+            }
           }}
         />
 

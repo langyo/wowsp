@@ -123,7 +123,7 @@ uses (`commands/gateway/urls.rs`):
           "shipId": 3765465488,
           "tier": 10,
           "class": "Battleship",
-          "career": { "battles": 12000, "wins": 6120, "pr": 1850.4, "avgDamage": 98000.5 },
+          "career": { "battles": 12000, "wins": 6120, "pr": 1850, "avgDamage": 98000.5 },
           "match": { "damage": 87210, "kills": 1, "xp": 1530, "survived": false }
         }
       ]
@@ -138,10 +138,15 @@ Field notes:
   a second install) is stored once.
 - `winner` is `0` / `1` or `null` for a draw; `winReason` is one of
   `captures` / `destruction` / `points` / `time` / `draw`.
+- `teams` carries EXACTLY the two sides — ids `0` and `1`, each with a
+  non-empty roster of at most 12 players. A battle that cannot be shaped
+  that way is skipped by the client, never sent reduced.
 - `career` is the player's CAREER summary (battles, wins, the app's PR and
   average damage) as the app resolved it; `match` is THIS battle's result
   (damage, kills, base XP, survival). Either is `null` when the app could
   not resolve it — a hidden profile yields `career: null`, never a guess.
+- `wins` is derived from the cached battles × win rate (rounded) and `pr` is
+  the app's integer PR; neither is invented when the cache carries no figure.
 - `accountId`, `tier`, `class` and `xp` are `null` when unknown. No
   field is ever fabricated to fill a gap.
 

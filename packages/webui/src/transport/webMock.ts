@@ -810,24 +810,31 @@ export const MOCK_COMMANDS: Record<string, MockHandler> = {
   },
 
   // ── Match-summary sharing consent (the onboarding "sharing" item's
-  //    backend shape; the typed surface lands with the match-sharing wave).
-  //    get answers the current state; set_consent(version) records the
-  //    accept — enabled iff version is the current one — or the revoke, and
-  //    a later get reads the recorded state back.
+  //    backend shape). get answers the current state; set_consent(version)
+  //    records the accept — enabled only for the exact current version — or
+  //    the revoke, and a later get reads the recorded state back.
   async match_sharing_get() {
     return { ...mockMatchSharing };
   },
 
   async match_sharing_set_consent(args) {
     const raw = args.version;
-    const version = typeof raw === "number" ? raw : Number(raw);
-    const known = Number.isFinite(version);
-    const enabled = known && version === MOCK_MATCH_SHARING_CURRENT_VERSION;
+    // Rust's Option<u32>: null (or omitted) is a REVOKE, never 0.
+    const version =
+      raw === null || raw === undefined
+        ? null
+        : typeof raw === "number" && Number.isFinite(raw)
+          ? raw
+          : Number(raw);
+    const known = version !== null && Number.isFinite(version);
+    const accepted = known ? version : null;
+    const enabled = accepted !== null && accepted === MOCK_MATCH_SHARING_CURRENT_VERSION;
     const now = new Date().toISOString();
     mockMatchSharing = {
-      consentVersion: known ? version : null,
-      acceptedAt: enabled ? now : null,
-      revokedAt: enabled ? null : now,
+      consentVersion: accepted,
+      // A revoke keeps the earlier acceptance as history (Rust apply_consent).
+      acceptedAt: accepted !== null ? now : mockMatchSharing.acceptedAt,
+      revokedAt: accepted !== null ? null : now,
       currentVersion: MOCK_MATCH_SHARING_CURRENT_VERSION,
       enabled,
     };

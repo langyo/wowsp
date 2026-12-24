@@ -114,7 +114,7 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
           "shipId": 3765465488,
           "tier": 10,
           "class": "Battleship",
-          "career": { "battles": 12000, "wins": 6120, "pr": 1850.4, "avgDamage": 98000.5 },
+          "career": { "battles": 12000, "wins": 6120, "pr": 1850, "avgDamage": 98000.5 },
           "match": { "damage": 87210, "kills": 1, "xp": 1530, "survived": false }
         }
       ]
@@ -128,11 +128,15 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
 - `contentId` 是幂等键：同一局发送两次（重试、第二台安装）只存储一次。
 - `winner` 为 `0` / `1`，平局为 `null`；`winReason` 取
   `captures` / `destruction` / `points` / `time` / `draw` 之一。
+- `teams` 恰好携带**两个**阵营——ID 为 `0` 与 `1`，每方名册非空且不超过
+  12 人。无法整理成这种形态的对局由客户端跳过，绝不裁剪后发送。
 - `career` 是应用解析到的玩家**生涯**摘要（场次、胜场、应用的 PR 与
   场均伤害）；`match` 是**本局**结果（伤害、击杀、裸经验、是否存活）。
   任一无法解析时为 `null`——隐藏战绩得到 `career: null`，绝不猜测。
 - `accountId`、`tier`、`class` 与 `xp` 未知时为 `null`。绝不为了
   填空而捏造任何字段。
+- `wins` 由缓存中的场次 × 胜率四舍五入得出，`pr` 是应用的整数 PR；缓存没有
+  数据时二者都不捏造。
 
 ## 6. 服务端
 
