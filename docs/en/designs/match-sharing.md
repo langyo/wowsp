@@ -185,8 +185,9 @@ Never collected, under any consent in this document: replay files, ship
 positions or tracks, aiming and firing events, torpedoes, consumable and
 build details, chat, camera, IP or device identifiers. The summary of a
 battle carries the nickname of every player in it — and an account id only
-where one is reliably known — because a roster is what a battle is; those are the same public identifiers
-the game shows on the result screen, and they are not resold or shared.
+where one is reliably known — because a roster is what a battle is; those
+are the same public identifiers the game shows on the result screen, and
+they are not resold or shared.
 
 ## 8. Revocation and retention
 

@@ -1,5 +1,6 @@
 //! Match-summary sharing consent (对局摘要共享) — the versioned opt-in record
-//! that gates the stats cache mesh.
+//! behind two gates: the stats cache-mesh acceleration and the post-battle
+//! summary upload.
 //!
 //! # The file
 //!
@@ -14,8 +15,9 @@
 //! It is a SEPARATE record from the replay-share contribution consent
 //! (`commands/contribution.rs` → `contribution.json`): that one authorizes
 //! uploading replay files to the community relay; this one authorizes
-//! routing this client's stats lookups through the cache mesh. Nothing
-//! links the two, nothing is derived from the other, and nothing in this
+//! routing this client's stats lookups through the cache mesh AND uploading
+//! one post-battle summary per finished battle
+//! (`commands/match_summary.rs`). Nothing links the two, nothing is derived from the other, and nothing in this
 //! module performs network I/O. Writes are atomic through the shared
 //! appdata helper (`appdata::write_json_in`), like every other ledger.
 //!

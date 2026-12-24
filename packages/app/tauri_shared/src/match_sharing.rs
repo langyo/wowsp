@@ -53,8 +53,9 @@ pub struct MatchSharingState {
 }
 
 impl MatchSharingState {
-    /// The strict gate, in the one place both the wire flag and the Rust
-    /// mesh gate read it: true only for `Some(MATCH_SHARING_CURRENT_VERSION)`.
+    /// The strict gate, in the one place the wire flag and both Rust gates
+    /// (mesh lookups, summary upload) read it: true only for
+    /// `Some(MATCH_SHARING_CURRENT_VERSION)`.
     pub fn consent_enables(consent_version: Option<u32>) -> bool {
         consent_version == Some(MATCH_SHARING_CURRENT_VERSION)
     }
