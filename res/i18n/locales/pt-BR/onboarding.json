@@ -54,5 +54,11 @@
   "playersBound": "Added {n} local player(s).",
   "playersBindFailed": "Could not auto-add: {names} — add them later in Settings → Accounts.",
   "playerMeta": "{n} replays · latest {date}",
-  "playerMetaNoDate": "{n} replays"
+  "playerMetaNoDate": "{n} replays",
+  "titleDelta": "Novas opções",
+  "stepSharing": "Compartilhamento de partidas",
+  "sharingDesc": "Escolha se o WoWSP pode compartilhar resumos de partida — dá para mudar depois nas Configurações.",
+  "winprobStepDesc": "Decida se as batalhas ao vivo mostram a estimativa de probabilidade de vitória — dá para mudar depois nas Configurações.",
+  "liveWinprobToggle": "Estimativa de probabilidade de vitória ao vivo",
+  "liveWinprobToggleDesc": "Mostra durante uma batalha ao vivo uma ESTIMATIVA das chances de vitória do seu time: a abertura se apoia na força de carreira das duas equipes e o meio e o fim da partida nos navios à tona, no casco restante e nos pontos controlados. É uma estimativa, não uma previsão, e nunca uma instrução. Desativado por padrão."
 }

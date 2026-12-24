@@ -54,5 +54,11 @@
   "playersBound": "Added {n} local player(s).",
   "playersBindFailed": "Could not auto-add: {names} — add them later in Settings → Accounts.",
   "playerMeta": "{n} replays · latest {date}",
-  "playerMetaNoDate": "{n} replays"
+  "playerMetaNoDate": "{n} replays",
+  "titleDelta": "New options",
+  "stepSharing": "Match sharing",
+  "sharingDesc": "Choose whether WoWSP may share match summaries — you can change this later in Settings.",
+  "winprobStepDesc": "Decide whether live battles show WoWSP's win-probability estimate — you can change this later in Settings.",
+  "liveWinprobToggle": "Live win-probability estimate",
+  "liveWinprobToggleDesc": "Show an ESTIMATE of your team's chances during a live battle: the opening leans on both teams' career strength, mid- and late-game on the ships alive, the hull remaining and the capture points held. An estimate — not a prediction, and never an instruction. Off by default."
 }

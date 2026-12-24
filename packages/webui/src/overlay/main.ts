@@ -133,7 +133,9 @@ import {
   acceptWinprobState,
   formatWinprob,
   overlayWinprob,
+  refreshWinprobEnabled,
   syncWinprobBattle,
+  winprobEnabled,
   WINPROB_STATE_EVENT,
   type OverlayWinprobState,
 } from "./winprobState";
@@ -503,6 +505,11 @@ const tieByRosterOrder = () => realm === "ru";
 // webui surfaces: no PR rating, no seals, and a seal switched off
 // individually never renders either.
 let PREFS = readOverlayDisplayPrefs();
+// The live win-probability estimate's opt-in flag (winprobState.ts) reads
+// the SAME blob — hydrated here at boot exactly like the rest, and
+// re-synced by refreshPrefs below. Off (the shipped default): the chip
+// never paints and the state listener stays inert.
+refreshWinprobEnabled();
 // Paint the saved plate opacity before the first chip renders: the plates
 // read the property off documentElement (backdrop.ts), and a window created
 // after the setting was written gets no broadcast to wait for.
@@ -565,6 +572,10 @@ function refreshPrefs(): void {
   SEALS_SHOWN = PREFS.sealsOn && locale.startsWith("zh");
   ANY_CHIP_ON = effectiveOverlayColumns(PREFS.columns, PREFS.prOn).length > 0;
   SHIP_SCOPE_ON = columnsNeedShipStats(PREFS.columns, PREFS.prOn);
+  // The estimate's opt-in flag rides the same blob: a flip mid-battle drops
+  // the held frame (so the chip goes out on this repaint) or lets the next
+  // frame start it.
+  refreshWinprobEnabled();
   const nextAlgo = PREFS.prAlgo ?? "winrate";
   if (nextAlgo !== prevAlgo) {
     statsGeneration += 1;
@@ -1883,9 +1894,11 @@ function render() {
   // not published a state frame for this battle.
   // The PvE verdict decides whether there is a number at all (an operation's
   // scripted opposition has no meaningful odds); the two-head requirement
-  // only decides whether the CENTRE GAP exists to put it in.
+  // only decides whether the CENTRE GAP exists to put it in. The opt-in
+  // pref gates the whole block: off, no element is ever created (the
+  // render after a flip to off then finds none to replace).
   const winprobText =
-    paintedSides.size === 2 && !storyLayout
+    winprobEnabled() && paintedSides.size === 2 && !storyLayout
       ? formatWinprob(
           overlayWinprob(
             arena,
@@ -2514,11 +2527,27 @@ async function loadRuntimeKit(): Promise<void> {
   }
 }
 
+/** Push the estimate's opt-in flag to the Rust live-state poller
+ *  (`live_winprob_set_enabled`, commands/live_winprob.rs): an opted-out
+ *  install must never tail the in-progress container, whichever window is
+ *  open. The main window pushes the same flag from its statsPrefs store;
+ *  this window pushes it at boot and on every prefs broadcast so the poller
+ *  agrees with the blob even when the main window has not synced yet.
+ *  Fire-and-forget — an older shell without the command rejects quietly. */
+function syncWinprobPoller(invoke: OverlayTauriApi["core"]["invoke"]): void {
+  void invoke("live_winprob_set_enabled", { enabled: winprobEnabled() }).catch(
+    () => undefined,
+  );
+}
+
 async function start() {
   if (!tauri) return;
   const { core, event } = tauri;
   const invoke = core.invoke;
   const listen = event.listen;
+  // The poller gate mirrors this window's prefs snapshot from the first
+  // moment (see syncWinprobPoller) — before any listener can repaint.
+  syncWinprobPoller(invoke);
 
   // Attach ALL listeners before any awaited call — the window may be shown
   // within milliseconds of creation, and an event missed during the await
@@ -2619,6 +2648,10 @@ async function start() {
     refreshPrefs();
     scheduleBatch();
     render();
+    // The poller gate follows the blob too (the main window pushes the same
+    // flag; this window's copy keeps a shell whose main window has not
+    // synced yet honest).
+    syncWinprobPoller(invoke);
   });
   await listen(WINPROB_STATE_EVENT, (e: { payload: unknown }) => {
     // The Rust live-state source's battle frame (commands/live_winprob.rs).
@@ -2626,7 +2659,10 @@ async function start() {
     // folds the frame with its OWN roster stats and repaints. A frame for a
     // battle this page is no longer showing paints nothing (the render path
     // re-checks the stamp), so an unconditional render here is safe and keeps
-    // the chip current the moment the state moves.
+    // the chip current the moment the state moves. While the estimate is
+    // opted out the listener is INERT — no accept, no repaint (the Rust
+    // poller stands down too, so frames soon stop arriving anyway).
+    if (!winprobEnabled()) return;
     acceptWinprobState((e.payload ?? null) as OverlayWinprobState | null);
     render();
   });

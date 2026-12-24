@@ -298,7 +298,8 @@ pub(crate) async fn get_with_fallback(
 /// dials. The hook lives HERE, in the single choke point every stats
 /// request already rides, so no call site changes; [`recorded_get`] keeps
 /// mesh-served rows out of the health table (a cache hit must not flatter
-/// the upstream row).
+/// the upstream row). The mesh rides only under the user's CURRENT
+/// match-sharing consent — see [`stats_cache_lookup_target`].
 pub(crate) async fn send_with_fallback(
     pair: &super::network::HttpPair,
     host: &str,
@@ -549,14 +550,22 @@ fn percent_encode_query_value(value: &str) -> String {
 }
 
 /// The §6.2 lookup plan: whether `url` rides the cache mesh, and with
-/// which servers. `None` unless the mesh is enabled, the URL's host is
-/// in the stats family (§3.2) and at least one server is configured or
-/// autodiscovered. `Some((servers, encoded_url))` carries the ordered,
-/// deduped roots — the user's saved list first, autodiscovered community
-/// nodes after (§6.1) — and the percent-encoded upstream URL for the
-/// `?url=` slot.
+/// which servers. `None` unless the user's match-sharing consent stands
+/// (`match_sharing::cache_allowed` — declined or revoked sends every
+/// lookup straight to the upstream chain, nothing else changes), the mesh
+/// is enabled in the network config, the URL's host is in the stats
+/// family (§3.2) and at least one server is configured or autodiscovered.
+/// The consent is checked FIRST, before the config is read, so a
+/// declined client never touches the mesh's config path at all.
+/// `Some((servers, encoded_url))` carries the ordered, deduped roots —
+/// the user's saved list first, autodiscovered community nodes after
+/// (§6.1) — and the percent-encoded upstream URL for the `?url=` slot.
 pub(crate) fn stats_cache_lookup_target(url: &str) -> Option<(Vec<String>, String)> {
     if !is_stats_lookup_url(url) {
+        return None;
+    }
+    let consent_granted = super::match_sharing::cache_allowed();
+    if !consent_granted {
         return None;
     }
     let config = super::network::load_config();
@@ -569,22 +578,25 @@ pub(crate) fn stats_cache_lookup_target(url: &str) -> Option<(Vec<String>, Strin
         Vec::new()
     };
     let negative = super::stats_cache::mesh_negative_cached_roots();
-    stats_cache_lookup_target_with(url, &config, &autodiscovered, &negative)
+    stats_cache_lookup_target_with(url, &config, &autodiscovered, &negative, consent_granted)
 }
 
-/// Testable core of [`stats_cache_lookup_target`] — config, discovered
-/// list and negative-cache view injected, no filesystem or mesh state.
-/// `negative` carries the roots currently backed off (the §6.2
-/// negative cache): both the configured ladder and the autodiscovered
-/// tail skip them, so a mesh-disabled node costs one probe per TTL
-/// window instead of one 404 per query.
+/// Testable core of [`stats_cache_lookup_target`] — consent, config,
+/// discovered list and negative-cache view injected, no filesystem or
+/// mesh state. `consent_granted` (the match-sharing consent view) and
+/// the config's `stats_cache_enabled` must BOTH hold — either one
+/// declining answers `None`. `negative` carries the roots currently
+/// backed off (the §6.2 negative cache): both the configured ladder and
+/// the autodiscovered tail skip them, so a mesh-disabled node costs one
+/// probe per TTL window instead of one 404 per query.
 pub(crate) fn stats_cache_lookup_target_with(
     url: &str,
     config: &super::network::NetworkConfig,
     autodiscovered: &[String],
     negative: &[String],
+    consent_granted: bool,
 ) -> Option<(Vec<String>, String)> {
-    if !config.stats_cache_enabled || !is_stats_lookup_url(url) {
+    if !consent_granted || !config.stats_cache_enabled || !is_stats_lookup_url(url) {
         return None;
     }
     let mut servers: Vec<String> =
@@ -816,7 +828,8 @@ mod tests {
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &enabled,
                 &[],
-                &[]
+                &[],
+                true
             )
             .is_some()
         );
@@ -830,15 +843,22 @@ mod tests {
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &disabled,
                 &[],
-                &[]
+                &[],
+                true
             )
             .is_none(),
             "disabled mesh never hooks"
         );
 
         assert!(
-            stats_cache_lookup_target_with("https://github.com/langyo/wowsp", &enabled, &[], &[])
-                .is_none(),
+            stats_cache_lookup_target_with(
+                "https://github.com/langyo/wowsp",
+                &enabled,
+                &[],
+                &[],
+                true
+            )
+            .is_none(),
             "non-stats URLs never hook"
         );
 
@@ -851,10 +871,53 @@ mod tests {
                 "https://vortex.wowsgame.cn/api/accounts/1",
                 &empty_list,
                 &[],
-                &[]
+                &[],
+                true
             )
             .is_none(),
             "no servers configured means no mesh"
+        );
+    }
+
+    /// Consent gate (match-sharing): without the user's CURRENT consent the
+    /// plan is declined for an otherwise fully eligible lookup — stats URL,
+    /// mesh enabled, a configured server — so the request rides the
+    /// official upstream chain untouched. The consent view and the config
+    /// switch are independent: either one alone keeps the mesh off, and
+    /// only both together let the same plan apply.
+    #[test]
+    fn stats_cache_lookup_target_declines_without_consent() {
+        let config = super::super::network::NetworkConfig {
+            stats_cache_servers: vec!["https://wowsp.langyo.xyz".into()],
+            ..Default::default()
+        };
+        let url = "https://vortex.wowsgame.cn/api/accounts/1";
+        assert!(
+            stats_cache_lookup_target_with(url, &config, &[], &[], false).is_none(),
+            "no consent → no mesh, whatever else holds"
+        );
+        assert!(
+            stats_cache_lookup_target_with(
+                url,
+                &config,
+                &["https://mesh.example.org".into()],
+                &[],
+                false,
+            )
+            .is_none(),
+            "an autodiscovered tail never overrides a missing consent"
+        );
+        assert!(
+            stats_cache_lookup_target_with(url, &config, &[], &[], true).is_some(),
+            "the same plan applies once consent stands"
+        );
+        let disabled = super::super::network::NetworkConfig {
+            stats_cache_enabled: false,
+            ..config
+        };
+        assert!(
+            stats_cache_lookup_target_with(url, &disabled, &[], &[], true).is_none(),
+            "consent never overrides the mesh switch — both must hold"
         );
     }
 
@@ -881,6 +944,7 @@ mod tests {
             &config,
             &autodiscovered,
             &[],
+            true,
         )
         .expect("the plan applies");
         assert_eq!(
@@ -918,6 +982,7 @@ mod tests {
             &config,
             &autodiscovered,
             &["https://wowsp.langyo.xyz".to_string()],
+            true,
         )
         .expect("the official root sits out, the rest ride");
         assert_eq!(
@@ -935,6 +1000,7 @@ mod tests {
             &config,
             &[],
             &["https://LEGION.example.org".to_string()],
+            true,
         )
         .expect("only the marked root sits out");
         assert_eq!(servers, vec!["https://wowsp.langyo.xyz".to_string()]);
@@ -949,6 +1015,7 @@ mod tests {
                     "https://legion.example.org".to_string(),
                     "https://MESH.example.org".to_string(),
                 ],
+                true,
             )
             .is_none(),
             "every root backed off declines the hook"

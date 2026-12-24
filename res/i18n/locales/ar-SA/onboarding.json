@@ -54,5 +54,11 @@
   "playersBound": "Added {n} local player(s).",
   "playersBindFailed": "Could not auto-add: {names} — add them later in Settings → Accounts.",
   "playerMeta": "{n} replays · latest {date}",
-  "playerMetaNoDate": "{n} replays"
+  "playerMetaNoDate": "{n} replays",
+  "titleDelta": "خيارات جديدة",
+  "stepSharing": "مشاركة المعارك",
+  "sharingDesc": "اختر ما إذا كان WoWSP يمكنه مشاركة ملخصات المعارك — يمكنك تغيير ذلك لاحقًا في الإعدادات.",
+  "winprobStepDesc": "قرر ما إذا كانت المعارك المباشرة تعرض تقدير احتمالية الفوز — يمكنك تغيير ذلك لاحقًا في الإعدادات.",
+  "liveWinprobToggle": "تقدير احتمالية الفوز المباشر",
+  "liveWinprobToggleDesc": "يعرض أثناء المعركة المباشرة تقديرًا لفرص فوز فريقك: في البداية يعتمد على قوة المسيرة المهنية للفريقين، وفي منتصف المعركة ونهايتها على السفن الباقية وما تبقّى من الهيكل والنقاط المسيطَر عليها. إنه تقدير لا تنبؤ وليس تعليمات. معطل افتراضيًا."
 }

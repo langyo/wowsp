@@ -1,4 +1,4 @@
-import { computed, defineComponent, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineComponent, onBeforeUnmount, ref, watch, type PropType } from "vue";
 
 import { HkButton, HkCheckbox, HkModal, HkScrollContainer, HkSpinner, HkStepFlow, useToast, getThemeTokens, themePresets, useTheme } from "@celestia-island/hikari";
 import { Check, ImagePlus, Moon, Sun, SunMoon } from "@lucide/vue";
@@ -17,6 +17,11 @@ import {
   seedStatsPrefs,
   STATS_PREFS_STORAGE_KEY,
 } from "@/stores/statsPrefs";
+import {
+  markConfigured,
+  pendingItems,
+  type OnboardingItemKey,
+} from "@/stores/onboardingItems";
 import { useConfigStore } from "@/stores/config";
 import { useAccountStore } from "@/stores/account";
 import { useStatsStore } from "@/stores/stats";
@@ -36,6 +41,7 @@ import { sameGamePath } from "@/utils/gamePath";
 import AnnouncementContent from "./AnnouncementContent";
 import FontSizeControl from "@/components/layout/FontSizeControl";
 import StatsPrefsControls from "@/components/stats/StatsPrefsControls";
+import MatchSharingConsent from "@/components/settings/matchSharing/MatchSharingConsent";
 import { initAnalytics } from "@/utils/analytics";
 import "./OnboardingWizard.scss";
 
@@ -53,14 +59,34 @@ const ACK_COUNTDOWN_SECONDS = 5;
  *  unlocks only after the offer has been on screen for this long. */
 const PLUGIN_SKIP_COUNTDOWN_SECONDS = 5;
 
-const STEP_KEYS = ["welcome", "game", "preferences", "appearance"] as const;
+const STEP_KEYS = ["welcome", "game", "preferences", "sharing", "appearance"] as const;
 type StepKey = (typeof STEP_KEYS)[number];
 /** The game step is desktop-only: the phone app build has no local game
  *  install to confirm and no res_mods to write the plugin into, so its
- *  wizard collapses back to the classic three steps. */
+ *  wizard collapses back to the step list minus that one. */
 const FLOW_KEYS: readonly StepKey[] = isMobileApp()
   ? STEP_KEYS.filter((k) => k !== "game")
   : STEP_KEYS;
+
+/** The versioned onboarding item each step asks (stores/onboardingItems).
+ *  Steps missing from this map are flow, not items: the notice ack, the
+ *  game confirmation and the appearance preview are never "configured",
+ *  and a delta run shows none of them. */
+const ITEM_OF_STEP: Partial<Record<StepKey, OnboardingItemKey>> = {
+  preferences: "liveWinprob",
+  sharing: "matchSharing",
+};
+
+/** The DELTA flow for a set of pending items: the steps that ask them, in
+ *  FULL-flow order (so a delta that asks everything reads in the same order
+ *  the full wizard would), and nothing else — no welcome/ack, no game step,
+ *  no appearance. */
+function deltaKeysFor(pending: readonly OnboardingItemKey[]): StepKey[] {
+  return FLOW_KEYS.filter((key) => {
+    const item = ITEM_OF_STEP[key];
+    return item != null && pending.includes(item);
+  });
+}
 
 /** Shared driver for the blind-click countdown guards: counts down ONCE
  *  per lifetime (re-entering the step must not re-lock the button for
@@ -106,8 +132,9 @@ const THEME_OPTIONS: {
 ];
 
 /**
- * First-launch setup wizard (four steps: notice ack → game detect + plugin
- * offer → water-table prefs → appearance with theme + wallpaper merged),
+ * First-launch setup wizard (five steps: notice ack → game detect + plugin
+ * offer → water-table prefs → match-summary sharing consent → appearance
+ * with theme + wallpaper merged),
  * replacing the old forced AnnouncementDialog — the notice content is now
  * the wizard's first step with the same 5-second blind-click guard on its
  * confirm button.
@@ -128,17 +155,48 @@ const THEME_OPTIONS: {
  * (see OnboardingWizard.scss) so the appearance choices preview live
  * through it, and every choice applies immediately — re-changeable later
  * in Settings.
+ *
+ * TWO MODES over one component (the `mode` prop — the versioned onboarding
+ * items of stores/onboardingItems decide which applies):
+ *
+ *  - `"full"` — the whole flow above, for a brand-new user (completed
+ *    marker missing). Its "preferences" step carries the whole
+ *    StatsPrefsControls set and a "sharing" step (the match-summary sharing
+ *    consent) sits between it and "appearance".
+ *  - `"delta"` — for an existing user (marker present) whose registry has
+ *    unconfigured items: ONLY those items' steps ("preferences" reduced to
+ *    the live win-probability estimate's row, "sharing"), under its own
+ *    title, with no notice ack, no game step and no appearance.
+ *
+ * `finish()` marks every item whose step was SHOWN in this run as
+ * configured, then writes the completed marker exactly as before; an item
+ * answered later through Settings (or a version bump in the registry) is
+ * what brings the delta back.
  */
 export default defineComponent({
   name: "OnboardingWizard",
   props: {
     modelValue: { type: Boolean, default: false },
+    /** Which flow this run walks — see the component doc. */
+    mode: {
+      type: String as PropType<"full" | "delta">,
+      default: "full",
+    },
   },
   emits: {
     "update:modelValue": (_v: boolean) => true,
   },
   setup(props, { emit }) {
-    const step = ref<StepKey>("welcome");
+    /** The delta flow's steps, snapshotted when the wizard OPENS (not read
+     *  live): answering an item mid-run (flipping the estimate's switch
+     *  calls markConfigured) must not pull the step out from under the
+     *  user — finish() is what closes the run. */
+    const deltaKeys = ref<StepKey[]>(deltaKeysFor(pendingItems()));
+    /** The steps THIS run walks: the full flow, or the delta snapshot. */
+    const visibleKeys = computed<readonly StepKey[]>(() =>
+      props.mode === "full" ? FLOW_KEYS : deltaKeys.value,
+    );
+    const step = ref<StepKey>(visibleKeys.value[0] ?? "welcome");
     const ack = createCountdown(ACK_COUNTDOWN_SECONDS);
     const pluginSkip = createCountdown(PLUGIN_SKIP_COUNTDOWN_SECONDS);
     const theme = useTheme();
@@ -163,10 +221,17 @@ export default defineComponent({
     const scanStarted = ref(false);
 
     const steps = computed(() =>
-      FLOW_KEYS.map((key) => ({
+      visibleKeys.value.map((key) => ({
         key,
         label: t(`onboarding.step${key.charAt(0).toUpperCase()}${key.slice(1)}`),
       })),
+    );
+
+    /** The delta run reads under its own title ("新增选项" / "New
+     *  options"): the full wizard's "初始设置向导" would read as if the
+     *  install had reset. */
+    const title = computed(() =>
+      t(props.mode === "delta" ? "onboarding.titleDelta" : "onboarding.title"),
     );
 
     // First-run default: the preferences step presents the PR rating as ON —
@@ -185,14 +250,31 @@ export default defineComponent({
       // storage unavailable — skip the default, the switch stays as stored
     }
 
-    // The welcome step is where the wizard opens, so the blind-click
+    // The welcome step is where the FULL wizard opens, so the blind-click
     // countdown runs from the moment the wizard becomes visible (the
     // component itself stays mounted at the shell level — gate on the
-    // model value, not on component mount).
+    // model value, not on component mount). A delta run has no welcome
+    // step: its first visible step is an item's.
     watch(
       () => props.modelValue,
       (v) => {
-        if (v) ack.start();
+        if (!v) return;
+        if (props.mode === "delta") {
+          // Snapshot the pending items NOW (see deltaKeys) and open on the
+          // delta's first step — the shell keeps one instance mounted, so
+          // the step must reset per run.
+          deltaKeys.value = deltaKeysFor(pendingItems());
+          if (deltaKeys.value.length === 0) {
+            // Nothing to ask: the shell never opens a delta over an empty
+            // registry, but an item answered between its check and this
+            // open must not trap the user in a step-less flow — close
+            // straight away (the marker write is idempotent).
+            finish();
+            return;
+          }
+        }
+        step.value = visibleKeys.value[0] ?? "welcome";
+        if (step.value === "welcome") ack.start();
       },
       { immediate: true },
     );
@@ -202,14 +284,24 @@ export default defineComponent({
     });
 
     function go(delta: number) {
-      const i = FLOW_KEYS.indexOf(step.value);
-      const next = FLOW_KEYS[Math.min(FLOW_KEYS.length - 1, Math.max(0, i + delta))];
+      const keys = visibleKeys.value;
+      const i = keys.indexOf(step.value);
+      const next = keys[Math.min(keys.length - 1, Math.max(0, i + delta))];
       step.value = next;
     }
 
     function finish() {
       ack.stop();
       pluginSkip.stop();
+      // Every item whose step this run showed is now configured — the user
+      // has seen it, whether or not they flipped its switch (an untouched
+      // switch keeps the safe default, off). Steps outside this run's flow
+      // are NOT marked: a delta that asks only the sharing item leaves the
+      // estimate pending for a delta that does ask it.
+      for (const key of visibleKeys.value) {
+        const item = ITEM_OF_STEP[key];
+        if (item != null) markConfigured(item);
+      }
       try {
         localStorage.setItem(COMPLETED_KEY, "1");
         localStorage.setItem(LEGACY_ACK_KEY, "1");
@@ -226,7 +318,12 @@ export default defineComponent({
     /** Footer primary action: the welcome step's countdown-gated confirm,
      *  plain 下一步 mid-flow, 开始使用 at the end. */
     const isWelcome = computed(() => step.value === "welcome");
-    const isLast = computed(() => step.value === FLOW_KEYS[FLOW_KEYS.length - 1]);
+    /** The first VISIBLE step of this run — the back button hides on it
+     *  (the full wizard's welcome confirm, a delta's first item). */
+    const isFirst = computed(() => step.value === visibleKeys.value[0]);
+    const isLast = computed(
+      () => step.value === visibleKeys.value[visibleKeys.value.length - 1],
+    );
     const primaryDisabled = computed(() => isWelcome.value && ack.count.value > 0);
     const primaryLabel = computed(() => {
       if (isWelcome.value) {
@@ -592,7 +689,7 @@ export default defineComponent({
       <HkModal
         modelValue={props.modelValue}
         onUpdate:modelValue={(v: boolean) => emit("update:modelValue", v)}
-        title={t("onboarding.title")}
+        title={title.value}
         width="md"
         closable={false}
         backGuard={false}
@@ -795,8 +892,30 @@ export default defineComponent({
                 ),
                 preferences: () => (
                   <div class="onboarding__body">
-                    <p class="onboarding__desc">{t("onboarding.preferencesDesc")}</p>
-                    <StatsPrefsControls ns="onboarding" />
+                    {/* Full: the whole water-table control set. Delta: ONLY
+                        the live win-probability estimate's row — the one
+                        item this step asks — under copy that speaks to it
+                        alone (the full step's blurb is about the PR
+                        rating). */}
+                    {props.mode === "delta" ? (
+                      <>
+                        <p class="onboarding__desc">{t("onboarding.winprobStepDesc")}</p>
+                        <StatsPrefsControls ns="onboarding" rows="liveWinprob" />
+                      </>
+                    ) : (
+                      <>
+                        <p class="onboarding__desc">{t("onboarding.preferencesDesc")}</p>
+                        <StatsPrefsControls ns="onboarding" />
+                      </>
+                    )}
+                  </div>
+                ),
+                sharing: () => (
+                  <div class="onboarding__body">
+                    <p class="onboarding__desc">{t("onboarding.sharingDesc")}</p>
+                    {/* The match-summary sharing consent (a placeholder until
+                        the match-sharing wave lands its surface). */}
+                    <MatchSharingConsent ns="onboarding" />
                   </div>
                 ),
                 appearance: () => (
@@ -850,11 +969,12 @@ export default defineComponent({
           ),
           footer: () => (
             <>
-              {/* Prev is hidden (not disabled) on the first step so the
-                  welcome confirm reads as the only way forward. The
-                  .hk-modal-footer strip supplies the nav chrome (border,
-                  padding, right alignment) the old __nav block painted. */}
-              {isWelcome.value ? null : (
+              {/* Prev is hidden (not disabled) on the first VISIBLE step so it
+                  reads as the only way forward — the full wizard's welcome
+                  confirm, a delta run's first item. The .hk-modal-footer
+                  strip supplies the nav chrome (border, padding, right
+                  alignment) the old __nav block painted. */}
+              {isFirst.value ? null : (
                 <HkButton variant="secondary" onClick={() => go(-1)}>
                   {t("onboarding.prev")}
                 </HkButton>

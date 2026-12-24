@@ -54,5 +54,11 @@
   "playersBound": "{n} joueur(s) local(aux) ajouté(s).",
   "playersBindFailed": "Ajout automatique impossible : {names} — ajoutez-les plus tard dans Paramètres → Comptes.",
   "playerMeta": "{n} replays · dernier {date}",
-  "playerMetaNoDate": "{n} replays"
+  "playerMetaNoDate": "{n} replays",
+  "titleDelta": "Nouvelles options",
+  "stepSharing": "Partage des combats",
+  "sharingDesc": "Choisissez si WoWSP peut partager des résumés de combat — tout est modifiable plus tard dans les paramètres.",
+  "winprobStepDesc": "Décidez si les combats en direct affichent l'estimation de probabilité de victoire — modifiable plus tard dans les paramètres.",
+  "liveWinprobToggle": "Estimation de probabilité de victoire en direct",
+  "liveWinprobToggleDesc": "Affiche pendant un combat en direct une ESTIMATION des chances de victoire de votre équipe : l'ouverture s'appuie sur la force en carrière des deux équipes, le milieu et la fin de partie sur les navires à flot, la coque restante et les points contrôlés. Une estimation — pas une prédiction, et jamais une consigne. Désactivé par défaut."
 }

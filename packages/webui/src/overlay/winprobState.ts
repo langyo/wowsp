@@ -17,6 +17,14 @@
  * The chip's PLACEMENT is the gap between the two column heads: each side's
  * head row sits just outside the game table's own edge, so the space between
  * them is this window's version of the panel's centre band.
+ *
+ * OPT-IN: the estimate rides `liveWinprobEnabled` (the statsPrefs blob this
+ * page already re-reads on every `wowsp://stats-prefs-changed` broadcast —
+ * overlayPrefs.ts reads the rest of it; this module owns the one flag
+ * because it is the only consumer). The flag ships OFF, so an untouched
+ * install never paints a chip AND never accepts a frame; main.ts calls
+ * `refreshWinprobEnabled` at boot and on every prefs broadcast, and the
+ * listener path early-returns while off (no accept, no repaint).
  */
 import {
   teamPaper,
@@ -26,6 +34,7 @@ import {
   type WinprobSide,
 } from "@/features/replay/winProb";
 import { sameBattle } from "@/stores/liveBuilds";
+import { DEFAULT_STATS_PREFS, STATS_PREFS_STORAGE_KEY } from "@/stores/statsPrefs";
 
 export { WINPROB_STATE_EVENT } from "@/features/replay/winprobEvents";
 
@@ -58,8 +67,53 @@ export interface OverlayRoster {
 
 let state: OverlayWinprobState | null = null;
 
-/** Accept a state frame; a null clears it. */
+/** Read the estimate's opt-in flag off the shared statsPrefs blob with the
+ *  same tolerant contract as every other pref reader: absent, a corrupt
+ *  blob or a non-boolean answers the shipped default (OFF). */
+export function readLiveWinprobEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(STATS_PREFS_STORAGE_KEY);
+    if (raw == null) return DEFAULT_STATS_PREFS.liveWinprobEnabled;
+    const j = JSON.parse(raw) as Record<string, unknown> | null;
+    const v = j?.liveWinprobEnabled;
+    return typeof v === "boolean" ? v : DEFAULT_STATS_PREFS.liveWinprobEnabled;
+  } catch {
+    return DEFAULT_STATS_PREFS.liveWinprobEnabled;
+  }
+}
+
+/** Whether the estimate is on — hydrated from the blob at import; main.ts
+ *  re-syncs it at boot and on every prefs broadcast. */
+let enabled = readLiveWinprobEnabled();
+
+/** Whether the estimate may paint (the opt-in pref). */
+export function winprobEnabled(): boolean {
+  return enabled;
+}
+
+/** Re-read the opt-in flag off the blob. Turning OFF also drops any frame
+ *  already held, so a chip on screen cannot outlive the pref. */
+export function refreshWinprobEnabled(): void {
+  const next = readLiveWinprobEnabled();
+  enabled = next;
+  if (!enabled) state = null;
+}
+
+/** Force the flag (the overlay page's boot/refresh path and the unit
+ *  tests); see refreshWinprobEnabled for the blob reader. */
+export function setWinprobEnabled(v: boolean): void {
+  enabled = v;
+  if (!enabled) state = null;
+}
+
+/** Accept a state frame; a null clears it. While the pref is off the frame
+ *  is DROPPED — the listener path never even gets here then, but a frame
+ *  that slips in through another producer must not paint either. */
 export function acceptWinprobState(next: OverlayWinprobState | null): void {
+  if (!enabled) {
+    state = null;
+    return;
+  }
   state = next;
 }
 
@@ -84,6 +138,9 @@ export function overlayWinprob(
   statOf: (name: string) => OverlayPaperStat | null | undefined,
   aiName: (name: string) => boolean,
 ): number | null {
+  // The opt-in gate first: with the pref off there is no estimate at all,
+  // whatever frame or roster is on screen.
+  if (!enabled) return null;
   if (arena == null || state == null) return null;
   // The frame must belong to the battle this page is showing. The listener
   // path calls `syncWinprobBattle` on an arena change, but that is one

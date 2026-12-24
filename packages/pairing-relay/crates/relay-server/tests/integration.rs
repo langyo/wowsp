@@ -892,6 +892,7 @@ async fn sweep_removes_expired_peer_rows() {
             lookup: true,
             peers: true,
             blocks: true,
+            matches: false,
         },
         role: "community".into(),
         node_id: b.app.node_id.clone(),
@@ -913,4 +914,247 @@ async fn sweep_removes_expired_peer_rows() {
     let peers = a.app.store.list_peers(a.app.now() + 2 * 3600, true);
     assert!(peers.iter().all(|p| p.url != "https://aged.example"));
     assert!(peers.iter().any(|p| p.url == "https://fresh.example"));
+}
+
+
+// ── opt-in match-summary intake (POST /api/matches) ────────────────────
+
+const HEX64: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The contract's example summary (one team shown) with the given
+/// content id — the document the desktop client POSTs.
+fn summary(content_id: &str) -> String {
+    serde_json::to_string(&json!({
+        "schema": 1,
+        "consentVersion": 1,
+        "client": { "appVersion": "0.6.14", "realm": "asia", "clientVersion": "15.10.0" },
+        "battle": {
+            "contentId": content_id,
+            "startedAt": "2026-12-24T07:51:03Z",
+            "map": "01_fault_line",
+            "mode": "pvp",
+            "durationSecs": 1120,
+            "winner": 0,
+            "winReason": "captures",
+            "score": [1000, 540],
+        },
+        "teams": [{
+            "teamId": 0,
+            "result": "win",
+            "players": [{
+                "accountId": 2023207669u64,
+                "name": "nickname",
+                "shipId": 3765465488u64,
+                "tier": 10,
+                "class": "Battleship",
+                "career": { "battles": 12000, "wins": 6120, "pr": 1850.4, "avgDamage": 98000.5 },
+                "match": { "damage": 87210, "kills": 1, "xp": 1530, "survived": false },
+            }],
+        }],
+    }))
+    .unwrap()
+}
+
+async fn post_summary(s: &Server, content_type: Option<&str>, body: String) -> reqwest::Response {
+    let mut req = s
+        .client
+        .post(url(s, "api/matches"))
+        .header("user-agent", "WoWSP-match-share/1.0");
+    if let Some(ct) = content_type {
+        req = req.header(reqwest::header::CONTENT_TYPE, ct);
+    }
+    req.body(body).send().await.unwrap()
+}
+
+/// The `capabilities.matches` flag of the node's health document.
+async fn health_matches(s: &Server) -> bool {
+    s.client
+        .get(url(s, "api/health"))
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap()["capabilities"]["matches"]
+        .as_bool()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn matches_intake_stores_then_answers_dedup() {
+    let s = spawn_server(|cfg| cfg.matches_enabled = true).await;
+    assert!(
+        health_matches(&s).await,
+        "the switch rides the health document"
+    );
+
+    let resp = post_summary(&s, Some("application/json"), summary(HEX64)).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("cache-control").unwrap(), "no-store");
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "ok": true, "dedup": false })
+    );
+
+    // Stored: the id is the key, the body the canonical document.
+    let (received_at, body) = s.app.store.get_match(HEX64).unwrap();
+    assert!(
+        (received_at - s.app.now()).abs() <= 5,
+        "received_at is unix seconds"
+    );
+    let doc: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(doc["battle"]["contentId"], HEX64);
+    assert_eq!(doc["teams"][0]["players"][0]["match"]["xp"], 1530);
+    assert_eq!(s.app.store.count_matches(), 1);
+
+    // The same id again — reformatted — is a dedup: 200 + dedup true,
+    // and the FIRST document + time stand untouched.
+    let again = serde_json::to_string_pretty(&doc).unwrap();
+    let resp = post_summary(&s, Some("application/json; charset=utf-8"), again).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "ok": true, "dedup": true })
+    );
+    assert_eq!(s.app.store.get_match(HEX64).unwrap(), (received_at, body));
+    assert_eq!(s.app.store.count_matches(), 1, "a dedup adds no row");
+
+    // Another battle is another row.
+    let other = format!("{}aaaa", &HEX64[..60]);
+    let resp = post_summary(&s, Some("application/json"), summary(&other)).await;
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "ok": true, "dedup": false })
+    );
+    assert_eq!(s.app.store.count_matches(), 2);
+}
+
+#[tokio::test]
+async fn matches_intake_refuses_before_and_after_parsing() {
+    let s = spawn_server(|cfg| cfg.matches_enabled = true).await;
+
+    // 405 for every other verb, with the allowed one named.
+    let resp = s.client.get(url(&s, "api/matches")).send().await.unwrap();
+    assert_eq!(resp.status(), 405);
+    assert_eq!(resp.headers().get("allow").unwrap(), "POST");
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "error": "method_not_allowed" })
+    );
+    let resp = s
+        .client
+        .put(url(&s, "api/matches"))
+        .body(summary(HEX64))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 405);
+
+    // 415: the contract's content type is required.
+    for ct in [None, Some("text/plain")] {
+        let resp = post_summary(&s, ct, summary(HEX64)).await;
+        assert_eq!(resp.status(), 415, "content type {ct:?}");
+        assert_eq!(
+            resp.json::<Value>().await.unwrap(),
+            json!({ "error": "unsupported_media_type" })
+        );
+    }
+
+    // 413: the cap is exact — a body of exactly 64 KiB is read and
+    // stored, one byte more is refused without being parsed.
+    let doc = summary(HEX64);
+    let pad = 64 * 1024 - doc.len();
+    let resp = post_summary(&s, Some("application/json"), format!("{}{doc}", " ".repeat(pad))).await;
+    assert_eq!(resp.status(), 200);
+    let over = format!("{}{doc}", " ".repeat(pad + 1));
+    let resp = post_summary(&s, Some("application/json"), over).await;
+    assert_eq!(resp.status(), 413);
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "error": "too_large" })
+    );
+    // …and a CHUNKED body (no Content-Length) is cut at the cap too.
+    let chunk = format!("{}{doc}", " ".repeat(64 * 1024));
+    let stream = futures_util::stream::once(async {
+        Ok::<bytes::Bytes, std::convert::Infallible>(bytes::Bytes::from(chunk))
+    });
+    let resp = s
+        .client
+        .post(url(&s, "api/matches"))
+        .header("content-type", "application/json")
+        .body(reqwest::Body::wrap_stream(stream))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 413);
+
+    // 400 with the short detail: not a document, the schema gate, a
+    // cap, an unknown member.
+    let smuggled = summary(HEX64).replacen("\"schema\":1,", "\"schema\":1,\"token\":\"x\",", 1);
+    for (body, detail) in [
+        (String::new(), "json"),
+        ("{}".to_string(), "schema"),
+        (summary(&"A".repeat(64)), "battle.contentId"),
+        (smuggled, "unknown:token"),
+    ] {
+        let resp = post_summary(&s, Some("application/json"), body).await;
+        assert_eq!(resp.status(), 400, "detail {detail}");
+        assert_eq!(
+            resp.json::<Value>().await.unwrap(),
+            json!({ "error": "invalid", "detail": detail })
+        );
+    }
+    // Only the one honest body of this test was ever stored.
+    assert_eq!(s.app.store.count_matches(), 1);
+}
+
+#[tokio::test]
+async fn matches_intake_is_opt_in_per_node() {
+    // The default node: no intake, for any verb, and nothing stored.
+    let s = spawn_server(|_| {}).await;
+    assert!(!health_matches(&s).await);
+    let resp = post_summary(&s, Some("application/json"), summary(HEX64)).await;
+    assert_eq!(resp.status(), 404);
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "error": "not_found" })
+    );
+    let resp = s.client.get(url(&s, "api/matches")).send().await.unwrap();
+    assert_eq!(resp.status(), 404);
+    assert_eq!(s.app.store.count_matches(), 0);
+    // The table exists regardless (the schema is created at open), so a
+    // later opt-in needs no migration.
+    assert!(s.app.store.get_match(HEX64).is_none());
+}
+
+#[tokio::test]
+async fn matches_intake_rate_limits_per_ip() {
+    let s = spawn_server(|cfg| {
+        cfg.matches_enabled = true;
+        cfg.matches_rate_per_hour = 2;
+    })
+    .await;
+    let id = |n: usize| format!("{}{:0>4x}", &HEX64[..60], n);
+    for n in 0..2 {
+        let resp = post_summary(&s, Some("application/json"), summary(&id(n))).await;
+        assert_eq!(resp.status(), 200, "submit {n}");
+    }
+    let resp = post_summary(&s, Some("application/json"), summary(&id(2))).await;
+    assert_eq!(resp.status(), 429);
+    assert_eq!(resp.headers().get("cache-control").unwrap(), "no-store");
+    let retry: u64 = resp
+        .headers()
+        .get("retry-after")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=3600).contains(&retry), "the hour window's remainder");
+    assert_eq!(
+        resp.json::<Value>().await.unwrap(),
+        json!({ "error": "rate_limited" })
+    );
+    // The refused submit was not stored.
+    assert_eq!(s.app.store.count_matches(), 2);
 }

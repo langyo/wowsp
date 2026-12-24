@@ -28,6 +28,8 @@ import { useCloseBehaviorStore } from "@/stores/closeBehavior";
 import { useIngamePluginStore } from "@/stores/ingamePlugin";
 import { usePluginPromptStore } from "@/stores/pluginPrompt";
 import { useDuplicateInstallStore } from "@/stores/duplicateInstall";
+import { shouldRaiseDelta, useOnboardingItemsStore } from "@/stores/onboardingItems";
+import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import {
   initModelPack,
   wireModelPackFromShell,
@@ -102,6 +104,20 @@ export default defineComponent({
     const ingamePlugin = useIngamePluginStore();
     const pluginPrompt = usePluginPromptStore();
     const dupInstall = useDuplicateInstallStore();
+    // The live win-probability ESTIMATE's Rust poller gate: the statsPrefs
+    // flag (`liveWinprobEnabled`, opt-in — off by default) is pushed to the
+    // backend once here at boot (the store has already loaded the blob by
+    // the time the shell sets up) and again on every flip, so an opted-out
+    // install never tails the in-progress container. Fire-and-forget: an
+    // older shell without the command rejects quietly — the surfaces gate
+    // on the pref themselves. The overlay window pushes the same flag from
+    // its own prefs snapshot.
+    const statsPrefs = useStatsPrefsStore();
+    watch(
+      () => statsPrefs.prefs.liveWinprobEnabled,
+      (v) => void api.liveWinprobSetEnabled(v).catch(() => undefined),
+      { immediate: true },
+    );
     const route = useRoute();
     // Phone LAYOUT (viewport width — NOT the phone-app platform gate):
     // drawer nav + the settings bottom-sheet host instead of sidebar +
@@ -127,6 +143,18 @@ export default defineComponent({
     const showOnboarding = ref(
       localStorage.getItem("wowsp-onboarding-completed") === null,
     );
+    // The versioned onboarding items (stores/onboardingItems): an existing
+    // user whose registry still holds an unconfigured item gets the DELTA
+    // wizard at boot — the same component in mode="delta", asking only the
+    // pending items, once (its finish marks them configured). Re-evaluated
+    // through the store's reactive map, so an item configured from Settings
+    // drops out of `pending` without a re-read. NEVER while the full
+    // wizard is up (full wins), and never in a boot whose full wizard
+    // already ran: the full flow asks every item itself, so anything still
+    // pending after it waits for the next boot rather than popping a
+    // second wizard straight after the first.
+    const onboardingItems = useOnboardingItemsStore();
+    const showDeltaOnboarding = ref(false);
     // Game-path setup: pops on any launch where detection ends without an
     // active install (moved/unplugged library) so the user is asked to
     // locate the game right away instead of discovering it through a
@@ -143,12 +171,85 @@ export default defineComponent({
     const wizardHandledGameSetup = ref(showOnboarding.value);
     let unlistenClose: (() => void) | null = null;
 
+    /** The completed marker's presence, read defensively: a throwing
+     *  storage answers "absent", which keeps the delta down (the full
+     *  wizard's own marker read above is the one that would have thrown
+     *  first anyway). */
+    function onboardingCompleted() {
+      try {
+        return localStorage.getItem("wowsp-onboarding-completed") !== null;
+      } catch {
+        return false;
+      }
+    }
+    // The delta wizard's raise rule (see showDeltaOnboarding above): the
+    // completed marker present, at least one pending item, no full wizard
+    // up and no full run this boot. Immediate, so a pending registry raises
+    // it right at boot.
+    //
+    // RAISED ONCE PER BOOT, and lowered only by the wizard itself (its
+    // finish marks the shown items configured): answering an item mid-run
+    // drops it out of `pending`, and that must not snap the window shut
+    // under the user — flipping the estimate's switch on a one-item delta
+    // would otherwise close the wizard before the button under the
+    // switch is read. After a delta ran this boot it stays down until the
+    // next boot.
+    const deltaAskedThisBoot = ref(false);
+    watch(
+      () => [onboardingItems.pending.length, showOnboarding.value] as const,
+      ([pending, full]) => {
+        if (
+          shouldRaiseDelta({
+            fullUp: full,
+            deltaAskedThisBoot: deltaAskedThisBoot.value,
+            fullRanThisBoot: wizardHandledGameSetup.value,
+            completed: onboardingCompleted(),
+            pending,
+          })
+        ) {
+          deltaAskedThisBoot.value = true;
+          showDeltaOnboarding.value = true;
+        }
+      },
+      { immediate: true },
+    );
+
+    /** Which mode the ONE mounted wizard instance runs in — latched when a
+     *  mode OPENS and held through its close, so the modal's exit motion
+     *  never repaints the title / step list under the other mode's copy
+     *  (deriving it live from the two flags would flip it mid-transition). */
+    const wizardMode = ref<"full" | "delta">("full");
+    // Immediate: both flags are already resolved at this point (the full
+    // wizard from the completed marker, the delta from its raise watcher
+    // above) — the boot state must latch too.
+    watch(
+      showOnboarding,
+      (v) => {
+        if (v) wizardMode.value = "full";
+      },
+      { immediate: true },
+    );
+    watch(
+      showDeltaOnboarding,
+      (v) => {
+        if (v) wizardMode.value = "delta";
+      },
+      { immediate: true },
+    );
+
+    /** Either wizard mode being up — both are non-closable windows that
+     *  another modal must never cover. The PERMANENT suppressions
+     *  (`wizardHandledGameSetup`, the plugin prompt's `wizardRan`) stay
+     *  tied to the FULL wizard alone: a delta asks no game question, so it
+     *  never counts as having asked one. */
+    const anyWizardUp = () => showOnboarding.value || showDeltaOnboarding.value;
+
     function syncGamePathSetup() {
       showGamePathSetup.value =
-        gamePathMissing.value && !showOnboarding.value && !wizardHandledGameSetup.value;
+        gamePathMissing.value && !anyWizardUp() && !wizardHandledGameSetup.value;
     }
 
-    watch(showOnboarding, () => syncGamePathSetup());
+    watch([showOnboarding, showDeltaOnboarding], () => syncGamePathSetup());
 
     // Boot-time in-game plugin ask — the second chance for existing
     // installs the wizard's plugin offer never covered (their onboarding
@@ -159,26 +260,30 @@ export default defineComponent({
     // dismissal marker for the same reason). Never while the wizard runs
     // (its game step asks the same question), and never again once 不再提示
     // is checked (the settings' closeBehavior section keeps the manual way
-    // back in).
+    // back in). The DELTA wizard only holds the prompt while it is up
+    // (a modal must not cover it); closing the delta lets this watcher
+    // re-run and fire — it never counts as the wizard having asked.
     const pluginPromptFired = ref(false);
     let bootPluginAbsent: boolean | null = null;
     watch(
       () =>
         [
           showOnboarding.value,
+          showDeltaOnboarding.value,
           wizardHandledGameSetup.value,
           config.activeInstall?.path ?? "",
           ingamePlugin.probed,
           ingamePlugin.state,
           pluginPrompt.dismissed,
         ] as const,
-      ([onboarding, wizardRan, root, probed, state, dismissed]) => {
+      ([onboarding, deltaUp, wizardRan, root, probed, state, dismissed]) => {
         if (probed && bootPluginAbsent === null) {
           bootPluginAbsent = state === "absent";
         }
         if (
           pluginPromptFired.value ||
           onboarding ||
+          deltaUp ||
           wizardRan ||
           mobileApp ||
           dismissed ||
@@ -642,10 +747,21 @@ export default defineComponent({
 
         {/* First-launch setup wizard — a non-closable window on the shared
             modal shell; the only way forward is finishing it (its first step
-            carries the old notice's countdown-gated ack). */}
+            carries the old notice's countdown-gated ack). The same component
+            in mode="delta" asks an existing user only the unconfigured
+            onboarding items at boot; the two modes never run at once (full
+            wins), so one always-mounted instance serves both and keeps the
+            shell's open/close motion. */}
         <OnboardingWizard
-          modelValue={showOnboarding.value}
-          onUpdate:modelValue={(v: boolean) => (showOnboarding.value = v)}
+          modelValue={showOnboarding.value || showDeltaOnboarding.value}
+          mode={wizardMode.value}
+          onUpdate:modelValue={(v: boolean) => {
+            if (v) return;
+            // finish() closes whichever mode is up (the full wizard, else
+            // the delta).
+            if (showOnboarding.value) showOnboarding.value = false;
+            else showDeltaOnboarding.value = false;
+          }}
         />
 
         {/* Game-path first-launch prompt — fires whenever the detect pass

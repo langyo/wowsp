@@ -28,5 +28,7 @@
   "selfhostTitle": "セルフホスト",
   "selfhostBody": "クランや個人が WoWSP キャッシュサーバーをセルフホストすれば、メンバーの戦績照会が同じキャッシュを共有できます。",
   "selfhostPlatforms": "Docker で VPS や LAN マシンへの配置、また Vercel エッジへのワンクリックデプロイに対応。",
-  "selfhostLink": "セルフホストガイド"
+  "selfhostLink": "セルフホストガイド",
+  "matchSharingDisabledHint": "対戦サマリーの共有に未同意のため、メッシュは使用されません。",
+  "matchSharingPreferredHint": "キャッシュサーバーの設定は保存されています。対局概要の共有に同意している間のみ、メッシュが実際に使用されます。"
 }

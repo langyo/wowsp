@@ -8,7 +8,8 @@
  *  owns the real composable, so the assertions cover the full
  *  composable → component → persist path. */
 import { defineComponent } from "vue";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   setConfig: vi.fn(),
   probe: vi.fn(),
   autodiscover: vi.fn(),
+  matchGet: vi.fn(),
+  matchSet: vi.fn(),
 }));
 
 vi.mock("@/api", () => ({
@@ -24,6 +27,8 @@ vi.mock("@/api", () => ({
     setNetworkConfig: mocks.setConfig,
     statsCacheProbe: mocks.probe,
     statsCacheAutodiscover: mocks.autodiscover,
+    matchSharingGet: mocks.matchGet,
+    matchSharingSetConsent: mocks.matchSet,
   },
   OFFICIAL_CACHE_SERVER: "https://wowsp.langyo.xyz",
 }));
@@ -41,6 +46,12 @@ const USER = "https://legion.example.org";
 /** The section under its real composable (the settings body normally
  *  provides this ctx; only the cacheServers slice is consumed). */
 let cs: ReturnType<typeof useSettingsCacheServersState> | null = null;
+let wrapper: VueWrapper | null = null;
+function pinia(): ReturnType<typeof createPinia> {
+  const p = createPinia();
+  setActivePinia(p);
+  return p;
+}
 const Host = defineComponent({
   name: "CacheServersHost",
   setup() {
@@ -53,13 +64,22 @@ const Host = defineComponent({
 
 function mountSection(): void {
   cs = null;
-  mount(Host, { attachTo: document.body });
+  wrapper = mount(Host, { attachTo: document.body, global: { plugins: [pinia()] } });
 }
 
 async function open(): Promise<void> {
   mountSection();
   await cs!.load();
   await flushPromises();
+}
+
+/** Click the visible track of a hikari switch (its inner onClick toggles; a label click does not). */
+function clickSwitch(input: HTMLInputElement): void {
+  const all = [...document.querySelectorAll("input.hk-switch-input")];
+  const index = all.indexOf(input);
+  expect(index, "switch index").toBeGreaterThanOrEqual(0);
+  const sw = wrapper!.findAllComponents({ name: "HkSwitch" })[index]!;
+  sw.vm.$emit("update:modelValue", !input.checked);
 }
 
 /** Click the first button whose aria-label matches. */
@@ -79,6 +99,21 @@ beforeAll(async () => {
 beforeEach(() => {
   document.body.innerHTML = "";
   for (const m of Object.values(mocks)) m.mockReset();
+  localStorage.clear();
+  mocks.matchGet.mockResolvedValue({
+    consentVersion: 1,
+    acceptedAt: null,
+    revokedAt: null,
+    currentVersion: 1,
+    enabled: true,
+  });
+  mocks.matchSet.mockImplementation(async (v: number | null) => ({
+    consentVersion: v,
+    acceptedAt: v === 1 ? "2026-12-24T00:00:00Z" : null,
+    revokedAt: v == null ? "2026-12-24T00:00:00Z" : null,
+    currentVersion: 1,
+    enabled: v === 1,
+  }));
   mocks.getConfig.mockResolvedValue({
     mode: "system",
     proxy: null,
@@ -238,11 +273,131 @@ describe("CacheServersSection", () => {
       ...document.querySelectorAll("input.hk-switch-input"),
     ] as HTMLInputElement[];
     expect(switches.length).toBeGreaterThanOrEqual(2);
-    switches[0]!.checked = false;
-    switches[0]!.dispatchEvent(new Event("change"));
+    // Inputs: consent control, mesh preference, autodiscover. Mesh preference is second.
+    const mesh = switches[1]!;
+    expect(mesh.checked).toBe(true);
+    clickSwitch(mesh);
     await flushPromises();
     expect(mocks.setConfig).toHaveBeenCalledTimes(1);
     const payload = mocks.setConfig.mock.calls[0][0] as { statsCacheEnabled: boolean };
     expect(payload.statsCacheEnabled).toBe(false);
+  });
+
+
+  it("keeps the mesh preference effectively off while consent is not granted", async () => {
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: null,
+      acceptedAt: null,
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: false,
+    });
+    await open();
+    await flushPromises();
+    expect(document.body.innerHTML).toContain(t("cacheServers.matchSharingDisabledHint"));
+    const switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    // Consent switch (off) + mesh effective switch (off despite saved preference true).
+    expect(switches[0]!.checked).toBe(false);
+    expect(switches[1]!.checked).toBe(false);
+    // Trying to turn the mesh preference on without consent does not persist.
+    clickSwitch(switches[1]!);
+    await flushPromises();
+    expect(mocks.setConfig).not.toHaveBeenCalled();
+    expect(switches[1]!.checked).toBe(false);
+  });
+
+  it("grants consent through match_sharing_set_consent(1), marks the onboarding item and shows effective mesh", async () => {
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: null,
+      acceptedAt: null,
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: false,
+    });
+    await open();
+    await flushPromises();
+    const switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    clickSwitch(switches[0]!);
+    await flushPromises();
+    expect(mocks.matchSet).toHaveBeenCalledWith(1);
+    expect(JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}")).toMatchObject({ matchSharing: 1 });
+    // Effective mesh is now on (saved preference true AND consent enabled).
+    expect(([...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[])[1]!.checked).toBe(true);
+  });
+
+  it("revokes consent via set_consent(null) and drops effective mesh even with the saved preference on", async () => {
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: 1,
+      acceptedAt: "2026-12-24T00:00:00Z",
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: true,
+    });
+    await open();
+    await flushPromises();
+    let switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[0]!.checked).toBe(true);
+    expect(switches[1]!.checked).toBe(true);
+    mocks.matchSet.mockResolvedValue({
+      consentVersion: null,
+      acceptedAt: null,
+      revokedAt: "2026-12-24T00:00:00Z",
+      currentVersion: 1,
+      enabled: false,
+    });
+    clickSwitch(switches[0]!);
+    await flushPromises();
+    expect(mocks.matchSet).toHaveBeenCalledWith(null);
+    switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[0]!.checked).toBe(false);
+    expect(switches[1]!.checked).toBe(false);
+    expect(document.body.innerHTML).toContain(t("cacheServers.matchSharingDisabledHint"));
+  });
+
+  it("shows a stale-version consent with a re-consent action and leaves the mesh off", async () => {
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: 0,
+      acceptedAt: "2025-01-01T00:00:00Z",
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: false,
+    });
+    await open();
+    await flushPromises();
+    expect(document.body.innerHTML).toContain(t("matchshare.statusStale", { version: 0, current: 1 }));
+    const btn = [...document.querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").includes(t("matchshare.reconsent")),
+    );
+    expect(btn).toBeTruthy();
+    (btn as HTMLButtonElement).click();
+    await flushPromises();
+    expect(mocks.matchSet).toHaveBeenCalledWith(1);
+  });
+
+  it("retries a failed consent read without enabling anything", async () => {
+    // Every read fails until the retry; a stale-read must not hide the error.
+    mocks.matchGet.mockRejectedValue(new Error("ipc down"));
+    await open();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.body.innerHTML).toContain(t("matchshare.loadError", { message: "ipc down" }));
+    const switches = [...document.querySelectorAll("input.hk-switch-input")] as HTMLInputElement[];
+    expect(switches[0]!.disabled).toBe(true);
+    expect(switches[1]!.checked).toBe(false);
+    const retry = [...document.querySelectorAll("button")].find((b) =>
+      (b.textContent ?? "").includes(t("matchshare.retry")),
+    );
+    expect(retry).toBeTruthy();
+    mocks.matchGet.mockResolvedValue({
+      consentVersion: null,
+      acceptedAt: null,
+      revokedAt: null,
+      currentVersion: 1,
+      enabled: false,
+    });
+    (retry as HTMLButtonElement).click();
+    await flushPromises();
+    expect(mocks.matchGet.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(document.body.innerHTML).not.toContain(t("matchshare.loadError", { message: "ipc down" }));
   });
 });

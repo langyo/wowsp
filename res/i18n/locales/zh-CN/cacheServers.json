@@ -28,5 +28,7 @@
   "selfhostTitle": "自部署",
   "selfhostBody": "战队或个人都可以自部署 WoWSP 缓存服务器——成员的战绩查询将共享同一份缓存。",
   "selfhostPlatforms": "支持通过 Docker 部署在 VPS 或局域网主机，也可一键部署到 Vercel 边缘。",
-  "selfhostLink": "自部署指南"
+  "selfhostLink": "自部署指南",
+  "matchSharingDisabledHint": "尚未同意对局摘要共享 —— 网格未启用。",
+  "matchSharingPreferredHint": "已保留「通过缓存服务器查询战绩」的偏好；同意对局摘要共享后，网格才会实际启用。"
 }

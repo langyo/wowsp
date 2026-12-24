@@ -33,6 +33,7 @@
 //!   GET  /api/replays/admin/list         — drain console rows (erp session)
 //!   GET  /api/replays/admin/archive?anon_id=… — one shard (erp session)
 //!   POST /api/replays/admin/drain        — mark drained + free space
+//!   POST /api/matches                   — opt-in match-summary intake
 //!   GET  /api/sponsors                   — afdian sponsor list (KV cache)
 //!   GET|POST /api/lookup/fetch?url=…     — stats-cache proxy (the
 //!                                        cache-mesh lookup namespace,
@@ -149,6 +150,10 @@ pub enum Route<'a> {
     /// POST /api/replays/admin/backfill — credit manually collected
     /// replays (erp session or machine key; the handler gates).
     ReplaysAdminBackfill,
+    /// POST /api/matches — the opt-in match-summary intake (one finished
+    /// PvP battle per request; policy in `crate::matches`). Any other
+    /// method is the handler's 405, a node without the store its 404.
+    MatchesSubmit,
     /// GET|POST /api/lookup/fetch?url=… — the cache-mesh stats proxy
     /// (cache-mesh.md §3.1). `url` is the RAW query value; the handler
     /// percent-decodes it and runs the allowlist gate.
@@ -234,6 +239,7 @@ pub fn classify<'a>(path: &'a str, query: &'a str) -> Route<'a> {
         "/api/replays/admin/drain" => return Route::ReplaysAdminDrain,
         "/api/replays/admin/rename" => return Route::ReplaysAdminRename,
         "/api/replays/admin/backfill" => return Route::ReplaysAdminBackfill,
+        "/api/matches" => return Route::MatchesSubmit,
         "/gateway/health" => return Route::GatewayHealth,
         "/gateway/session" => return Route::GatewaySession,
         "/gateway/pub" => {
@@ -567,6 +573,18 @@ mod tests {
         assert_eq!(classify("/api/replays/admin/other", ""), Route::NotFound);
         assert_eq!(classify("/api/replays", ""), Route::NotFound);
         assert_eq!(classify("/api/replays/", ""), Route::NotFound);
+    }
+
+    #[test]
+    fn matches_route_classifies() {
+        assert_eq!(classify("/api/matches", ""), Route::MatchesSubmit);
+        // Trailing slash routes like the bare path.
+        assert_eq!(classify("/api/matches/", ""), Route::MatchesSubmit);
+        // The method is the handler's business (405), the query rides
+        // unused; nothing else sits under the prefix.
+        assert_eq!(classify("/api/matches", "x=1"), Route::MatchesSubmit);
+        assert_eq!(classify("/api/match", ""), Route::NotFound);
+        assert_eq!(classify("/api/matches/other", ""), Route::NotFound);
     }
 
     #[test]

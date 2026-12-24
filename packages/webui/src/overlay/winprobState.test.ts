@@ -2,18 +2,22 @@
  *  from Rust, folds in its own roster's career numbers through the SHARED
  *  model, and formats one percentage. Every case drives the frame directly —
  *  no decode, no stats API. */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   acceptWinprobState,
   formatWinprob,
   WINPROB_STATE_EVENT,
   overlayWinprob,
+  refreshWinprobEnabled,
   resetWinprob,
+  setWinprobEnabled,
   syncWinprobBattle,
+  winprobEnabled,
   type OverlayRoster,
   type OverlayWinprobState,
 } from "./winprobState";
+import { DEFAULT_STATS_PREFS, STATS_PREFS_STORAGE_KEY } from "@/stores/statsPrefs";
 
 function side(alive: number, roster: number, hp: number, hpMax: number, caps = 0) {
   return { alive, roster, hp, hpMax, caps };
@@ -48,6 +52,13 @@ function roster(over: Partial<OverlayRoster> = {}): OverlayRoster {
 
 const noStats = () => undefined;
 const noBots = () => false;
+
+beforeEach(() => {
+  // The estimate is OPT-IN (off by default): every modelling case below
+  // runs with the pref on, the way an opted-in install sees it.
+  localStorage.clear();
+  setWinprobEnabled(true);
+});
 
 afterEach(() => resetWinprob());
 
@@ -158,5 +169,54 @@ describe("overlay win-probability", () => {
     // module, the overlay page, and the main window's API wrapper. This
     // asserts the shared literal. MUT:event-name
     expect(WINPROB_STATE_EVENT).toBe("wowsp://winprob-state");
+  });
+});
+
+describe("overlay win-probability opt-in gate", () => {
+  it("paints nothing while the pref is off, even with a frame for the battle", () => {
+    setWinprobEnabled(false);
+    expect(winprobEnabled()).toBe(false);
+    acceptWinprobState(frame());
+    // The frame is dropped at the door, not merely hidden at paint time.
+    expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+    // And the gate also holds over a frame that was already held.
+    setWinprobEnabled(true);
+    acceptWinprobState(frame());
+    expect(overlayWinprob(roster(), noStats, noBots)).not.toBeNull();
+    setWinprobEnabled(false);
+    expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+    // Re-enabling needs a fresh frame — none is retained from the off span.
+    setWinprobEnabled(true);
+    expect(overlayWinprob(roster(), noStats, noBots)).toBeNull();
+  });
+
+  it("reads the flag off the statsPrefs blob, defaulting OFF", () => {
+    // No blob: the shipped default (opt-in = off).
+    localStorage.clear();
+    refreshWinprobEnabled();
+    expect(winprobEnabled()).toBe(DEFAULT_STATS_PREFS.liveWinprobEnabled);
+    expect(winprobEnabled()).toBe(false);
+
+    // An opted-in blob turns it on; a blob written before the estimate
+    // shipped (no key) keeps it off; junk keeps it off; corrupt JSON too.
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, liveWinprobEnabled: true }),
+    );
+    refreshWinprobEnabled();
+    expect(winprobEnabled()).toBe(true);
+    const { liveWinprobEnabled: _dropped, ...legacy } = DEFAULT_STATS_PREFS;
+    localStorage.setItem(STATS_PREFS_STORAGE_KEY, JSON.stringify(legacy));
+    refreshWinprobEnabled();
+    expect(winprobEnabled()).toBe(false);
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, liveWinprobEnabled: "yes" }),
+    );
+    refreshWinprobEnabled();
+    expect(winprobEnabled()).toBe(false);
+    localStorage.setItem(STATS_PREFS_STORAGE_KEY, "{not json");
+    refreshWinprobEnabled();
+    expect(winprobEnabled()).toBe(false);
   });
 });

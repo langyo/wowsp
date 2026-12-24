@@ -30,6 +30,7 @@ pub mod gateway;
 pub mod headers;
 pub mod lookup;
 pub mod manifest;
+pub mod matches;
 pub mod multipart;
 pub mod peers;
 pub mod qqbot;

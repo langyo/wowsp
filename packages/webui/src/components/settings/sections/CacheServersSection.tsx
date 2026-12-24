@@ -4,13 +4,14 @@
  *  per-row probe pills), test-all, the autodiscover toggle + discover-now
  *  preview, and the self-deploy hint card. Same pane on desktop and
  *  phone — the phone's Rust commands run the same transport hook. */
-import { defineComponent, type PropType } from "vue";
+import { defineComponent, ref, type PropType } from "vue";
 import { HkButton, HkCardList, HkDraggableList, HkIconButton, HkInput, HkListRow, HkSectionHeader, HkSettingsGroup, HkSettingsHint, HkSettingsSub, HkStatusPill, HkSwitch, HkTag } from "@celestia-island/hikari";
 import { Check, ExternalLink, Radar, X } from "@lucide/vue";
 
 import { t } from "@/i18n";
 import { openExternal } from "@/utils/openExternal";
 import type { SettingsBodyCtx } from "@/components/settings/useSettingsBody";
+import MatchSharingConsent from "@/components/settings/matchSharing/MatchSharingConsent";
 import "./CacheServersSection.scss";
 
 /** The ops guide the self-deploy card links (route exists today; the full
@@ -24,6 +25,14 @@ export default defineComponent({
   },
   setup(props) {
     const cs = props.ctx.cacheServers;
+    const consentControl = ref<{ focusControl?: () => Promise<void> } | null>(null);
+
+    /** The pane explains consent in place: when the mesh preference is
+     *  toggled on without a current consent, bring that consent control
+     *  into view instead of pretending the mesh started working. */
+    function askForConsent(): void {
+      void consentControl.value?.focusControl?.();
+    }
 
     /** One row's reachability pill: "testing" while the probe call is in
      *  flight, the backend's verdict afterwards (an alive gateway-only
@@ -120,20 +129,55 @@ export default defineComponent({
             ),
           }}
         </HkSectionHeader>
+        {/* The shared consent sits at the top of this pane: the mesh
+            preference below is only usable while consent is in force. */}
+        <MatchSharingConsent ref={consentControl} ns="settings" />
         {/* master switch — stats lookups try the mesh before the direct
-            chain (a miss falls through unchanged, §6.2) */}
+            chain (a miss falls through unchanged, §6.2). The switch reflects
+            the EFFECTIVE state: raw preference AND current consent. Turning
+            it ON without consent does not persist anything — setEnabled
+            refuses and this line sends the user to the consent explanation
+            above. Turning it OFF while effective saves the preference off. */}
         <div class="stats-prefs">
           <div class="stats-prefs__row">
             <span class="stats-prefs__row-text">
               <span class="stats-prefs__row-label">{t("cacheServers.enable")}</span>
+              {cs.meshBlockedReason.value ? (
+                <span class="stats-prefs__row-desc">
+                  {t("cacheServers.matchSharingDisabledHint")}
+                </span>
+              ) : null}
             </span>
             <HkSwitch
-              modelValue={cs.enabled.value}
-              onUpdate:modelValue={(value: boolean) => void cs.setEnabled(value)}
+              modelValue={cs.meshActive.value}
+              onUpdate:modelValue={(value: boolean) => {
+                if (value) {
+                  // Consent is the gate: no write without it. Surface the
+                  // explanation (the control above) and its error/toast.
+                  if (!cs.consent.isEnabled) {
+                    askForConsent();
+                    void cs.setEnabled(true);
+                    return;
+                  }
+                  void cs.setEnabled(true);
+                } else {
+                  void cs.setEnabled(false);
+                }
+              }}
             />
           </div>
         </div>
-        <HkSettingsHint>{t("cacheServers.hint")}</HkSettingsHint>
+        {/* The hint names the real reason the mesh is idle: a missing
+            consent, or a saved preference waiting on an unread/failed
+            consent read; with the preference simply off it is the plain
+            mesh explanation. */}
+        <HkSettingsHint>
+          {cs.meshBlockedReason.value === "consent"
+            ? t("cacheServers.matchSharingDisabledHint")
+            : cs.meshBlockedReason.value
+              ? t("cacheServers.matchSharingPreferredHint")
+              : t("cacheServers.hint")}
+        </HkSettingsHint>
         {/* the ladder — official node pinned first (locked, always
             probed), then the user's own rows in saved order */}
         <HkCardList>

@@ -54,5 +54,11 @@
   "playersBound": "已加入 {n} 個本機玩家。",
   "playersBindFailed": "以下玩家未能自動加入：{names}，可稍後在「設定 → 帳戶」中手動加入。",
   "playerMeta": "{n} 場錄影 · 最近 {date}",
-  "playerMetaNoDate": "{n} 場錄影"
+  "playerMetaNoDate": "{n} 場錄影",
+  "titleDelta": "新增選項",
+  "stepSharing": "對局共享",
+  "sharingDesc": "選擇是否允許 WoWSP 共享對局摘要，稍後可在設定中修改。",
+  "winprobStepDesc": "決定即時對局是否顯示 WoWSP 的勝率推測值，稍後可在設定中修改。",
+  "liveWinprobToggle": "即時勝率推測",
+  "liveWinprobToggleDesc": "在即時對局中顯示本隊獲勝機率的推測值：開局主要參考雙方生涯實力，中後期依據存活艦船、剩餘血量與佔據點。僅為推測，不是預測，也不是操作指令。預設關閉。"
 }

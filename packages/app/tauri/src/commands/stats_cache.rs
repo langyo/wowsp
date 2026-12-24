@@ -30,6 +30,15 @@
 //!     10 min and capped at 1 h). The ladder builder skips recorded
 //!     roots, so a mesh-disabled node costs one probe per TTL window
 //!     instead of one 404 per query.
+//!   - the CONSENT GATE (match-sharing): every AUTOMATIC path above —
+//!     the transport hook's plan and the background autodiscover
+//!     refresh — runs only under the user's CURRENT match-sharing
+//!     consent (`super::match_sharing::cache_allowed`). Without it the
+//!     lookups go straight to the official upstream chain, the
+//!     autodiscovered tail answers empty and no peer sync is ever
+//!     kicked. The two explicit commands (`stats_cache_probe`,
+//!     `stats_cache_autodiscover`) stay available either way: the user
+//!     pressed the button.
 //!
 //! Server roots come from `NetworkConfig` (network.rs) — https-only with
 //! the loopback plain-http exception, sanitized like the mirror ladders.
@@ -153,6 +162,11 @@ pub(crate) async fn probe_server(pair: &HttpPair, root: &str) -> StatsCacheProbe
 /// not). All probes run concurrently so one dead root cannot stretch the
 /// wait past a single timeout; the command itself never fails — every
 /// failure lands in its row.
+///
+/// NOT consent-gated, unlike the automatic paths: a server is dialed here
+/// only because the user pressed the pane's probe button, so the command
+/// stays available while the match-sharing consent is missing. Nothing is
+/// cached from a probe — the rows feed the settings pane alone.
 #[tauri::command]
 pub async fn stats_cache_probe(
     urls: Option<Vec<String>>,
@@ -240,7 +254,24 @@ fn store_autodiscovered(urls: Vec<String>) {
 /// stale a best-effort background refresh is kicked (rate-limited by
 /// [`AUTODISCOVER_KICK_FLOOR`], and only where a tokio runtime exists,
 /// so unit tests calling the pure planning helpers never spawn).
+///
+/// CONSENT-GATED (match-sharing): without the user's CURRENT consent this
+/// answers empty AND never kicks the refresh — a declined client never
+/// dials the official `/api/peers` broadcast on its own. The explicit
+/// preview command ([`stats_cache_autodiscover`]) stays available; a list
+/// it stored while consent was missing sits inert until consent is
+/// granted (and is subject to the same 6 h freshness).
 pub(crate) fn autodiscovered_servers() -> Vec<String> {
+    autodiscovered_servers_for(super::match_sharing::cache_allowed())
+}
+
+/// [`autodiscovered_servers`] with the consent view injected — the
+/// testable core. `consent_granted == false` is the "nothing runs" arm:
+/// no list, no kick, no state touched.
+pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
+    if !consent_granted {
+        return Vec::new();
+    }
     let (urls, kick) = {
         let mut state = AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner());
         let stale = state
@@ -368,6 +399,12 @@ async fn discover_mesh_servers(pair: &HttpPair) -> Vec<String> {
 /// to the user's config; the transport hook appends the cached list on
 /// its own while `stats_peer_autodiscover` is on). A fresh 6 h cache
 /// answers without a network walk.
+///
+/// NOT consent-gated either — the user pressed "discover" — but its
+/// result is INERT without consent: the transport hook's tail
+/// ([`autodiscovered_servers`]) answers empty until the match-sharing
+/// consent stands, so a previewed list joins a lookup ladder only after
+/// the user has consented (and while it is still fresh).
 #[tauri::command]
 pub async fn stats_cache_autodiscover() -> CommandResult<Vec<String>> {
     {
@@ -518,7 +555,9 @@ pub(crate) fn json_body_snippet(body: &[u8]) -> String {
 /// The §6.2 hook `upstream_health::send_with_fallback` calls BEFORE its
 /// proxy→direct chain. Inspects the request the caller's `build` closure
 /// produces (method + full URL + a buffered POST body); when the URL is
-/// an allowlisted stats URL (§3.2) and the mesh is on, walks the ordered
+/// an allowlisted stats URL (§3.2), the mesh is on AND the user's
+/// match-sharing consent stands (the plan comes from the consent-gated
+/// `upstream_health::stats_cache_lookup_target`), walks the ordered
 /// server list. `Some(response)` = a cache server answered 2xx with a
 /// JSON-looking body and the response returns as-if-upstream (the node
 /// passes the original content-type through, §3.4); `None` = not the
@@ -1243,6 +1282,50 @@ mod tests {
             "the 2xx cleared the stale mark"
         );
         server.join().expect("stub served");
+    }
+
+    /// The consent gate on the autodiscover tail: without the match-sharing
+    /// consent the tail answers EMPTY and arms nothing — not even a stale
+    /// (never-fetched) cache kicks the background `/api/peers` refresh, so a
+    /// declined client never dials the broadcast on its own. With consent the
+    /// cached tail is served and the stale cache arms the refresh (this test
+    /// runs without a tokio runtime, so nothing spawns — the attempt stamp is
+    /// the observable). The shared state is restored at the end.
+    #[test]
+    fn autodiscover_tail_stays_empty_and_silent_without_consent() {
+        fn seed(urls: &[&str]) {
+            *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+                urls: urls.iter().map(|s| s.to_string()).collect(),
+                fetched_at: None,
+                attempt_at: None,
+            };
+        }
+        fn attempt_armed() -> bool {
+            AUTODISCOVERED
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .attempt_at
+                .is_some()
+        }
+
+        seed(&["https://mesh.example.org"]);
+        assert!(
+            autodiscovered_servers_for(false).is_empty(),
+            "no consent → the tail answers empty even with a cached list"
+        );
+        assert!(!attempt_armed(), "no consent → no background refresh armed");
+
+        assert_eq!(
+            autodiscovered_servers_for(true),
+            vec!["https://mesh.example.org".to_string()],
+            "with consent the cached tail is served"
+        );
+        assert!(
+            attempt_armed(),
+            "with consent the stale cache arms the refresh"
+        );
+        // Leave the shared state as the other tests found it.
+        seed(&[]);
     }
 
     // ── the §6.2 body guard ──────────────────────────────────────────────────

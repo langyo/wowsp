@@ -61,6 +61,12 @@ export const RPC = {
   read_replay_positions: "read_replay_positions",
   read_live_replay_snapshot: "read_live_replay_snapshot",
   live_temp_replay: "live_temp_replay",
+  // The live win-probability ESTIMATE's poller gate (commands/
+  // live_winprob.rs): the Rust live-state source tails the in-progress
+  // container only while the opt-in statsPrefs flag (`liveWinprobEnabled`)
+  // is on. The main window (AppShell) and the overlay push it at boot and
+  // on every flip — see api/modules/replay.ts and overlay/main.ts.
+  live_winprob_set_enabled: "live_winprob_set_enabled",
   list_replays: "list_replays",
   list_replays_meta: "list_replays_meta",
   // Budgeted battle-outcome resolution for the replay list (commands/
@@ -351,6 +357,19 @@ export const RPC = {
   contribution_start: "contribution_start",
   contribution_cancel: "contribution_cancel",
   contribution_queue: "contribution_queue",
+  // ── Match-summary sharing consent (对局信息共享) — the versioned
+  //    onboarding item's local consent state: the current state and the
+  //    versioned accept / revoke write. The typed API surface lands with
+  //    the match-sharing wave; the names are pinned here (and mirrored in
+  //    the browser mock, transport/webMock.ts) for RPC parity.
+  match_sharing_get: "match_sharing_get",
+  match_sharing_set_consent: "match_sharing_set_consent",
+  // The uploader's wake-up (commands/match_summary.rs): a consent
+  // change nudges the background poller so a grant scans (and a revoke
+  // clears the pending queue) without waiting a full tick. Argument-less;
+  // the webui has no surface that calls it today — the Rust consent
+  // command wakes the poller itself — so it is pinned for parity only.
+  match_summary_nudge: "match_summary_nudge",
   // ── Decision-AI experiment commands (G4; the webui surface starts with
   //    the fire-suggestion layer — the rest serve scripts/tests for now). ──
   decision_fire_suggestions: "decision_fire_suggestions",

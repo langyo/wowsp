@@ -42,6 +42,13 @@ pub struct Config {
     pub peers_accept_announces: bool,
     /// /api/lookup/* per-IP hourly budget (§3.5).
     pub lookup_rate_per_hour: u32,
+    /// Whether `POST /api/matches` is served — the opt-in match-summary
+    /// intake. Default FALSE: a node opts IN to the collection; off, the
+    /// route answers 404 and the health document says
+    /// `capabilities.matches = false`.
+    pub matches_enabled: bool,
+    /// `/api/matches` per-IP hourly budget.
+    pub matches_rate_per_hour: u32,
     /// Node-id file name inside the data dir.
     pub node_id_file: String,
     /// host → base-URL remap for OUTBOUND fetches (lookup upstream + the
@@ -78,6 +85,8 @@ impl Default for Config {
             sync_peers_max: 3,
             peers_accept_announces: true,
             lookup_rate_per_hour: 240,
+            matches_enabled: false,
+            matches_rate_per_hour: relay_core::matches::RATE_PER_HOUR as u32,
             node_id_file: "node-id.txt".into(),
             upstream_override: HashMap::new(),
             trust_proxy: false,
@@ -161,6 +170,12 @@ impl Config {
         }
         if let Some(x) = v("wowsp.lookup_rate_per_hour").and_then(|v| v.parse::<u32>().ok()) {
             self.lookup_rate_per_hour = x.max(1);
+        }
+        if let Some(x) = v("wowsp.matches_enabled").and_then(|v| parse_bool(&v)) {
+            self.matches_enabled = x;
+        }
+        if let Some(x) = v("wowsp.matches_rate_per_hour").and_then(|v| v.parse::<u32>().ok()) {
+            self.matches_rate_per_hour = x.max(1);
         }
         if let Some(x) = v("wowsp.keepalive_interval_ms").and_then(|v| v.parse::<u64>().ok()) {
             self.keepalive_interval_ms = x.max(1_000);
@@ -272,6 +287,12 @@ mod tests {
         assert!(c.peers_accept_announces);
         assert_eq!(c.lookup_rate_per_hour, 240);
         assert_eq!(c.node_id_file, "node-id.txt");
+        // The intake is opt-in, and its default budget is relay-core's.
+        assert!(!c.matches_enabled, "a node does not collect until asked");
+        assert_eq!(
+            c.matches_rate_per_hour as u64,
+            relay_core::matches::RATE_PER_HOUR
+        );
         assert!(!c.trust_proxy, "proxy headers are untrusted by default");
         assert_eq!(
             c.keepalive_interval_ms,
@@ -375,6 +396,11 @@ mod tests {
             vec!["120".to_string()],
         );
         crate::deployment::set_override_for_tests("wowsp.trust_proxy", vec!["true".to_string()]);
+        crate::deployment::set_override_for_tests("wowsp.matches_enabled", vec!["on".to_string()]);
+        crate::deployment::set_override_for_tests(
+            "wowsp.matches_rate_per_hour",
+            vec!["30".to_string()],
+        );
         let mut c = Config::default();
         c.apply_store();
         assert_eq!(c.data_dir, PathBuf::from("./d"));
@@ -387,6 +413,8 @@ mod tests {
         assert!(!c.peers_accept_announces, "off parses as false");
         assert!(c.trust_proxy);
         assert_eq!(c.lookup_rate_per_hour, 120);
+        assert!(c.matches_enabled, "on parses as true");
+        assert_eq!(c.matches_rate_per_hour, 30);
         for key in [
             "wowsp.data_dir",
             "wowsp.public_url",
@@ -398,6 +426,8 @@ mod tests {
             "wowsp.peers_accept_announces",
             "wowsp.lookup_rate_per_hour",
             "wowsp.trust_proxy",
+            "wowsp.matches_enabled",
+            "wowsp.matches_rate_per_hour",
         ] {
             crate::deployment::set_override_for_tests(key, Vec::new());
         }

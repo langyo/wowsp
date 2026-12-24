@@ -23,6 +23,7 @@
 - [Gateway Push](./designs/gateway-push.md)
 - [Cache Mesh](./designs/cache-mesh.md)
 - [Cache Mesh Trust](./designs/cache-mesh-trust.md)
+- [Match-summary Sharing](./designs/match-sharing.md)
 - [In-Game Stats Plugin](./designs/ingame-stats-plugin.md)
 - [Threat Model](./designs/threat-model.md)
 - [AI Model Distribution](./designs/ai-models.md)

@@ -406,6 +406,7 @@ mod tests {
                 lookup: true,
                 peers: true,
                 blocks,
+                matches: false,
             },
             role: "community".into(),
             node_id: "8f14e45fceea167a5a36dedd4bea2543".into(),

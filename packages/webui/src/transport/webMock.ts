@@ -19,7 +19,10 @@
  *   verdict (a path hash over win / loss / draw / truncated / unknown) and
  *   an empty `pending` — the mock has no decoder, so each path is a cache
  *   hit — so the replay rail's outcome badges are developable in `just dev
- *   mock`.
+ *   mock`;
+ * - live_winprob_set_enabled only remembers the opt-in flag (no container
+ *   to tail in a browser) and match_sharing_get / _set_consent answer the
+ *   consent wire shape with nothing accepted until set_consent runs.
  *
  * Gateway push (docs/en/designs/gateway-push.md §9; browser dev ?mobileApp=1):
  * - gateway_get/set_config keep the route entry in memory (official root
@@ -63,6 +66,31 @@ let mockSubTimers: number[] = [];
 const MOCK_TURNSTILE_SITEKEY = "1x00000000000000000000AA";
 /** The mock gateway's single-use ticket. */
 const MOCK_GATEWAY_TICKET = "mock-gateway-ticket";
+
+/** The consent wire shape match_sharing_get / match_sharing_set_consent
+ *  answer (the typed surface lands with the match-sharing wave). */
+interface MockMatchSharingState {
+  /** The consent version the user last accepted (null = never). */
+  consentVersion: number | null;
+  /** RFC3339 instant of the last accept, null while nothing is accepted. */
+  acceptedAt: string | null;
+  /** RFC3339 instant of the last revoke, null unless a revoke happened. */
+  revokedAt: string | null;
+  /** The consent text version THIS build would ask for. */
+  currentVersion: number;
+  /** Whether sharing is on: the accepted version equals the current one. */
+  enabled: boolean;
+}
+
+const MOCK_MATCH_SHARING_CURRENT_VERSION = 1;
+/** Nothing accepted by default — the safe (off) state a fresh install reads. */
+let mockMatchSharing: MockMatchSharingState = {
+  consentVersion: null,
+  acceptedAt: null,
+  revokedAt: null,
+  currentVersion: MOCK_MATCH_SHARING_CURRENT_VERSION,
+  enabled: false,
+};
 
 function mockGatewayHealth(root: string): Record<string, unknown> {
   const captchaNode = /captcha/i.test(root);
@@ -763,6 +791,47 @@ export const MOCK_COMMANDS: Record<string, MockHandler> = {
         byCodeUnits(a.nickname, b.nickname),
     );
     return { candidates };
+  },
+
+  // ── Live win-probability estimate: the Rust poller's gate. A browser has
+  //    no in-progress replay container to tail, so the flag (the opt-in
+  //    statsPrefs pref the main window and the overlay push at boot and on
+  //    every flip) has nothing to gate here — the command answers null like
+  //    the desktop shell.
+  async live_winprob_set_enabled() {
+    return null;
+  },
+
+  // ── Match-summary uploader wake-up (commands/match_summary.rs): a
+  //    browser has no replay dirs to scan and no relay intake to post to,
+  //    so the nudge answers null like the desktop shell does.
+  async match_summary_nudge() {
+    return null;
+  },
+
+  // ── Match-summary sharing consent (the onboarding "sharing" item's
+  //    backend shape; the typed surface lands with the match-sharing wave).
+  //    get answers the current state; set_consent(version) records the
+  //    accept — enabled iff version is the current one — or the revoke, and
+  //    a later get reads the recorded state back.
+  async match_sharing_get() {
+    return { ...mockMatchSharing };
+  },
+
+  async match_sharing_set_consent(args) {
+    const raw = args.version;
+    const version = typeof raw === "number" ? raw : Number(raw);
+    const known = Number.isFinite(version);
+    const enabled = known && version === MOCK_MATCH_SHARING_CURRENT_VERSION;
+    const now = new Date().toISOString();
+    mockMatchSharing = {
+      consentVersion: known ? version : null,
+      acceptedAt: enabled ? now : null,
+      revokedAt: enabled ? null : now,
+      currentVersion: MOCK_MATCH_SHARING_CURRENT_VERSION,
+      enabled,
+    };
+    return { ...mockMatchSharing };
   },
 
   // Settings → updates: the GitHub mirror ladder + its reachability

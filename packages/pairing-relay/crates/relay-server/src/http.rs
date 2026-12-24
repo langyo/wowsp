@@ -1,9 +1,10 @@
 //! The router (contract §9 wire table). This server serves EXACTLY:
 //! /api/health, /api/lookup/fetch, /api/blocks/{cid}[/raw], /ipfs/{cid},
-//! /api/peers[/announce], /gateway/{health,session,pub,sub} — nothing
-//! else. The maintainer-only surfaces (/api/digests, feedback, erp,
-//! qqbot, sponsors, replays) stay on the official worker node; unknown
-//! paths answer 404 (the capabilities document says nothing more).
+//! /api/peers[/announce], /api/matches (the opt-in match-summary intake,
+//! served only with `matches_enabled`), /gateway/{health,session,pub,sub}
+//! — nothing else. The maintainer-only surfaces (/api/digests, feedback,
+//! erp, qqbot, sponsors, replays) stay on the official worker node;
+//! unknown paths answer 404 (the capabilities document says nothing more).
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use tower_http::cors::CorsLayer;
 
 use crate::state::AppState;
@@ -38,6 +39,10 @@ pub fn router(app: Arc<AppState>) -> Router {
                 relay_core::peers::ANNOUNCE_BODY_MAX,
             )),
         )
+        // The intake answers EVERY method through relay-core's gate (it
+        // refuses the non-POST ones itself), so it rides `any` and a
+        // disabled node's 404 looks the same whichever verb was tried.
+        .route("/api/matches", any(crate::matches::submit))
         .route("/gateway/health", get(crate::gateway::health))
         .route(
             "/gateway/session",
@@ -64,6 +69,8 @@ pub async fn health(State(app): State<Arc<AppState>>) -> Response {
             lookup: true,
             peers: true,
             blocks: true,
+            // Opt-in: true only where the operator turned the intake on.
+            matches: app.cfg.matches_enabled,
         },
         node: relay_core::manifest::NodeDoc {
             id: app.node_id.clone(),
@@ -99,11 +106,28 @@ async fn not_found() -> Response {
 mod tests {
     use super::*;
 
-    fn app() -> Arc<AppState> {
+    fn app_with(tune: impl FnOnce(&mut crate::config::Config)) -> Arc<AppState> {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = crate::config::Config::default();
         cfg.data_dir = dir.path().to_path_buf();
+        tune(&mut cfg);
         AppState::init(cfg).unwrap()
+    }
+
+    fn app() -> Arc<AppState> {
+        app_with(|_| {})
+    }
+
+    /// Attach the connect info the real server adds through
+    /// `into_make_service_with_connect_info` (lib.rs): without that
+    /// extension axum's `ConnectInfo` extractor answers 500 before the
+    /// handler runs — which hid behind the route table's "not 404"
+    /// assertion (a 500 passes it) and failed the intake's disabled-node
+    /// case outright. Documentation address (RFC 5737), as in state.rs.
+    fn with_connect(builder: axum::http::request::Builder) -> axum::http::request::Builder {
+        builder.extension(axum::extract::ConnectInfo::<std::net::SocketAddr>(
+            "192.0.2.1:1234".parse().unwrap(),
+        ))
     }
 
     async fn probe_body(router: &Router, method: &str, path: &str) -> (StatusCode, String) {
@@ -134,13 +158,16 @@ mod tests {
     /// served path present, the maintainer-only namespaces absent.
     #[tokio::test]
     async fn router_serves_exactly_the_contract_surface() {
-        let router = router(app());
+        // The intake on: its row must route like every other (the empty
+        // probe body answers 415, never the fallback's 404).
+        let router = router(app_with(|cfg| cfg.matches_enabled = true));
         for (method, path) in [
             ("GET", "/api/health"),
             ("GET", "/api/lookup/fetch"),
             ("POST", "/api/lookup/fetch"),
             ("GET", "/api/peers"),
             ("POST", "/api/peers/announce"),
+            ("POST", "/api/matches"),
             ("GET", "/gateway/health"),
             ("POST", "/gateway/session"),
             ("GET", "/gateway/pub"),
@@ -210,14 +237,75 @@ mod tests {
         assert_eq!(doc["capabilities"]["lookup"], true);
         assert_eq!(doc["capabilities"]["peers"], true);
         assert_eq!(doc["capabilities"]["blocks"], true);
+        // Opt-in: off until the operator enables it.
+        assert_eq!(doc["capabilities"]["matches"], false);
         assert!(doc["node"]["id"].as_str().unwrap().len() == 32);
+
+        // …and the flag follows the switch.
+        // (path-qualified: the `router` binding above shadows the fn)
+        let enabled = super::router(app_with(|cfg| cfg.matches_enabled = true));
+        let resp = probe_raw(&enabled, "GET", "/api/health").await;
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["capabilities"]["matches"], true);
         assert_eq!(doc["node"]["role"], "community");
         assert_eq!(doc["node"]["sync"], true);
     }
 
+    /// The intake's early answers are relay-core's `gate`, end to end
+    /// through the router: off = 404 for EVERY method; on = 405 (+`Allow`)
+    /// for non-POST, 415 without a JSON content type, 413 for an
+    /// advertised body over the cap — all before a byte is parsed.
+    #[tokio::test]
+    async fn matches_route_gates_before_the_body() {
+        for method in ["POST", "GET", "PUT"] {
+            let (status, body) = probe_body(&router(app()), method, "/api/matches").await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} on a disabled node");
+            assert_eq!(body, "{\"error\":\"not_found\"}");
+        }
+        let router = router(app_with(|cfg| cfg.matches_enabled = true));
+        let resp = probe_raw(&router, "GET", "/api/matches").await;
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(resp.headers().get(header::ALLOW).unwrap(), "POST");
+
+        let post = |headers: &[(header::HeaderName, &str)]| {
+            let mut builder = with_connect(axum::extract::Request::builder())
+                .method("POST")
+                .uri("/api/matches");
+            for (name, value) in headers {
+                builder = builder.header(name, *value);
+            }
+            builder.body(axum::body::Body::empty()).unwrap()
+        };
+        use tower::util::ServiceExt;
+        let resp = router.clone().oneshot(post(&[])).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let resp = router
+            .clone()
+            .oneshot(post(&[
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CONTENT_LENGTH, "65537"),
+            ]))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        // The same request inside the cap reaches the validator.
+        let resp = router
+            .clone()
+            .oneshot(post(&[
+                (header::CONTENT_TYPE, "application/json"),
+                (header::CONTENT_LENGTH, "0"),
+            ]))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
     async fn probe_raw(router: &Router, method: &str, path: &str) -> axum::response::Response {
         use tower::util::ServiceExt;
-        let req = axum::extract::Request::builder()
+        let req = with_connect(axum::extract::Request::builder())
             .method(method)
             .uri(path)
             .body(axum::body::Body::empty())
