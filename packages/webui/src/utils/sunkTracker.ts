@@ -26,6 +26,44 @@
  */
 export type SunkSide = "ally" | "enemy";
 
+export interface TelemetrySunkSides {
+  allies: readonly { name: string }[];
+  enemies: readonly { name: string }[];
+}
+
+export interface TelemetrySunkSets {
+  ally: Set<string>;
+  enemy: Set<string>;
+  rosterNames: Set<string>;
+}
+
+/**
+ * Build the named sunk sets both webui consumers hand to SunkTracker from the
+ * probe telemetry `players` alive map. Every row of the live split joins the
+ * roster — `:Name:` bots included, so a bot reported not alive lands in its
+ * side's set and the row list dims it; `players[name] === false` is the only
+ * sunk test. An absent map (a fail-safe frame) yields empty sets.
+ */
+export function telemetrySunkSets(
+  players: Record<string, boolean> | null | undefined,
+  sides: TelemetrySunkSides,
+): TelemetrySunkSets {
+  const ally = new Set<string>();
+  const enemy = new Set<string>();
+  const rosterNames = new Set<string>();
+  if (!players) return { ally, enemy, rosterNames };
+  for (const [list, set] of [
+    [sides.allies, ally],
+    [sides.enemies, enemy],
+  ] as const) {
+    for (const v of list) {
+      rosterNames.add(v.name);
+      if (players[v.name] === false) set.add(v.name);
+    }
+  }
+  return { ally, enemy, rosterNames };
+}
+
 interface SideState {
   sunk: Set<string>;
   exact: boolean;

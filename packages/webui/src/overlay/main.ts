@@ -18,9 +18,10 @@
  * block on a stat column against the table's edge, seals on the outermost
  * flank, and — only while the row order is NOT yet game-true — the
  * player's display name in a column beside it (see rowFace): once the
- * probe telemetry confirms the exact Tab order (sideOrderExact), every
- * chip hangs beside a game row that already carries the nickname, so the
- * chip's own name column would only repeat it. The list is built from the
+ * probe telemetry confirms the exact Tab order for the WHOLE battle
+ * (battleOrderExact, the live panel's pill verdict), every chip hangs
+ * beside a game row that already carries the nickname, so the chip's own
+ * name column would only repeat it. The list is built from the
  * believed client Tab order over the roster (sideFullOrder), split
  * [alive] ++ [sunk] by the trusted set — NEVER from per-row attribution:
  * every line IS one known player, so no row can misattribute and no row
@@ -102,16 +103,21 @@ import {
   type RosterModeNumbers,
   type ResolvedStatsMode,
 } from "./overlayPrefs";
-import { SunkTracker, type SunkSide } from "@/utils/sunkTracker";
+import { SunkTracker, telemetrySunkSets, type SunkSide } from "@/utils/sunkTracker";
 import { branchFromPlayerRealm, isKnownRealm, realmUsesShipNameOrder } from "@/utils/realms";
 import {
   gameTabRowCompare,
   shipTierOf,
   tabDisplayName,
   type TabRowCompareOptions,
-  type TabSortVehicle,
 } from "@/utils/shipClass";
-import { hasSingleTeamRoster, isCoopBattle, isOperationBattle } from "@/utils/modeColors";
+import {
+  hasSingleTeamRoster,
+  isCoopBattle,
+  isOperationBattle,
+  isSingleTeamTabLayout,
+} from "@/utils/modeColors";
+import { resolveClientShipName, tabOrderExact } from "@/utils/tabOrderExact";
 // The live side split — scripted scenario NPCs filtered iff this is a real
 // operation (行动), exactly the rows the game's own Tab table renders. The
 // Rust sink solver keys its ally block on the same rule (arena_info's
@@ -234,6 +240,8 @@ interface Vehicle {
   name: string;
   relation: number;
   shipId: number;
+  /** Client-truth localized ship name on the synthesized record lift. */
+  shipName?: string | null;
 }
 
 interface ArenaInfo {
@@ -433,17 +441,29 @@ let identityRealms: Record<string, string> = {};
 let identityBattle = "";
 // App locale forwarded by create_overlay_window — picks the hint copy.
 const locale = new URLSearchParams(window.location.search).get("locale") || "en-US";
-// Whether the CURRENT anchor is the SINGLE-team table — the green-only
-// header (overlay_detect's team_split exactly 1.0), the co-op /
-// operation / story layout. A null anchor is not single-team. This
-// LAYOUT, not the realm alone, is what the 2026-10-07 CN calibration
-// actually observed: both CN HUD quirks below were measured on this one
-// table shape, and issue #1360's 2026-10-23 two-team capture proves they
-// do NOT extend to the standard two-team table — there the 360 client
-// renders the WG-family key order (pinyin contradicted 4/4 within one
-// (class, tier) group; see utils/shipClass's module docs).
+// Whether this battle's Tab table is the SINGLE-team layout — the shared
+// descriptor + roster classifier (isSingleTeamTabLayout), the SAME layout
+// truth the live panel's pill and telemetryExactOrder use. Both the
+// verdict and the overlay's own SORT/static gates read this one flag, so
+// a CN single-team road can never drop names while the row order took
+// another road. Before 2026-12-24 the overlay read anchor.teamSplit here;
+// that could disagree with the pill's classifier on the documented rare
+// tail (a story battle whose descriptor carries no operation fingerprint),
+// leaving the pill and the chips with different layout models. The overlay
+// now follows the classifier on that tail too: an accepted calibration
+// trade-off recorded in modeColors' docs (anchor still drives geometry). (The
+// 2026-10-07 CN calibration and issue #1360's two-team capture remain the
+// behavioural basis: the descriptor classifier calls co-op/operation
+// single-team and pvp/ranked two-team.)
 function singleTeamTable(): boolean {
-  return (anchor?.teamSplit ?? 0) >= 0.999;
+  if (!arena) return false;
+  return isSingleTeamTabLayout(
+    arena.matchGroup,
+    arena.scenario,
+    arena.eventType,
+    arena.vehicles.map((v) => v.name),
+    hasSingleTeamRoster(arena.vehicles),
+  );
 }
 // CN client static layout — realm 'cn' (the 360 client) on its
 // SINGLE-team table only: that table NEVER re-sorts mid-battle — sunk
@@ -619,10 +639,9 @@ let telemetryRosterOrder: string[] | null = null;
 /** The records' localized ship names (telemetry `shipNames`) — the CN
  *  name-order segment verbatim off the game's own roster data; empty on
  *  a build whose records carry no such field (the DB name then stays).
- *  Same lifecycle as the sort keys. CN arena rows never carry a
- *  synthesized ship_name (the synthesis only runs for the Lesta
- *  vehicle-less arena shape), so the telemetry map is this window's
- *  only client-name source. */
+ *  Same lifecycle as the sort keys. A row absent from this map falls back
+ *  to its synthesized record's `shipName` (resolveClientShipName, the
+ *  same shared rule the live panel uses). */
 let telemetryShipNames: Record<string, string> | null = null;
 // Latest `wowsp://overlay-status` detection state (mirrors OverlayState on
 // the wire; null before the first event). Picks the two-level hint copy:
@@ -987,8 +1006,8 @@ function escapeHtml(value: string): string {
  *  URL, unreachable API, lookups disabled) can empty the numbers, never
  *  the name — on a Lesta client whose realm the main window had not
  *  detected, an anonymous face here used to read as "the overlay never
- *  appeared at all". Game-true rows (sideOrderExact) carry no name cell —
- *  the game's own table names those rows at the same Y. */
+ *  appeared at all". Game-true rows (battleOrderExact) carry no name
+ *  cell — the game's own table names those rows at the same Y. */
 function displayNameOf(name: string): string {
   const tagged = name.startsWith("[") && name.includes("]");
   const tag = tagged ? null : stats.get(cacheKey(name))?.clanTag;
@@ -1072,8 +1091,9 @@ function statFaceSparse(name: string): boolean {
 }
 
 /** One player's line face: the stat column, the seals, and — only while
- *  the row order is NOT game-confirmed (`exactOrder` false, sideOrderExact)
- *  — the name column, arranged so the STATS column sits against the table's
+ *  the row order is NOT game-confirmed (`exactOrder` false — the
+ *  BATTLE-level verdict battleOrderExact, the pill's grade) — the name
+ *  column, arranged so the STATS column sits against the table's
  *  edge, the NAME column outside it and the seals on the outermost flank.
  *  A confirmed game-true row hangs beside a table line the game itself has
  *  named at the same Y, so its chip drops the name column outright; the
@@ -1386,16 +1406,16 @@ function liveRosterSides(): RosterSides<Vehicle> {
 
 /** The client's own localized ship names for a side, gated to FULL side
  *  coverage (a side mixing client names with DB names would misorder):
- *  only the CN permutation consumes the segment. Returns the resolver
- *  when every row carries one, else null. */
+ *  only the CN permutation consumes the segment. Telemetry `shipNames`
+ *  first, then the synthesized row's `shipName` — the live panel's
+ *  `clientShipName` rule. Returns the resolver when every row carries
+ *  one, else null. */
 function clientNameResolver(
-  list: readonly TabSortVehicle[],
-): ((v: TabSortVehicle) => string) | null {
-  if (!telemetryShipNames) return null;
-  const names = telemetryShipNames;
-  return list.every((v) => (names[v.name] ?? "") !== "")
-    ? (v) => names[v.name]
-    : null;
+  list: readonly { name: string; shipName?: string | null }[],
+): ((v: { name: string; shipName?: string | null }) => string) | null {
+  const resolve = (v: { name: string; shipName?: string | null }): string =>
+    resolveClientShipName(telemetryShipNames, v) ?? "";
+  return list.every((v) => resolve(v) !== "") ? resolve : null;
 }
 
 /** Whether the side's row sort switches to the client's OWN keys: the
@@ -1417,26 +1437,32 @@ function keyCoverageExact(side: SunkSide): boolean {
   );
 }
 
-/** Whether a side's believed row order is the game's OWN — the verdict
- *  the live panel's "exact order" pill mirrors and the contract the chip
- *  face rides: a game-true row hangs beside a table line the game itself
- *  has named, so its chip drops the redundant name column (rowFace); any
- *  loss of coverage — or a stale stream — brings the name back. Two
- *  independent roads to exact: the WG family's sort-key coverage
- *  (keyCoverageExact), and — released 2026-10-18 on the calibration
- *  evidence (18/18 + 24/24 full battles, 5/5 duplicate-ship tie pairs
- *  broken by player-name pinyin, zero mismatches; see the design doc) —
- *  the CN name-order arrangement, exact when EVERY row of the side
- *  carries a client-truth localized ship name (telemetry shipNames):
- *  with full coverage the comparator's inputs are the strings the
- *  client itself renders, and its tie rule is the calibrated one.
- *  Partial name coverage keeps the inferred grade — a side mixing
- *  client names with DB names would misorder. */
-function sideOrderExact(side: SunkSide): boolean {
-  if (keyCoverageExact(side)) return true;
-  if (!arena || !nameOrderLayout()) return false;
-  const list = side === "enemy" ? liveRosterSides().enemies : liveRosterSides().allies;
-  return list.length > 0 && clientNameResolver(list) !== null;
+/** Whether the battle's believed row order is the game's OWN — the
+ *  BATTLE-level verdict the live panel's telemetry pill mirrors and the
+ *  contract the chip name column rides: both surfaces call the ONE shared
+ *  predicate `tabOrderExact` (utils/tabOrderExact) with the same layout
+ *  classifier, realm rule, live split, sort keys and ship names. Only when
+ *  the whole battle is exact does every chip hang beside a table line the
+ *  game itself has named, so the name column drops (rowFace); anything
+ *  less — one unkeyed name on EITHER side, a stale stream — keeps the
+ *  nicknames on BOTH sides. Per-side coverage still decides the SORT
+ *  (keyCoverageExact inside sideFullOrder: a covered side keeps the
+ *  client's own keys); only the name column is all-or-nothing. Two roads
+ *  to exact shared with the pill: the WG family's sort-key coverage, and
+ *  the CN single-team name-order arrangement (every row carrying a
+ *  client-truth localized ship name — telemetry `shipNames` or the
+ *  synthesized record's `shipName`). */
+function battleOrderExact(): boolean {
+  if (!arena) return false;
+  const { allies, enemies } = liveRosterSides();
+  const rows = [...allies, ...enemies];
+  return tabOrderExact({
+    realmUsesShipNameOrder: realmUsesShipNameOrder(realm),
+    singleTeamLayout: singleTeamTable(),
+    rows,
+    sortKeys: telemetrySortKeys,
+    shipNames: telemetryShipNames,
+  });
 }
 
 /** The roster's believed full-key order for one side — the ordering the
@@ -1453,8 +1479,8 @@ function sideFullOrder(side: SunkSide): string[] {
   const list = side === "enemy" ? liveRosterSides().enemies : liveRosterSides().allies;
   // The client's own localized ship names, gated to FULL side coverage
   // (a side mixing client names with DB names would misorder): only the
-  // CN permutation consumes the segment, and CN arena rows carry no
-  // synthesized ship_name — telemetry is the only source here.
+  // CN permutation consumes the segment. Telemetry `shipNames` first,
+  // then the synthesized record's `shipName` — the shared resolver.
   const clientShipNameOf = clientNameResolver(list) ?? undefined;
   const compareOptions: TabRowCompareOptions = {
     locale,
@@ -1656,14 +1682,9 @@ function render() {
   const { allies, enemies } = liveRosterSides();
   const allyBlock = rows.slice(0, allies.length);
   const enemyBlock = rows.slice(allies.length);
-  // The single-team table (team_split EXACTLY 1.0 = the green-only header,
-  // overlay_detect::finish_roster): the game itself renders ONE team column
-  // there, so the anchor has NO enemy rows — the layout truth every
-  // enemy-block half below must respect. The layout, not the mode-label
-  // classifiers, is the ground truth here: story battles exist whose
-  // descriptor carries no operation fingerprint (isOperationBattle false),
-  // yet their Tab screen is still the one-column team table.
-  const singleTable = anchor.teamSplit >= 0.999;
+  // The single-team table: the shared descriptor+roster classifier, the
+  // same layout truth the verdict and the live panel's pill use.
+  const singleTable = singleTeamTable();
   // The AUX gate on top of the layout: the "bot" fill labels and the
   // radar/hydro/smoke intel lines are versus-human aids — noise on a
   // script-driven story/operation roster, but meaningful on plain co-op
@@ -1760,11 +1781,13 @@ function render() {
   // The sides that painted at least one row — only those get the column
   // head row (a floating header over an empty block would be noise).
   const paintedSides = new Set<"ally" | "enemy">();
+  // The name-column verdict is BATTLE-level (battleOrderExact, the pill's
+  // grade): a game-true whole battle drops the name column on BOTH sides;
+  // one uncovered row anywhere keeps every nickname (rowFace). The
+  // per-side key sort above is unchanged — a covered side still orders by
+  // the client's own keys.
+  const exactOrder = battleOrderExact();
   for (const [side, block, blockOffset] of sides) {
-    // The exact-order verdict is per side (key coverage is judged over the
-    // side's roster): game-true rows drop the name column, fallback rows
-    // keep it (rowFace / sideOrderExact).
-    const exactOrder = sideOrderExact(side);
     sideRows(side, blockOffset).forEach((row, i) => {
       // The player's own grid row — the anchor caps each block at the
       // expected team size, so a row past the grid (a phantom grid row, a
@@ -2710,29 +2733,20 @@ async function start() {
       telemetryAuthoritative = false;
       return;
     }
-    const bySide: { ally?: Set<string>; enemy?: Set<string> } = {
-      ally: new Set(),
-      enemy: new Set(),
-    };
-    const rosterNames = new Set<string>();
-    const sides = liveRosterSides();
     // The live split's membership — the same convention as sideFullOrder
     // and the Rust sink solver. A scripted unit a real operation dropped
-    // never enters a side set here, so the sets stay size-consistent with
-    // the drawn rows even after telemetry authority is lost (a stale-stream
-    // reconcile must not degrade the side).
-    for (const [list, side] of [
-      [sides.allies, "ally"],
-      [sides.enemies, "enemy"],
-    ] as const) {
-      for (const v of list) {
-        rosterNames.add(v.name);
-        if (gate.players[v.name] === false) bySide[side]!.add(v.name);
-      }
-    }
+    // does not enter a side set here, so the sets stay size-consistent
+    // with the drawn rows even after telemetry authority is lost. Bots
+    // (`:Name:`) ride the sets like humans through the shared helper:
+    // a dead bot joins the side's sunk block and dims, and its chip face
+    // stays the bot label (statFace) with no stat column.
+    const { ally, enemy, rosterNames } = telemetrySunkSets(
+      gate.players,
+      liveRosterSides(),
+    );
     telemetryAuthoritative = true;
-    sunk.applyNamedSunk(bySide, rosterNames);
-    pluginSunkNames = new Set([...bySide.ally!, ...bySide.enemy!]);
+    sunk.applyNamedSunk({ ally, enemy }, rosterNames);
+    pluginSunkNames = new Set([...ally, ...enemy]);
     telemetrySortKeys = payload.sortKeys ?? null;
     // The ordering raw material rides the same freshness gate (see the
     // globals above); empty values read as "probe build predates it".

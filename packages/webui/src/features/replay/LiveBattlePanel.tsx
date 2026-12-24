@@ -131,6 +131,7 @@ import {
 import { realmUsesShipNameOrder } from "@/utils/realms";
 import { sameGamePath } from "@/utils/gamePath";
 import { splitLiveRosterSides } from "@/utils/rosterSides";
+import { resolveClientShipName, tabOrderExact } from "@/utils/tabOrderExact";
 import { hkTagTintStyle } from "@/utils/tagTint";
 import {
   battlesColor,
@@ -158,7 +159,7 @@ import {
 } from "@/stores/statsPrefs";
 import { useRosterStats, isAiName, type RosterStat } from "@/composables/useRosterStats";
 import { useLiveCompositions } from "@/composables/useLiveCompositions";
-import { SunkTracker, type SunkSide } from "@/utils/sunkTracker";
+import { SunkTracker, telemetrySunkSets, type SunkSide } from "@/utils/sunkTracker";
 import { useBattleClock } from "./useBattleClock";
 import { useLiveWinprob } from "./useLiveWinprob";
 import WinprobChip from "./WinprobChip";
@@ -596,7 +597,8 @@ export default defineComponent({
       // table only (issue #1360: a two-team CN battle renders the
       // WG-family key order like every other realm, so both quirks stand
       // down there and the blockwise machinery runs; singleTeamTable
-      // below is the roster-only twin of the overlay's anchor gate). The
+      // below is the shared descriptor+roster classifier both the panel
+      // and the overlay gates read). The
       // Lesta client renders its own sort-key order (live 2026-10-10)
       // with equal keys keeping the roster order. The offline permutation
       // is superseded per battle when the telemetry's sort-key map covers
@@ -618,7 +620,7 @@ export default defineComponent({
       const sideList =
         side === "enemy" ? liveSides.value.enemies : liveSides.value.allies;
       const clientShipName = (v: VehicleEntry): string | null =>
-        telemetryShipNames?.[v.name] ?? v.shipName ?? null;
+        resolveClientShipName(telemetryShipNames, v);
       const clientShipNameOf = sideList.every((v) => (clientShipName(v) ?? "") !== "")
         ? clientShipName
         : undefined;
@@ -676,13 +678,14 @@ export default defineComponent({
       ),
     );
     /** Whether THIS battle's Tab table is the SINGLE-team layout (the
-     *  co-op/operation shape the 2026-10-07 CN calibration was taken on)
-     *  — the roster-only twin of the overlay's anchor gate (anchor
-     *  team_split exactly 1.0). A two-team CN battle renders the
-     *  WG-family key order and re-sorts blockwise like every other
-     *  realm (issue #1360), so the pinyin permutation and the static
-     *  never-re-sorts layout stand down there and sink-attrib indices
-     *  resolve against the same believed order the overlay uses. */
+     *  co-op/operation shape the 2026-10-07 CN calibration was taken on).
+     *  The shared descriptor+roster classifier (`isSingleTeamTabLayout`) —
+     *  the same layout truth the overlay's verdict, CN sort and static
+     *  gates read. A two-team CN battle renders the WG-family key order
+     *  and re-sorts blockwise like every other realm (issue #1360), so
+     *  the pinyin permutation and the static never-re-sorts layout stand
+     *  down there and sink-attrib indices resolve against the same
+     *  believed order the overlay uses. */
     const singleTeamTable = computed(() => {
       const a = props.arena;
       if (!a) return false;
@@ -725,23 +728,23 @@ export default defineComponent({
      *  strings the client renders, and its tie rule (player-name pinyin)
      *  is the calibrated one. The CN road rides the SINGLE-team layout
      *  only (issue #1360) — a two-team CN battle renders the WG-family
-     *  key order, so there only the sort keys can grade exact. */
+     *  key order, so there only the sort keys can grade exact. The
+     *  overlay's chip name column rides this SAME battle-level verdict
+     *  (overlay/main.ts battleOrderExact): both surfaces call the shared
+     *  `tabOrderExact` predicate (utils/tabOrderExact) with this same
+     *  layout classifier, realm rule, live split, sort keys and ship
+     *  names, so a chip drops its nickname only when the whole battle is
+     *  exact and the pill and the chips cannot disagree. */
     const telemetryExactOrder = (): boolean => {
       void sortKeyEpoch.value;
       const sides = liveSides.value;
-      if (sides.allies.length + sides.enemies.length === 0) return false;
-      if (realmUsesShipNameOrder(realm.value) && singleTeamTable.value) {
-        const nameOf = (v: VehicleEntry): string | null =>
-          telemetryShipNames?.[v.name] ?? v.shipName ?? null;
-        return [...sides.allies, ...sides.enemies].every(
-          (v) => (nameOf(v) ?? "") !== "",
-        );
-      }
-      if (!telemetrySortKeys) return false;
-      for (const v of [...sides.allies, ...sides.enemies]) {
-        if (!telemetrySortKeys[v.name]) return false;
-      }
-      return true;
+      return tabOrderExact({
+        realmUsesShipNameOrder: realmUsesShipNameOrder(realm.value),
+        singleTeamLayout: singleTeamTable.value,
+        rows: [...sides.allies, ...sides.enemies],
+        sortKeys: telemetrySortKeys,
+        shipNames: telemetryShipNames,
+      });
     };
     /** The side's believed alive order for resolving sink-attrib rows:
      *  the predicted key order minus the trusted sunk set. */
@@ -879,22 +882,15 @@ export default defineComponent({
         // "apply" gate carries the map the loop below reads — the wiring
         // holds no hand-ordered bare check.
         if (gate.verdict !== "apply") return;
-        const ally = new Set<string>();
-        const enemy = new Set<string>();
-        const rosterNames = new Set<string>();
         // The live split's membership — the same convention as
         // sideAliveOrder and the Rust sink solver: a scripted unit a real
-        // operation dropped never enters a side set here.
-        const sides = liveSides.value;
-        for (const [list, set] of [
-          [sides.allies, ally],
-          [sides.enemies, enemy],
-        ] as const) {
-          for (const v of list) {
-            rosterNames.add(v.name);
-            if (gate.players[v.name] === false) set.add(v.name);
-          }
-        }
+        // operation dropped never enters a side set here. The shared
+        // helper keeps bots (`:Name:`) in the roster like humans, the
+        // overlay's own path uses the same builder.
+        const { ally, enemy, rosterNames } = telemetrySunkSets(
+          gate.players,
+          liveSides.value,
+        );
         telemetryAuthoritative = true;
         sunk.applyNamedSunk({ ally, enemy }, rosterNames);
         // The game-true sort keys ride the same freshness gate: store the

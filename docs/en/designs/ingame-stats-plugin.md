@@ -223,6 +223,56 @@ battle is PvE-class by the new rule (no human for the card to show) yet
 renders a two-team Tab table whose anchor belongs in the PvP slot, so the
 two flags stay split.
 
+**Bot-filled random battles (2026-12-23).** WG's official bot fill now
+fields `:Name:` bots on BOTH teams of a standard `RandomBattle` (12
+humans + 12 bots on `domination_2point`, Steam build 15,11,0,13699633).
+One such battle surfaced four defects, all fixed the same day:
+
+- *Alive map.* `players()` is the STATS roster and skips bots, and the
+  telemetry `players` alive map was built from it alone — six sunk enemy
+  bots held alive Tab rows for the whole battle and every later chip sat
+  on the wrong player. `write_telemetry` now gives every bot record
+  (`isBot`, `:` bots, scripted names) the same verdict precedence as a
+  human (latch, record `isAlive`, walk fallback); the stats roster stays
+  humans-only, while roster_raw (every record, bots included), builds and
+  the heartbeat are unchanged. With every row's
+  true flag the key model above reproduces both teams' tables from the
+  player's screenshot ROW FOR ROW — the dead tail is full-key order too
+  — the alive/sunk partition is applied by the row list
+  (`splitRowsBySunk` / `orderForTab`) and the client key orders within
+  each block, not sinking order: only the alive/dead PARTITION had been
+  wrong.
+- *Sort-key durability.* The key map was replaced on every re-probe and
+  re-probed only while EMPTY: a partial first probe latched until the
+  next signature change, and a re-probe that lost a departed avatar (sunk
+  ships tear their entities down) dropped that key for the rest of the
+  battle — a side fell from the exact client order to offline inference
+  mid-battle (the pill flipped to "order inferred"). The map is now
+  ADDITIVE per battle, re-probes while any walk or roster name lacks a
+  key inside the same bounded budget (a complete map costs no extra
+  walk), and a record whose `shipParamsId` equals a keyed record's
+  borrows that key — the client key is a function of the ship alone.
+- *Mode label.* `modeKey` relabelled ANY pvp-family battle with bots as a
+  custom room (PR #382 assumed official bots never field there). The
+  tournament scenario is the room fingerprint again: a readable regular
+  scenario keeps the family label, a no-scenario descriptor keeps the
+  historical fallback.
+- *Nickname column.* The overlay dropped the name column PER SIDE while
+  the pill grades the whole battle — a fully keyed side sat nameless
+  beside "order inferred". The column now rides the ONE battle-level
+  verdict (every row of both sides keyed, or the CN name-order road);
+  per-side coverage still decides the SORT.
+
+Open items from the same battle: five new Tier V ships that the client
+ranks AFTER destroyers under a distinct icon (PJSD105 Mutsuki, PISD105
+Maestrale, PZSD105 Jian Wei, PRSD205 Podvoisky pr.1929, PGSB205
+Derfflinger — GameParams types them Destroyer / Battleship) are placed
+into those groups by the baked DB, so the OFFLINE inference misorders
+them; only the client's own keys are right. And the barcode strips did
+not render — the Rust side never gained the decoder either, so the
+channel is encoder-only and exact order still rests on the sort keys;
+the probe now logs its first non-empty strip-panel write per battle.
+
 **Division bridge (2026-11-02)** — the roster tags' division (组队)
 grouping now comes from the game's own records: telemetry gains
 `divisions` (name → the record's `prebattleID`, non-zero entries only —
@@ -349,17 +399,24 @@ by the client in PLAYER-NAME pinyin order, exactly the comparator's
 tie rule (g<m, d<n, l<s, q<s, b<y). Zero mismatches across every
 capture so far. On this evidence the owner RELEASED the CN exact grade
 the same day: the pill (gated on every row of BOTH sides) and the
-overlay's per-side nickname-column drop now grade exact when the
+overlay's battle-level nickname-column verdict now grade exact when the
 covered rows all carry client-truth localized ship names — the
 calibrated arrangement's inputs are then the rendered strings
 themselves. The capture side channel below remains
 the belt-and-suspenders client-truth channel for both families.
 
-**Overlay nickname column (2026-10-18)** — the transparent overlay
-drops a side's extra nickname column when the side's row order is
-game-confirmed: WG/Lesta via full sort-key coverage, CN (since the
-2026-10-18 release) via full per-side client ship-name coverage.
-Partial coverage or a stale stream brings the name cell back.
+**Overlay nickname column (2026-10-18; battle-level since 2026-12-23)**
+— the transparent overlay drops the extra nickname column only when the
+WHOLE battle's row order is game-confirmed: WG/Lesta via full sort-key
+coverage, CN (since the 2026-10-18 release) via full client ship-name
+coverage on the single-team layout. One uncovered row keeps the name
+cell on both sides; a stale stream clears the telemetry-sourced names (a
+row's synthesized `shipName` stays a client-truth source), so names
+return where no row fallback remains. Per-side coverage still decides the
+row SORT. Both the panel pill and the overlay's verdict/sort/static gates
+use the shared descriptor+roster single-team classifier; the documented
+descriptor-less story-battle tail follows that classifier on both
+surfaces (accepted calibration trade-off).
 
 **Exact-order route matrix (2026-10-18, WG + CN static/live).** The
 search is closed on several fronts; what remains is listed with its
@@ -386,10 +443,11 @@ status so nobody re-walks the dead ends:
   playback does not mount battle views, so validation needs one real
   battle.
 - **Roster-record side fields** — `prebattleIndex` is a division slot
-  (0 for most, 1–3 for division members), never the row order; CN
-  records carry no top-level `shipName` (the nested `shipInfo` SafeClass
-  still needs an item-access probe). Negative results recorded in
-  `order_probe.json`.
+  (0 for most, 1–3 for division members), never the row order. At the
+  2026-10-18 CN capture the records carried no top-level `shipName` (the
+  nested `shipInfo` SafeClass still needs an item-access probe); the
+  probe's current record lift forwards a record `shipName` when present.
+  Negative results recorded in `order_probe.json`.
 - **Client memory reading** — out of scope by policy (no injection /
   no memory writes; AGENTS.md §0).
 - **OCR of the rendered TAB table** — the retired pixel pipeline; not

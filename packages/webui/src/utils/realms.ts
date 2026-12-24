@@ -22,8 +22,9 @@ export const isKnownRealm = (code: string): boolean =>
  *  Both CN quirks were calibrated on the SINGLE-team (co-op/operation)
  *  table and are gated to that LAYOUT by the callers (issue #1360: the
  *  2026-10-23 two-team capture renders the decompiled nation rank) —
- *  this flag answers "could this client?", the anchor's team_split
- *  answers "is this the calibrated table?". */
+ *  this flag answers "could this client?", the shared descriptor+roster
+ *  classifier (isSingleTeamTabLayout) answers "is this the calibrated
+ *  table?" for the panel, overlay and replay surfaces alike. */
 export const realmUsesShipNameOrder = (code: string): boolean =>
   code === "cn";
 

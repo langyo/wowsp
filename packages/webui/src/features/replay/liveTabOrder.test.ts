@@ -15,8 +15,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { VehicleEntry } from "@/api";
-import { orderForTab } from "./liveTabOrder";
+import {
+  ALLY_TAB_ROWS_20261223,
+  ENEMY_TAB_ROWS_20261223,
+  arenaVehicles,
+  clientSortKeys,
+  sunkBySide,
+} from "@/overlay/tabOrderBattle20261223";
 
+import { orderForTab } from "./liveTabOrder";
 const SHIPS = {
   iowa: 4276041712, // Battleship T9 usa
   pommern: 3761190704, // Battleship T9 germany
@@ -298,5 +305,43 @@ describe("orderForTab", () => {
         }),
       ),
     ).toEqual(["Fisher", "langyo", "BILTEMA8"]);
+  });
+
+  it("reproduces the 2026-12-23 Tab tables with the client keys, bots in the sunk set", () => {
+    // The 2026-12-23 random battle (12 humans + 12 `:Name:` bots, bot fill
+    // on BOTH sides — see overlay/tabOrderBattle20261223.ts): with the
+    // client's own keys and the telemetry sunk set that now CARRIES the
+    // bots, both tables come out row for row — [alive by key] ++ [sunk by
+    // key], the dead tail in full-key order (orderForTab applies the
+    // alive/sunk partition after the key sort), bots at their true gray
+    // slots. Under the old
+    // bot-less alive map every ':Name:' row stayed alive and the whole
+    // partition shifted.
+    const keys = clientSortKeys();
+    const sunk = sunkBySide();
+    const vehicles = arenaVehicles() as VehicleEntry[];
+    const allies = orderForTab(
+      vehicles.filter((v) => v.relation <= 1),
+      { locale: "zh-CN", sunk: sunk.ally, sortKeyOf: (v) => keys[v.name] },
+    );
+    const enemies = orderForTab(
+      vehicles.filter((v) => v.relation > 1),
+      { locale: "zh-CN", sunk: sunk.enemy, sortKeyOf: (v) => keys[v.name] },
+    );
+    expect(names(allies)).toEqual(ALLY_TAB_ROWS_20261223);
+    expect(names(enemies)).toEqual(ENEMY_TAB_ROWS_20261223);
+    // The dim flags ride the true alive flag: rows 5-12 of each block.
+    const flags = [false, false, false, false, true, true, true, true, true, true, true, true];
+    expect(allies.map((o) => o.sunk)).toEqual(flags);
+    expect(enemies.map((o) => o.sunk)).toEqual(flags);
+    // Every bot is a trusted sunk member — the 12 gray ':Name:' rows.
+    const bots = [...allies, ...enemies].filter((o) => o.vehicle.name.startsWith(":"));
+    expect(bots).toHaveLength(12);
+    expect(bots.every((o) => o.sunk)).toBe(true);
+    // (The OFFLINE inference — no keys, real ship ids — reproduces the ally
+    // table too, but ranks 12123L19's Derfflinger into the battleship
+    // group: the baked DB types the new after-destroyer T5 class
+    // Battleship/Destroyer. A utils/shipClass gap, reported — not
+    // pinned here.)
   });
 });
