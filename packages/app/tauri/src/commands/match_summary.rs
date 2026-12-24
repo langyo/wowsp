@@ -438,10 +438,10 @@ pub(crate) async fn deliver_pending<F>(
     ledger: &mut Ledger,
     now: u64,
     gate: impl FnOnce() -> bool,
-    send: F,
+    send: &F,
 ) -> DeliveryStep
 where
-    F: FnOnce(&[u8]) -> BoxSendFuture,
+    F: Fn(&[u8]) -> BoxSendFuture,
 {
     let (body, dirty) = pick_due(ledger, now, gate);
     let Some(body) = body else {
@@ -1493,9 +1493,9 @@ async fn tick_once_with<F>(
     scan: bool,
     sender: Option<F>,
 ) where
-    F: FnOnce(&[u8]) -> BoxSendFuture,
+    F: Fn(&[u8]) -> BoxSendFuture,
 {
-    let mut sender = sender;
+    let sender = sender;
     if !gate() {
         // The fresh disk gate says the consent is not current. A pending body
         // is dropped (not marked seen): after a re-grant the replay is still
@@ -1564,7 +1564,7 @@ async fn tick_once_with<F>(
     // is awaited inside deliver_pending (never block_on). A dirty ledger is
     // saved even when the step produced no Delivery (aged removal, revocation).
     for _attempt in 0..DELIVERY_BUDGET_PER_TICK {
-        let Some(send) = sender.take() else {
+        let Some(send) = sender.as_ref() else {
             break;
         };
         let step = deliver_pending(&mut next, now_secs(), gate, send).await;
@@ -1983,6 +1983,13 @@ mod tests {
         assert!(build(&v, &facts()).is_some());
         // An empty table (no encyclopedia on this machine) → nothing is skipped.
         assert!(build(&v, &ShipFacts::default()).is_some());
+        // A malformed version on either side disables the rule as well.
+        let mut malformed = facts();
+        malformed.game_version = Some("not-a-version".into());
+        let mut other_m = r.clone();
+        other_m["vehicles"][2]["shipId"] = serde_json::json!(4242424242u64);
+        let v_m = roster_from_raw(Path::new("u"), &other_m);
+        assert!(build(&v_m, &malformed).is_some());
         // A table snapshotted for ANOTHER client version is not trusted to
         // judge hulls (after a patch every new ship would look "unknown").
         let mut stale = facts();
@@ -2500,17 +2507,13 @@ mod tests {
         let mut ledger = fresh_ledger(vec![pending_one()]);
         let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let called_flag = called.clone();
-        let step = deliver_pending(
-            &mut ledger,
-            RETRY_AGE_SECS + 1,
-            || true,
-            move |_| {
-                boxed(async move {
-                    called_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Ok::<u16, anyhow::Error>(200)
-                })
-            },
-        )
+        let step = deliver_pending(&mut ledger, RETRY_AGE_SECS + 1, || true, &|_| {
+            let flag = called_flag.clone();
+            boxed(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok::<u16, anyhow::Error>(200)
+            })
+        })
         .await;
         assert!(
             !called.load(std::sync::atomic::Ordering::SeqCst),
@@ -2530,17 +2533,12 @@ mod tests {
     async fn deliver_pending_runs_inside_a_spawned_runtime_task() {
         let handle = tokio::spawn(async {
             let mut ledger = fresh_ledger(vec![pending_one()]);
-            let step = deliver_pending(
-                &mut ledger,
-                10,
-                || true,
-                |_body| {
-                    boxed(async {
-                        tokio::task::yield_now().await;
-                        Ok::<u16, anyhow::Error>(200)
-                    })
-                },
-            )
+            let step = deliver_pending(&mut ledger, 10, || true, &|_body| {
+                boxed(async {
+                    tokio::task::yield_now().await;
+                    Ok::<u16, anyhow::Error>(200)
+                })
+            })
             .await;
             (step, ledger.pending.is_empty())
         });
@@ -2553,23 +2551,17 @@ mod tests {
     #[tokio::test]
     async fn transport_errors_retry_and_terminal_4xx_drop() {
         let mut ledger = fresh_ledger(vec![pending_one()]);
-        let step = deliver_pending(
-            &mut ledger,
-            9,
-            || true,
-            |_| boxed(async { Err::<u16, anyhow::Error>(anyhow!("offline")) }),
-        )
+        let step = deliver_pending(&mut ledger, 9, || true, &|_| {
+            boxed(async { Err::<u16, anyhow::Error>(anyhow!("offline")) })
+        })
         .await;
         assert_eq!(step.outcome, Some(Delivery::Retry));
         assert!(step.dirty);
         assert_eq!(ledger.pending[0].attempts, 1);
         ledger.pending[0].next_attempt_at = 0;
-        let step = deliver_pending(
-            &mut ledger,
-            100,
-            || true,
-            |_| boxed(async { Ok::<u16, anyhow::Error>(400) }),
-        )
+        let step = deliver_pending(&mut ledger, 100, || true, &|_| {
+            boxed(async { Ok::<u16, anyhow::Error>(400) })
+        })
         .await;
         assert_eq!(step.outcome, Some(Delivery::Drop));
         assert!(ledger.pending.is_empty());
@@ -2581,17 +2573,13 @@ mod tests {
         let mut ledger = fresh_ledger(vec![pending_one()]);
         let sent = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let sent_flag = sent.clone();
-        let step = deliver_pending(
-            &mut ledger,
-            5,
-            || false,
-            move |_| {
-                boxed(async move {
-                    sent_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Ok::<u16, anyhow::Error>(200)
-                })
-            },
-        )
+        let step = deliver_pending(&mut ledger, 5, || false, &|_| {
+            let flag = sent_flag.clone();
+            boxed(async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok::<u16, anyhow::Error>(200)
+            })
+        })
         .await;
         assert!(!sent.load(std::sync::atomic::Ordering::SeqCst));
         assert!(step.dirty);
@@ -2669,7 +2657,7 @@ mod tests {
             &dir.0,
             || true,
             false,
-            Some(move |_b: &[u8]| {
+            Some(|_b: &[u8]| {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 boxed(async { Ok::<u16, anyhow::Error>(200) })
             }),
@@ -2689,6 +2677,58 @@ mod tests {
         let disk = Ledger::load(&dir.0).unwrap().unwrap();
         assert!(disk.pending.is_empty());
         assert_eq!(disk.gate_on, Some(false));
+    }
+    /// The per-tick delivery budget is really reachable: two due entries are
+    /// both delivered by ONE pass (the sender is reused across iterations and
+    /// the ledger is reloaded between them).
+    #[tokio::test]
+    async fn tick_delivers_every_due_entry_within_the_budget() {
+        let dir = TempDir::new("tick-budget");
+        let (_, bytes) = sample_bytes();
+        let first = wire_parse(&bytes).unwrap().battle.content_id.clone();
+        let mut second_bytes = bytes.clone();
+        let mut doc: serde_json::Value = serde_json::from_slice(&second_bytes).unwrap();
+        doc["battle"]["contentId"] = serde_json::json!("e".repeat(64));
+        second_bytes = serde_json::to_vec(&doc).unwrap();
+        let second = wire_parse(&second_bytes).unwrap().battle.content_id.clone();
+        let now = now_secs();
+        fresh_ledger(vec![
+            Pending {
+                content_id: first.clone(),
+                body: String::from_utf8(bytes).unwrap(),
+                created_at: now,
+                attempts: 0,
+                next_attempt_at: 0,
+            },
+            Pending {
+                content_id: second.clone(),
+                body: String::from_utf8(second_bytes).unwrap(),
+                created_at: now,
+                attempts: 0,
+                next_attempt_at: 0,
+            },
+        ])
+        .save(&dir.0)
+        .unwrap();
+        let sends = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sends_flag = sends.clone();
+        tick_once_with(
+            &dir.0,
+            || true,
+            false,
+            Some(|_b: &[u8]| {
+                sends_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                boxed(async { Ok::<u16, anyhow::Error>(200) })
+            }),
+        )
+        .await;
+        assert_eq!(sends.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert!(
+            disk.pending.is_empty(),
+            "both entries delivered in one pass"
+        );
+        assert!(disk.is_seen(&first) && disk.is_seen(&second));
     }
     /// A successful delivery is persisted by the pass (pending removed, id seen).
     #[tokio::test]
@@ -2754,10 +2794,20 @@ mod tests {
             h.set_modified(SystemTime::now() - age).unwrap();
             p
         };
+        // Distinct bytes so the two content ids differ (the read counter and
+        // the seen checks must not be satisfiable by one shared id).
         let old = write_at(
             "20261220_000000_A.wowsreplay",
             Duration::from_secs(3 * 24 * 3600),
         );
+        fs::write(&old, b"junk-replay-older").unwrap();
+        // The rewrite reset the mtime: backdate it again (3 days old).
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3 * 24 * 3600))
+            .unwrap();
         let new = write_at("20261224_235959_B.wowsreplay", Duration::from_secs(120));
         let id_of = |p: &Path| {
             let m = fs::metadata(p).unwrap();
