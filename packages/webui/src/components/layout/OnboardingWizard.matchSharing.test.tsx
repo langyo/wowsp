@@ -74,17 +74,14 @@ describe("OnboardingWizard matchSharing step", () => {
     expect(wrapper.findComponent({ name: "MatchSharingConsent" }).props("ns")).toBe("onboarding");
   });
 
-
   it("finish() in delta mode records the shown matchSharing item in localStorage", async () => {
     localStorage.setItem("wowsp-onboarding-completed", "1");
     // Both items pending: this run shows preferences + sharing.
     expect(pendingItems()).toEqual(["liveWinprob", "matchSharing"]);
     const wrapper = await mountWizard("delta");
     await pressFooterPrimary(wrapper);
-    expect(pendingItems()).toEqual([]);
     const stored = JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}");
     expect(stored).toMatchObject({ matchSharing: 1 });
-    expect(pendingItems()).not.toContain("matchSharing");
     expect(pendingItems()).toEqual([]);
   });
 
@@ -98,12 +95,12 @@ describe("OnboardingWizard matchSharing step", () => {
     });
     expect(pendingItems()).toEqual([]);
   });
-it("a one-item delta finish leaves the other item's stored version untouched", async () => {
+
+  it("a one-item delta finish leaves the other item's stored version untouched", async () => {
     localStorage.setItem("wowsp-onboarding-completed", "1");
     // liveWinprob is already answered; a run that never shows its step must
-    // not rewrite that record (the stored blob stays byte-identical).
+    // not touch that record (its version stays exactly as stored).
     markConfigured("liveWinprob");
-    const storedBefore = localStorage.getItem("wowsp-onboarding-items");
     expect(pendingItems()).toEqual(["matchSharing"]);
     const wrapper = await mountWizard("delta");
     const flow = wrapper.findComponent({ name: "HkStepFlow" });
@@ -113,7 +110,6 @@ it("a one-item delta finish leaves the other item's stored version untouched", a
       liveWinprob: 1,
       matchSharing: 1,
     });
-    expect(storedBefore).toBe(JSON.stringify({ liveWinprob: 1 }));
     expect(pendingItems()).toEqual([]);
   });
 });

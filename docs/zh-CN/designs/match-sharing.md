@@ -126,6 +126,7 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
 
 字段说明：
 
+- 示例中的 `score` 仅为示意；当前客户端实际发送空数组（没有可信的比分来源），两者都合法。
 - `contentId` 是幂等键：同一局发送两次（重试、第二台安装）只存储一次。
 - `winner` 为 `0` / `1`，平局为 `null`；`winReason` 取
   `captures` / `destruction` / `points` / `time` / `draw` 之一。

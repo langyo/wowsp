@@ -607,23 +607,24 @@ pub(crate) fn stats_cache_lookup_target_production(
 /// (stats_cache.rs): the REAL gate (`cache_allowed`, which reads the test
 /// record dir), the config loaded from `dir`, and no discovery. The caller
 /// must hold `match_sharing::test_gate()`.
+/// Testable core used by the hermetic production gate test
+/// (stats_cache.rs): the REAL gate (`cache_allowed`, which reads the test
+/// record dir) over the caller's config, no discovery. The caller must hold
+/// `match_sharing::test_gate()`.
 #[cfg(test)]
 pub(crate) fn stats_cache_lookup_target_in(
     url: &str,
-    dir: &std::path::Path,
     config: &super::network::NetworkConfig,
     autodiscovered: &[String],
     negative: &[String],
-    discover: &impl Fn() -> Vec<String>,
 ) -> Option<(Vec<String>, String)> {
-    let _ = dir;
     stats_cache_lookup_target_production(
         url,
         config,
         autodiscovered,
         negative,
         super::match_sharing::cache_allowed(),
-        discover,
+        &|| Vec::new(),
     )
 }
 /// Testable core of [`stats_cache_lookup_target`] — consent, config,

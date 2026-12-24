@@ -458,7 +458,7 @@ mod tests {
         assert!(!upload_allowed() && !cache_allowed(), "damaged file denies");
         std::fs::write(
             dir.path().join(MATCH_SHARING_FILE),
-            r#"{"consentVersion":1}"#,
+            format!(r#"{{"consentVersion":{}}}"#, MATCH_SHARING_CURRENT_VERSION),
         )
         .unwrap();
         reset_cache_for_test();

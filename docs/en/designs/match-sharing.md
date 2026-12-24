@@ -28,9 +28,9 @@ Two records implement it and must never be confused:
 | `match-sharing.json` (app data root) | Rust, `commands/match_sharing.rs` | the consent itself: `consentVersion`, `acceptedAt`, `revokedAt` |
 
 The Rust record is the source of truth for every gate. The cache lookup path
-(`commands/upstream_health.rs::stats_cache_lookup_target`) and the uploader
-read `match_sharing::cache_allowed()` (and the uploader its fresh-disk twin
-`upload_allowed()`), which is true only while
+(`commands/upstream_health.rs::stats_cache_lookup_target`) and the background
+peer autodiscover read `match_sharing::cache_allowed()`; the uploader reads
+its fresh-disk twin `upload_allowed()`. Both are true only while
 `consentVersion == MATCH_SHARING_CURRENT_VERSION` (currently 1). The webui
 mirrors the record over `match_sharing_get` / `match_sharing_set_consent`.
 `statsCacheEnabled` in `network-config.toml` keeps its old meaning — the
@@ -137,6 +137,8 @@ uses (`commands/gateway/urls.rs`):
 
 Field notes:
 
+- The example shows `score` with figures for illustration; the current client
+  emits an empty array (no trustworthy score source) — both are valid.
 - `contentId` is the idempotency key: the same battle sent twice (a retry,
   a second install) is stored once.
 - `winner` is `0` / `1` or `null` for a draw; `winReason` is one of

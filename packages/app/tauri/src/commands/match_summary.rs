@@ -35,7 +35,18 @@
 //! (len, mtime) → id cache avoids re-hashing an unchanged file in-session.
 //! Delivery outcomes are classified with a dirty flag (`DeliveryStep`),
 //! so an aged entry removed or a queue cleared by revocation is persisted
-//! even when no HTTP status came back.
+//! even when no HTTP status came back.//!
+//! # History cutoff
+//!
+//! A seeding tick records `seededBefore = now`. Any replay whose mtime is at
+//! or before that instant is history and is only ever marked seen — including
+//! one that settled less than `SETTLE_AGE` before the grant (too fresh for the
+//! seeding pass to list). Known edges, all fail-safe or negligible: a replay
+//! finalised between the grant and the first ON tick (≤ 45 s) counts as
+//! history and is not reported; a system-clock step backwards larger than the
+//! battle-end→grant gap makes a pre-grant replay look newer than the cutoff
+//! (it is then neither seeded nor history and may be reported); second-level
+//! truncation and FAT's 2 s mtime granularity widen the first edge by ≤ 2 s.
 
 // anyhow stays the FIRST use (scripts/check_anyhow.py); `super::appdata`
 // sits in its own group below so rustfmt's ordering cannot move it ahead
@@ -106,7 +117,7 @@ fn put_digest_cache(cache: DigestCache) {
 /// Content id of a settled replay: cached on (path, len, mtime) when the
 /// current metadata is identical, so an unchanged file costs one stat. A
 /// path that is not a readable regular file or exceeds the cap errors.
-fn digest_of(dir: &Path, c: &Candidate, cache: &mut DigestCache) -> Result<String> {
+fn digest_of(c: &Candidate, cache: &mut DigestCache) -> Result<String> {
     let Ok(meta) = fs::metadata(&c.path) else {
         return Err(anyhow!("replay metadata unreadable: {}", c.path.display()));
     };
@@ -136,7 +147,6 @@ fn digest_of(dir: &Path, c: &Candidate, cache: &mut DigestCache) -> Result<Strin
             content_id: id.clone(),
         },
     );
-    let _ = dir;
     Ok(id)
 }
 /// Read a candidate's bytes after confirming its identity has not changed.
@@ -515,12 +525,48 @@ struct ShipFact {
     class: Option<ShipClass>,
 }
 #[derive(Default)]
-struct ShipFacts(HashMap<i64, ShipFact>);
+struct ShipFacts {
+    ships: HashMap<i64, ShipFact>,
+    /// The `game_version` the snapshot in `encyclopedia/info.json` was taken
+    /// at (e.g. `15.10.0`); `None` when no table is loaded.
+    game_version: Option<String>,
+}
 impl ShipFacts {
     fn attrs(&self, id: i64) -> ShipFact {
-        self.0.get(&id).cloned().unwrap_or_default()
+        self.ships.get(&id).cloned().unwrap_or_default()
     }
 }
+/// Whether the roster carries a hull the local ship table does not know. The
+/// rule is only trustworthy while the table matches the replay's client:
+/// `encyclopedia/info.json` is a snapshot for one `game_version`, refreshed
+/// only by hand, so after a game patch every newly released ship is "unknown"
+/// too. Enforcing it against a stale table would silently drop every battle
+/// with a new ship — forever — so it applies only when the table's version
+/// equals the replay's `clientVersionFromExe` (major.minor compared; a
+/// missing version on either side disables the rule, leaving tier/class null
+/// for the unknown hull as before).
+fn test_ship_in_roster(
+    facts: &ShipFacts,
+    vehicles: &[VehicleEntry],
+    client_version: Option<&str>,
+) -> bool {
+    let (Some(table), Some(replay)) = (facts.game_version.as_deref(), client_version) else {
+        return false;
+    };
+    let minor_key = |v: &str| -> Option<(u32, u32)> {
+        let mut it = v.split('.').map(|p| p.trim().parse::<u32>().ok());
+        let major = it.next()??;
+        let minor = it.next()??;
+        Some((major, minor))
+    };
+    if minor_key(table) != minor_key(replay) || facts.ships.is_empty() {
+        return false;
+    }
+    vehicles
+        .iter()
+        .any(|v| !facts.ships.contains_key(&v.ship_id))
+}
+
 /// An account bound on THIS machine that the replay's recorder matches on
 /// nickname and account id — ACROSS all realms, exactly one such entry,
 /// never picked by order. The returned realm is the matched entry's own
@@ -691,7 +737,7 @@ fn build_summary(
     // the local ship table does not know is an unreleased/test hull. Only
     // enforced when the table is loaded (non-empty) — an install without the
     // encyclopedia must not silently stop reporting every battle.
-    if !facts.0.is_empty() && vehicles.iter().any(|v| !facts.0.contains_key(&v.ship_id)) {
+    if test_ship_in_roster(facts, vehicles, client_version) {
         return None;
     }
     let results: serde_json::Value = serde_json::from_str(results_text).ok()?;
@@ -860,10 +906,15 @@ fn load_ship_facts(dir: &Path) -> ShipFacts {
     let Ok(info) = serde_json::from_str::<serde_json::Value>(&raw) else {
         return out;
     };
-    let Some(version) = info.get("game_version").and_then(serde_json::Value::as_str) else {
+    let Some(version) = info
+        .get("game_version")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+    else {
         return out;
     };
     let prefix = format!("ships-{version}-");
+    out.game_version = Some(version);
     let Ok(entries) = fs::read_dir(dir.join("encyclopedia")) else {
         return out;
     };
@@ -895,7 +946,7 @@ fn load_ship_facts(dir: &Path) -> ShipFacts {
                 .get("type")
                 .and_then(serde_json::Value::as_str)
                 .and_then(class_of);
-            let fact = out.0.entry(id).or_default();
+            let fact = out.ships.entry(id).or_default();
             fact.tier = fact.tier.or(tier);
             fact.class = fact.class.or(class);
         }
@@ -1124,7 +1175,7 @@ fn scan_once_in(
             // left to settle; it becomes a candidate on a later tick — but
             // see the cutoff note in the module header).
             .filter(|c| !first_snapshot_is_fresh(&c.path, c))
-            .filter_map(|c| digest_of(app_data, c, digests).ok())
+            .filter_map(|c| digest_of(c, digests).ok())
             .collect::<Vec<_>>();
         ledger.seed(&ids);
         ledger.seeded_before = Some(now_secs());
@@ -1157,7 +1208,7 @@ fn scan_once_in(
         let is_history = ledger
             .seeded_before
             .is_some_and(|cutoff| unix_secs(c.mtime) <= cutoff);
-        let id = match digest_of(app_data, &c, digests) {
+        let id = match digest_of(&c, digests) {
             Ok(id) => id,
             Err(_) => continue,
         };
@@ -1539,14 +1590,18 @@ pub fn match_summary_nudge() -> wowsp_tauri_shared::CommandResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A ship table snapshot for client 15.10 (the fixtures' client version).
     fn facts() -> ShipFacts {
-        ShipFacts(HashMap::from([(
-            3765465488,
-            ShipFact {
-                tier: Some(10),
-                class: Some(ShipClass::Battleship),
-            },
-        )]))
+        ShipFacts {
+            ships: HashMap::from([(
+                3765465488,
+                ShipFact {
+                    tier: Some(10),
+                    class: Some(ShipClass::Battleship),
+                },
+            )]),
+            game_version: Some("15.10.0".into()),
+        }
     }
     fn raw() -> serde_json::Value {
         serde_json::json!({
@@ -1899,6 +1954,14 @@ mod tests {
         assert!(build(&v, &facts()).is_some());
         // An empty table (no encyclopedia on this machine) → nothing is skipped.
         assert!(build(&v, &ShipFacts::default()).is_some());
+        // A table snapshotted for ANOTHER client version is not trusted to
+        // judge hulls (after a patch every new ship would look "unknown").
+        let mut stale = facts();
+        stale.game_version = Some("15.9.0".into());
+        let mut other0 = r.clone();
+        other0["vehicles"][2]["shipId"] = serde_json::json!(4242424242u64);
+        let v0 = roster_from_raw(Path::new("u"), &other0);
+        assert!(build(&v0, &stale).is_some());
         // One roster ship the table does not know (an unreleased/test hull) →
         // the whole battle is skipped, never reported with a guessed hull.
         let mut other = r.clone();
@@ -2265,7 +2328,7 @@ mod tests {
             || true,
             "0.6.14",
             &facts,
-            Some(&[dir.0.clone()]),
+            Some(std::slice::from_ref(&dir.0)),
         )
         .unwrap();
         assert_eq!(
@@ -2289,7 +2352,6 @@ mod tests {
         let settled_id = {
             let mut scratch = HashMap::new();
             digest_of(
-                &dir.0,
                 &Candidate {
                     path: settled.clone(),
                     mtime: meta.modified().unwrap(),
@@ -2307,7 +2369,7 @@ mod tests {
             || false,
             "0.6.14",
             &facts,
-            Some(&[dir.0.clone()]),
+            Some(std::slice::from_ref(&dir.0)),
         )
         .unwrap();
         assert_eq!(ledger.gate_on, Some(false));
@@ -2321,7 +2383,7 @@ mod tests {
             || true,
             "0.6.14",
             &facts,
-            Some(&[dir.0.clone()]),
+            Some(std::slice::from_ref(&dir.0)),
         )
         .unwrap();
         assert_eq!(ledger.gate_on, Some(true));
@@ -2333,21 +2395,12 @@ mod tests {
         let disk = Ledger::load(&dir.0).unwrap().unwrap();
         assert_eq!(disk.gate_on, Some(true));
         assert!(disk.is_seen(&settled_id));
-        // A replay that settled < SETTLE_AGE before the re-grant was not
-        // listed by the seeding pass; the history cutoff still makes it
-        // history on the next ON tick (marked seen, never queued).
+        // A replay that settled just before the re-grant was too fresh for the
+        // seeding pass to list; the history cutoff must still make it history
+        // on the next ON tick (marked seen, never queued). Simulate it by
+        // backdating past the settle age but BEFORE the cutoff just recorded.
         let fresh_at_grant = dir.0.join("20261224_070500_Y.wowsreplay");
-        fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap();
-        {
-            let handle = fs::File::options()
-                .write(true)
-                .open(&fresh_at_grant)
-                .unwrap();
-            handle
-                .set_modified(SystemTime::now() - Duration::from_secs(5))
-                .unwrap();
-        }
-        // The file must count as settled for the listing (30 s), so backdate
+        fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap(); // The file must count as settled for the listing (30 s), so backdate
         // it past the settle age but BEFORE the cutoff just recorded.
         {
             let handle = fs::File::options()
@@ -2362,7 +2415,6 @@ mod tests {
         let fresh_id = {
             let mut scratch = HashMap::new();
             digest_of(
-                &dir.0,
                 &Candidate {
                     path: fresh_at_grant.clone(),
                     mtime: meta.modified().unwrap(),
@@ -2379,7 +2431,7 @@ mod tests {
             || true,
             "0.6.14",
             &facts,
-            Some(&[dir.0.clone()]),
+            Some(std::slice::from_ref(&dir.0)),
         )
         .unwrap();
         assert!(
@@ -2553,9 +2605,9 @@ mod tests {
             len: meta.len(),
         };
         let mut cache = HashMap::new();
-        let first = digest_of(&dir.0, &c, &mut cache).unwrap();
+        let first = digest_of(&c, &mut cache).unwrap();
         assert!(valid_id(&first));
-        let again = digest_of(&dir.0, &c, &mut cache).unwrap();
+        let again = digest_of(&c, &mut cache).unwrap();
         assert_eq!(first, again);
         fs::write(&path, b"replay-bytes-changed").unwrap();
         let meta2 = fs::metadata(&path).unwrap();
@@ -2564,7 +2616,7 @@ mod tests {
             mtime: meta2.modified().unwrap(),
             len: meta2.len(),
         };
-        let third = digest_of(&dir.0, &c2, &mut cache).unwrap();
+        let third = digest_of(&c2, &mut cache).unwrap();
         assert_ne!(first, third);
     }
 }

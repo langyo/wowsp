@@ -1300,6 +1300,8 @@ mod tests {
     /// the observable). The shared state is restored at the end.
     #[test]
     fn autodiscover_tail_stays_empty_and_silent_without_consent() {
+        // Shares the AUTODISCOVERED global with the production gate test.
+        let _serial = crate::commands::match_sharing::test_gate();
         fn seed(urls: &[&str]) {
             *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
                 urls: urls.iter().map(|s| s.to_string()).collect(),
@@ -1392,14 +1394,7 @@ mod tests {
         let plan = |enabled: bool| {
             let config = crate::commands::network::load_config_from(&dir);
             assert_eq!(config.stats_cache_enabled, enabled);
-            crate::commands::upstream_health::stats_cache_lookup_target_in(
-                url,
-                &dir,
-                &config,
-                &[],
-                &[],
-                &|| Vec::new(),
-            )
+            crate::commands::upstream_health::stats_cache_lookup_target_in(url, &config, &[], &[])
         };
         // No consent file at all.
         crate::commands::match_sharing::reset_cache_for_test();
@@ -1414,7 +1409,10 @@ mod tests {
         crate::commands::appdata::write_json_in(
             &dir,
             crate::commands::match_sharing::MATCH_SHARING_FILE,
-            r#"{"consentVersion":1}"#,
+            &format!(
+                r#"{{"consentVersion":{}}}"#,
+                wowsp_tauri_shared::MATCH_SHARING_CURRENT_VERSION
+            ),
         )
         .unwrap();
         crate::commands::match_sharing::reset_cache_for_test();
