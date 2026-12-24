@@ -913,8 +913,8 @@ export default defineComponent({
                 sharing: () => (
                   <div class="onboarding__body">
                     <p class="onboarding__desc">{t("onboarding.sharingDesc")}</p>
-                    {/* The match-summary sharing consent (a placeholder until
-                        the match-sharing wave lands its surface). */}
+                    {/* The match-summary sharing consent (the same component
+                        the Cache servers settings pane renders). */}
                     <MatchSharingConsent ns="onboarding" />
                   </div>
                 ),

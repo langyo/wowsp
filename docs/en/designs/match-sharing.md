@@ -29,7 +29,8 @@ Two records implement it and must never be confused:
 
 The Rust record is the source of truth for every gate. The cache lookup path
 (`commands/upstream_health.rs::stats_cache_lookup_target`) and the uploader
-both read `match_sharing::cache_allowed()`, which is true only while
+read `match_sharing::cache_allowed()` (and the uploader its fresh-disk twin
+`upload_allowed()`), which is true only while
 `consentVersion == MATCH_SHARING_CURRENT_VERSION` (currently 1). The webui
 mirrors the record over `match_sharing_get` / `match_sharing_set_consent`.
 `statsCacheEnabled` in `network-config.toml` keeps its old meaning — the
@@ -80,8 +81,10 @@ from it.
   version and stamps `revokedAt`. Only the current version enables anything.
 - Timing: a summary is built only AFTER the battle has ended and the replay
   container is final. Nothing is sent while a battle is in progress.
-- Scope: player-versus-player battles only (random, ranked, clan). Co-op,
-  operations, training rooms, bots and test ships are never reported.
+- Scope: player-versus-player battles only (random, ranked, clan), recorded by
+  an account bound on this machine. Co-op, operations, training rooms, bots
+  and test ships (a hull the local ship table does not know) are never
+  reported; an imported replay of someone else's battle is never reported.
 - Replays must be enabled in the game — the summary is derived from the
   replay container. Without a replay there is simply nothing to report.
 - Declining or revoking never disables a feature: lookups still work through
@@ -184,6 +187,9 @@ the game shows on the result screen, and they are not resold or shared.
 - Revoking (`match_sharing_set_consent(None)`, or the Settings switch)
   stops the next upload immediately and switches lookups back to the direct
   chain. Data already sent cannot be recalled — the consent copy says so.
-- Stored summaries are anonymous (no uploader identity travels with them),
-  so there is no per-player deletion request to honour; the operator drains
-  the collection as a whole, on the same model as the replay-share drain.
+- A summary carries no UPLOADER identity (no install id, token or address),
+  but it does name the players in the battle — the recorder's own account id
+  and nickname among them — exactly as the game's result screen does. The
+  node keeps no link between summaries and a person beyond those public
+  fields, offers no lookup by them (section 6), and the operator drains the
+  collection as a whole, on the same model as the replay-share drain.

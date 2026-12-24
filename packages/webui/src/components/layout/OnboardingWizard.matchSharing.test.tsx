@@ -2,7 +2,7 @@
  *  while the versioned matchSharing item is still pending (the step
  *  snapshot is read once when the wizard opens). */
 import { createPinia, setActivePinia } from "pinia";
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
@@ -18,17 +18,21 @@ vi.mock("@/components/settings/matchSharing/MatchSharingConsent", () => ({
 vi.mock("@/utils/analytics", () => ({ initAnalytics: vi.fn() }));
 
 import { initLocaleMessages, t } from "@/i18n";
-import { pendingItems } from "@/stores/onboardingItems";
+import { markConfigured, pendingItems, resetConfiguredForTest } from "@/stores/onboardingItems";
 import OnboardingWizard from "./OnboardingWizard";
 
 beforeAll(async () => { await initLocaleMessages(); });
 beforeEach(() => {
   localStorage.clear();
+  // The registry hydrates once at import and mirrors storage in memory:
+  // reset it through its own API, never through localStorage alone.
+  resetConfiguredForTest();
   mocks.get.mockReset();
   mocks.set.mockReset();
   mocks.get.mockResolvedValue({ consentVersion: null, acceptedAt: null, revokedAt: null, currentVersion: 1, enabled: false });
   setActivePinia(createPinia());
 });
+enableAutoUnmount(afterEach);
 afterEach(() => { document.body.innerHTML = ""; });
 
 async function mountWizard(mode: "delta" | "full" = "delta") {
@@ -57,12 +61,12 @@ describe("OnboardingWizard matchSharing step", () => {
   it("still includes the sharing step in the delta flow while the item is pending, and hands it ns=onboarding", async () => {
     localStorage.setItem("wowsp-onboarding-completed", "1");
     // Answer the estimate item only; matchSharing stays pending.
-    localStorage.setItem("wowsp-onboarding-items", JSON.stringify({ liveWinprob: 1 }));
+    markConfigured("liveWinprob");
     const wrapper = await mountWizard();
     const flow = wrapper.findComponent({ name: "HkStepFlow" });
     const steps = flow.props("steps") as { key: string }[];
-    // Delta asks both pending items in full-flow order (estimate, then sharing).
-    expect(steps.map((s) => s.key)).toEqual(["preferences", "sharing"]);
+    // Only matchSharing is pending, so the delta asks exactly that step.
+    expect(steps.map((s) => s.key)).toEqual(["sharing"]);
     // The sharing slot is only rendered when it is the active step; reach it
     // through the step flow's model update.
     flow.vm.$emit("update:modelValue", "sharing");
@@ -74,9 +78,10 @@ describe("OnboardingWizard matchSharing step", () => {
   it("finish() in delta mode records the shown matchSharing item in localStorage", async () => {
     localStorage.setItem("wowsp-onboarding-completed", "1");
     // Both items pending: this run shows preferences + sharing.
-    const wrapper = await mountWizard("delta");
     expect(pendingItems()).toEqual(["liveWinprob", "matchSharing"]);
+    const wrapper = await mountWizard("delta");
     await pressFooterPrimary(wrapper);
+    expect(pendingItems()).toEqual([]);
     const stored = JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}");
     expect(stored).toMatchObject({ matchSharing: 1 });
     expect(pendingItems()).not.toContain("matchSharing");
@@ -91,6 +96,24 @@ describe("OnboardingWizard matchSharing step", () => {
       liveWinprob: 1,
       matchSharing: 1,
     });
+    expect(pendingItems()).toEqual([]);
+  });
+it("a one-item delta finish leaves the other item's stored version untouched", async () => {
+    localStorage.setItem("wowsp-onboarding-completed", "1");
+    // liveWinprob is already answered; a run that never shows its step must
+    // not rewrite that record (the stored blob stays byte-identical).
+    markConfigured("liveWinprob");
+    const storedBefore = localStorage.getItem("wowsp-onboarding-items");
+    expect(pendingItems()).toEqual(["matchSharing"]);
+    const wrapper = await mountWizard("delta");
+    const flow = wrapper.findComponent({ name: "HkStepFlow" });
+    expect((flow.props("steps") as { key: string }[]).map((s) => s.key)).toEqual(["sharing"]);
+    await pressFooterPrimary(wrapper);
+    expect(JSON.parse(localStorage.getItem("wowsp-onboarding-items") ?? "{}")).toEqual({
+      liveWinprob: 1,
+      matchSharing: 1,
+    });
+    expect(storedBefore).toBe(JSON.stringify({ liveWinprob: 1 }));
     expect(pendingItems()).toEqual([]);
   });
 });

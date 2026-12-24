@@ -359,9 +359,8 @@ export const RPC = {
   contribution_queue: "contribution_queue",
   // ── Match-summary sharing consent (对局信息共享) — the versioned
   //    onboarding item's local consent state: the current state and the
-  //    versioned accept / revoke write. The typed API surface lands with
-  //    the match-sharing wave; the names are pinned here (and mirrored in
-  //    the browser mock, transport/webMock.ts) for RPC parity.
+  //    versioned accept / revoke write (typed in api/modules/matchSharing.ts
+  //    and mirrored in the browser mock, transport/webMock.ts).
   match_sharing_get: "match_sharing_get",
   match_sharing_set_consent: "match_sharing_set_consent",
   // The uploader's wake-up (commands/match_summary.rs): a consent

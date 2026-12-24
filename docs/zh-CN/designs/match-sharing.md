@@ -24,8 +24,8 @@
 | `match-sharing.json`（应用数据目录） | Rust，`commands/match_sharing.rs` | 同意本身：`consentVersion`、`acceptedAt`、`revokedAt` |
 
 Rust 记录是所有门控的唯一事实来源。缓存查询路径
-（`commands/upstream_health.rs::stats_cache_lookup_target`）与上传器都读取
-`match_sharing::cache_allowed()`，仅当
+（`commands/upstream_health.rs::stats_cache_lookup_target`）与上传器（其新鲜读盘的对应函数为
+`upload_allowed()`）都读取同意门，仅当
 `consentVersion == MATCH_SHARING_CURRENT_VERSION`（当前为 1）时为真。
 webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记录。
 `network-config.toml` 里的 `statsCacheEnabled` 保持原义——玩家对网格的
@@ -71,8 +71,9 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
   `revokedAt`。只有当前版本会使任何功能生效。
 - 时机：只有在对局结束、录像容器定稿之后才生成摘要。对局进行中不发
   送任何内容。
-- 范围：仅玩家对玩家对局（随机、排位、军团战）。人机、行动、训练房、
-  机器人与测试船永不上报。
+- 范围：仅玩家对玩家对局（随机、排位、军团战），且由本机已绑定的账号录制。
+  人机、行动、训练房、机器人与测试船（本地舰船表中不存在的舰船）永不上报；
+  导入的他人对局也永不上报。
 - 游戏内必须开启录像——摘要派生自录像容器。没有录像就没有可上报的
   内容。
 - 拒绝或撤回绝不关闭任何功能：查询仍经代理 → 直连链路工作，实时
@@ -169,5 +170,7 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
 - 撤回（`match_sharing_set_consent(None)` 或设置里的开关）会立即停止
   下一次上传，并把查询切回直连链路。已发送的数据无法收回——同意文案
   如是说明。
-- 已存储的摘要是匿名的（不随附上传者身份），因此不存在按玩家删除的
-  请求；运营者按与录像共享排空相同的模式整体排空这批收集。
+- 摘要不携带**上传者**身份（没有安装 ID、令牌或地址），但会点名对局中的
+  玩家——包括录制者自己的账号 ID 与昵称——与游戏结算画面显示的内容一致。
+  节点除这些公开字段外不在摘要与个人之间保留任何关联，也不提供按其查询的
+  接口（第 6 节）；运营者按与录像共享排空相同的模式整体排空这批收集。

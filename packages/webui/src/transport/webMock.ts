@@ -68,7 +68,7 @@ const MOCK_TURNSTILE_SITEKEY = "1x00000000000000000000AA";
 const MOCK_GATEWAY_TICKET = "mock-gateway-ticket";
 
 /** The consent wire shape match_sharing_get / match_sharing_set_consent
- *  answer (the typed surface lands with the match-sharing wave). */
+ *  answer (typed in api/modules/matchSharing.ts). */
 interface MockMatchSharingState {
   /** The consent version the user last accepted (null = never). */
   consentVersion: number | null;

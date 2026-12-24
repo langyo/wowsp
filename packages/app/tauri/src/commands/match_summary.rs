@@ -3,7 +3,7 @@
 //! The first snapshot marks existing files as seen WITHOUT uploading them.
 //! Four light BattleResults scans per tick, on the blocking pool. Scanned
 //! packets never contain a trustworthy score or public-name map; score is
-//! always [null, null], only the recorder match/account may be resolved.
+//! always an empty array, only the recorder match/account may be resolved.
 //! `stats-cache/<realm>_<accountId>.json` is the sole career cache source,
 //! read only for the recorder; no extra stats request or spell is ever sent.
 //! Other players have accountId and match null, and career comes only from
@@ -163,6 +163,11 @@ pub(crate) struct Ledger {
     /// while this is not `Some(true)` is the first-tick-after-consent: it
     /// seeds what is already on disk as seen instead of uploading history.
     gate_on: Option<bool>,
+    /// The instant (unix seconds) of the last seeding tick: any replay whose
+    /// mtime is at or before it was already on disk when consent (re)started —
+    /// history, never uploaded — even if it was still too fresh to be listed
+    /// by the seeding pass itself (a file written < `SETTLE_AGE` earlier).
+    seeded_before: Option<u64>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -662,7 +667,7 @@ fn supported_mode(raw: &serde_json::Value, vehicles: &[VehicleEntry]) -> Option<
 }
 
 /// PURE builder: only supplied packet bytes and existing disks; no network.
-/// Missing score -> [null,null]; unknown outcome or reason, missing required
+/// Missing score -> an empty array; unknown outcome or reason, missing required
 /// map/clientVersion/elapsed-too-long, or unknown recorder row -> skip.
 #[allow(clippy::too_many_arguments)]
 fn build_summary(
@@ -680,6 +685,13 @@ fn build_summary(
 ) -> Option<MatchPayload> {
     let mode = supported_mode(raw, vehicles)?;
     if !valid_id(content_id) {
+        return None;
+    }
+    // Test ships are never reported (contract section 4): a roster ship that
+    // the local ship table does not know is an unreleased/test hull. Only
+    // enforced when the table is loaded (non-empty) — an install without the
+    // encyclopedia must not silently stop reporting every battle.
+    if !facts.0.is_empty() && vehicles.iter().any(|v| !facts.0.contains_key(&v.ship_id)) {
         return None;
     }
     let results: serde_json::Value = serde_json::from_str(results_text).ok()?;
@@ -934,10 +946,16 @@ struct Candidate {
     len: u64,
 }
 fn eligible_replays(app_data: &Path, now: SystemTime) -> Vec<Candidate> {
+    eligible_replays_from(&replay_directories(app_data), now)
+}
+/// The listing core over explicit roots (pure, hermetic for tests: the gate
+/// transition test drives it with its own temp dir instead of the machine's
+/// real replay folders).
+fn eligible_replays_from(roots: &[PathBuf], now: SystemTime) -> Vec<Candidate> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for root in replay_directories(app_data) {
+    for root in roots {
         let mut walked = Vec::new();
-        super::replay::walk_replays(&root, &mut walked);
+        super::replay::walk_replays(root, &mut walked);
         files.extend(walked.into_iter().map(|f| f.path));
     }
     let mut candidates = Vec::new();
@@ -1067,6 +1085,19 @@ fn scan_once(
     app_version: &str,
     facts: &ShipFacts,
 ) -> Result<()> {
+    scan_once_in(app_data, ledger, digests, gate, app_version, facts, None)
+}
+/// [`scan_once`] over explicit replay roots (`None` = the app's real roots).
+#[allow(clippy::too_many_arguments)]
+fn scan_once_in(
+    app_data: &Path,
+    ledger: &mut Ledger,
+    digests: &mut HashMap<PathBuf, DigestEntry>,
+    gate: impl Fn() -> bool,
+    app_version: &str,
+    facts: &ShipFacts,
+    roots: Option<&[PathBuf]>,
+) -> Result<()> {
     if !gate() {
         // Consent is not current: nothing is scanned, nothing is listed, and
         // any pending body is dropped (never marked seen). gate_on records
@@ -1078,7 +1109,10 @@ fn scan_once(
         }
         return Ok(());
     }
-    let candidates = eligible_replays(app_data, SystemTime::now());
+    let candidates = match roots {
+        Some(roots) => eligible_replays_from(roots, SystemTime::now()),
+        None => eligible_replays(app_data, SystemTime::now()),
+    };
     // A tick that finds the gate ON while the previous observation was not
     // ON is the first tick after consent: whatever is already settled on disk
     // belongs to the period without consent and is seeded as SEEN (never
@@ -1086,10 +1120,14 @@ fn scan_once(
     if ledger.gate_on != Some(true) {
         let ids = candidates
             .iter()
-            .filter(|c| !first_snapshot_is_fresh(app_data, c))
+            // History = every settled replay (a file still being written is
+            // left to settle; it becomes a candidate on a later tick — but
+            // see the cutoff note in the module header).
+            .filter(|c| !first_snapshot_is_fresh(&c.path, c))
             .filter_map(|c| digest_of(app_data, c, digests).ok())
             .collect::<Vec<_>>();
         ledger.seed(&ids);
+        ledger.seeded_before = Some(now_secs());
         ledger.gate_on = Some(true);
         ledger.save(app_data)?;
         tracing::info!(
@@ -1109,9 +1147,16 @@ fn scan_once(
             changed = true; // re-check below persists gate_on on next tick
             break;
         }
-        let Some(bytes) = read_verified(&c) else {
-            continue;
-        };
+        // Order matters for cost: the content id first (one stat for an
+        // unchanged file thanks to the digest cache), the seen check second,
+        // and only then the full read — an already-seen replay must never be
+        // re-read (and re-copied) on every tick just to be dropped.
+        // A replay that already existed when consent (re)started is history
+        // even if the seeding pass could not list it yet (younger than the
+        // settle age at that moment): it is marked seen and never uploaded.
+        let is_history = ledger
+            .seeded_before
+            .is_some_and(|cutoff| unix_secs(c.mtime) <= cutoff);
         let id = match digest_of(app_data, &c, digests) {
             Ok(id) => id,
             Err(_) => continue,
@@ -1119,6 +1164,14 @@ fn scan_once(
         if !valid_id(&id) || ledger.is_seen(&id) {
             continue;
         }
+        if is_history {
+            ledger.mark_seen(&id);
+            changed = true;
+            continue;
+        }
+        let Some(bytes) = read_verified(&c) else {
+            continue;
+        };
         decodes += 1;
         ledger.mark_seen(&id);
         changed = true;
@@ -1817,6 +1870,42 @@ mod tests {
         assert_eq!(p.teams[1].result, TeamResult::Loss);
         assert_eq!(p.battle.win_reason, WinReason::Time);
     }
+    /// Test ships are never reported: with the ship table loaded, a roster
+    /// ship the table does not know makes the builder skip the battle; with
+    /// an empty table (no encyclopedia on the machine) nothing is skipped.
+    #[test]
+    fn unknown_ships_are_treated_as_test_ships_and_skipped() {
+        let r = raw();
+        let v = roster_from_raw(Path::new("u"), &r);
+        let rs = serde_json::json!({"accountDBID": 321u64,
+            "commonList": [0,0,0,0,1,0,0,0,900],
+            "playersPublicInfo": {"321": result_row(321, 0, true)}});
+        let build = |roster: &[VehicleEntry], table: &ShipFacts| {
+            build_summary(
+                &r,
+                &rs.to_string(),
+                roster,
+                &"b".repeat(64),
+                "2026-12-24T07:51:03Z",
+                "asia",
+                "0.6.14",
+                Some("15.10.0"),
+                None,
+                Some(321),
+                table,
+            )
+        };
+        // Every roster ship is in the table → builds.
+        assert!(build(&v, &facts()).is_some());
+        // An empty table (no encyclopedia on this machine) → nothing is skipped.
+        assert!(build(&v, &ShipFacts::default()).is_some());
+        // One roster ship the table does not know (an unreleased/test hull) →
+        // the whole battle is skipped, never reported with a guessed hull.
+        let mut other = r.clone();
+        other["vehicles"][2]["shipId"] = serde_json::json!(4242424242u64);
+        let v2 = roster_from_raw(Path::new("u"), &other);
+        assert!(build(&v2, &facts()).is_none());
+    }
     /// A temp dir in the match_sharing tests' shape; removed on drop.
     struct TempDir(PathBuf);
     impl TempDir {
@@ -1960,6 +2049,7 @@ mod tests {
                 next_attempt_at: 1,
             }],
             gate_on: None,
+            seeded_before: None,
         };
         let mut called = false;
         assert_eq!(
@@ -1998,6 +2088,7 @@ mod tests {
                 next_attempt_at: 9,
             }],
             gate_on: None,
+            seeded_before: None,
         };
         assert_eq!(
             deliver_due(&mut ledger, 9, || true, |_| Err(anyhow!("offline"))),
@@ -2022,6 +2113,7 @@ mod tests {
                 next_attempt_at: 1,
             }],
             gate_on: None,
+            seeded_before: None,
         };
         assert_eq!(
             deliver_due(&mut old, RETRY_AGE_SECS + 1, || true, |_| Ok(503)),
@@ -2036,6 +2128,7 @@ mod tests {
             seen: vec![],
             pending: vec![],
             gate_on: None,
+            seeded_before: None,
         };
         ledger.seed(&["a".repeat(64), "b".repeat(64)]);
         assert!(ledger.pending.is_empty());
@@ -2074,6 +2167,7 @@ mod tests {
             seen: vec![],
             pending: vec![],
             gate_on: None,
+            seeded_before: None,
         };
         ledger.enqueue(WireBody::new(bytes.clone())).unwrap();
         assert_eq!(ledger.pending.len(), 1);
@@ -2088,6 +2182,7 @@ mod tests {
             seen: vec![],
             pending: vec![],
             gate_on: None,
+            seeded_before: None,
         };
         assert!(ledger.enqueue(WireBody::new(b"{}".to_vec())).is_err());
         assert!(started_at_local(Path::new("20261224_999999_no.wowsreplay")).is_none());
@@ -2138,51 +2233,160 @@ mod tests {
             seen: vec![],
             pending,
             gate_on: Some(true),
+            seeded_before: None,
         }
     }
     /// The first tick after consent seeds every settled replay (seen) and
     /// uploads nothing; another ON tick does not re-seed; an OFF tick records
     /// gate_on=false and clears pending; the next ON tick seeds again.
+    /// The first tick after consent seeds every settled replay (seen) and
+    /// uploads nothing; another ON tick does not re-seed; an OFF tick records
+    /// gate_on=false and clears pending; the next ON tick seeds again — so a
+    /// replay that settled while consent was off is NEVER uploaded afterwards.
+    /// Hermetic: the scan runs over this test's own temp replay root.
     #[test]
     fn gate_on_transitions_seed_instead_of_backfilling() {
         let dir = TempDir::new("gateon");
         let facts = facts();
         let mut digests = HashMap::new();
-        // A settled replay sitting in the temp replay root (newest dir under
-        // the app's replay-dir config is skipped here: the test drives the
-        // gate transition with whatever the real roots list).
         let mut ledger = Ledger {
             version: LEDGER_VERSION,
             seen: vec![],
             pending: vec![],
             gate_on: None,
+            seeded_before: None,
         };
-        scan_once(&dir.0, &mut ledger, &mut digests, || true, "0.6.14", &facts).unwrap();
+        // Fresh ledger + gate ON over an empty root: the seeding tick flips
+        // gate_on and saves.
+        scan_once_in(
+            &dir.0,
+            &mut ledger,
+            &mut digests,
+            || true,
+            "0.6.14",
+            &facts,
+            Some(&[dir.0.clone()]),
+        )
+        .unwrap();
         assert_eq!(
             ledger.gate_on,
             Some(true),
             "an ON tick is recorded even when seeding"
         );
         assert!(ledger.pending.is_empty(), "the seeding tick never uploads");
-        // OFF: pending cleared, gate_on=false, save.
+        // Consent goes OFF: a replay settles in the meantime.
+        let settled = dir.0.join("20261224_070000_X.wowsreplay");
+        fs::write(&settled, b"settled-while-off").unwrap();
+        // Settle it: the seeding step ignores files younger than SETTLE_AGE
+        // (still being written in real life).
+        {
+            let handle = fs::File::options().write(true).open(&settled).unwrap();
+            handle
+                .set_modified(SystemTime::now() - Duration::from_secs(120))
+                .unwrap();
+        }
+        let meta = fs::metadata(&settled).unwrap();
+        let settled_id = {
+            let mut scratch = HashMap::new();
+            digest_of(
+                &dir.0,
+                &Candidate {
+                    path: settled.clone(),
+                    mtime: meta.modified().unwrap(),
+                    len: meta.len(),
+                },
+                &mut scratch,
+            )
+            .unwrap()
+        };
         ledger.pending.push(pending_one());
-        scan_once(
+        scan_once_in(
             &dir.0,
             &mut ledger,
             &mut digests,
             || false,
             "0.6.14",
             &facts,
+            Some(&[dir.0.clone()]),
         )
         .unwrap();
         assert_eq!(ledger.gate_on, Some(false));
         assert!(ledger.pending.is_empty());
-        // ON again: treated as a new first tick after consent → seeds, no upload.
-        scan_once(&dir.0, &mut ledger, &mut digests, || true, "0.6.14", &facts).unwrap();
+        // Consent is granted again: the first ON tick SEEDS the replay that
+        // settled during the OFF period (marked seen, never queued).
+        scan_once_in(
+            &dir.0,
+            &mut ledger,
+            &mut digests,
+            || true,
+            "0.6.14",
+            &facts,
+            Some(&[dir.0.clone()]),
+        )
+        .unwrap();
         assert_eq!(ledger.gate_on, Some(true));
-        assert!(ledger.pending.is_empty());
+        assert!(ledger.pending.is_empty(), "no backfill after a re-grant");
+        assert!(
+            ledger.is_seen(&settled_id),
+            "the OFF-period replay is history"
+        );
         let disk = Ledger::load(&dir.0).unwrap().unwrap();
         assert_eq!(disk.gate_on, Some(true));
+        assert!(disk.is_seen(&settled_id));
+        // A replay that settled < SETTLE_AGE before the re-grant was not
+        // listed by the seeding pass; the history cutoff still makes it
+        // history on the next ON tick (marked seen, never queued).
+        let fresh_at_grant = dir.0.join("20261224_070500_Y.wowsreplay");
+        fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap();
+        {
+            let handle = fs::File::options()
+                .write(true)
+                .open(&fresh_at_grant)
+                .unwrap();
+            handle
+                .set_modified(SystemTime::now() - Duration::from_secs(5))
+                .unwrap();
+        }
+        // The file must count as settled for the listing (30 s), so backdate
+        // it past the settle age but BEFORE the cutoff just recorded.
+        {
+            let handle = fs::File::options()
+                .write(true)
+                .open(&fresh_at_grant)
+                .unwrap();
+            handle
+                .set_modified(SystemTime::now() - Duration::from_secs(60))
+                .unwrap();
+        }
+        let meta = fs::metadata(&fresh_at_grant).unwrap();
+        let fresh_id = {
+            let mut scratch = HashMap::new();
+            digest_of(
+                &dir.0,
+                &Candidate {
+                    path: fresh_at_grant.clone(),
+                    mtime: meta.modified().unwrap(),
+                    len: meta.len(),
+                },
+                &mut scratch,
+            )
+            .unwrap()
+        };
+        scan_once_in(
+            &dir.0,
+            &mut ledger,
+            &mut digests,
+            || true,
+            "0.6.14",
+            &facts,
+            Some(&[dir.0.clone()]),
+        )
+        .unwrap();
+        assert!(
+            ledger.is_seen(&fresh_id),
+            "a replay that predates the grant is history even if the seed pass could not list it"
+        );
+        assert!(ledger.pending.is_empty(), "history is never queued");
     }
     /// Load keeps the ledger usable when a pending body went stale with a
     /// consent-version bump: the stale entry is dropped, the valid one kept;

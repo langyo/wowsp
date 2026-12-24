@@ -33,8 +33,8 @@
 //!
 //! # Purpose limitation
 //!
-//! The consent covers exactly one thing today: the stats cache-mesh
-//! acceleration — the §6.2 transport hook's plan
+//! The consent covers two things, both keyed on the same record: the stats
+//! cache-mesh acceleration and the post-battle summary upload (below) — the §6.2 transport hook's plan
 //! (`upstream_health::stats_cache_lookup_target`) and the autodiscover tail
 //! behind it (`stats_cache::autodiscovered_servers`). Cache nodes see which
 //! stats URLs this client looks up; a declined or revoked consent sends

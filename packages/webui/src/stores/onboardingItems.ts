@@ -77,6 +77,18 @@ const configuredState = reactive<OnboardingItemVersions>(
   parseConfiguredItems(readStored()),
 );
 
+/** Test-only: forget every recorded answer (the in-memory mirror AND the
+ *  stored blob). The registry hydrates once at import, so a test cannot
+ *  reset it through localStorage alone. */
+export function resetConfiguredForTest(): void {
+  for (const key of ONBOARDING_ITEM_KEYS) delete configuredState[key];
+  try {
+    localStorage.removeItem(ONBOARDING_ITEMS_STORAGE_KEY);
+  } catch {
+    // see readStored
+  }
+}
+
 /** Whether the user configured `key` at the CURRENT version (a stored
  *  version ≥ the registry's). */
 export function isConfigured(key: OnboardingItemKey): boolean {

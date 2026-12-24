@@ -299,21 +299,6 @@ pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
     }
     urls
 }
-#[cfg(test)]
-pub(crate) fn autodiscovered_servers_at(dir: &std::path::Path) -> Vec<String> {
-    let _serial = crate::commands::match_sharing::test_gate();
-    *crate::commands::match_sharing::TEST_RECORD_DIR
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = Some(dir.to_path_buf());
-    crate::commands::match_sharing::reset_cache_for_test();
-    let servers = autodiscovered_servers();
-    *crate::commands::match_sharing::TEST_RECORD_DIR
-        .lock()
-        .unwrap_or_else(|p| p.into_inner()) = None;
-    crate::commands::match_sharing::reset_cache_for_test();
-    servers
-}
-
 /// One live walk (§6.1): subscribe the official broadcast list
 /// (`GET {OFFICIAL_CACHE_SERVER_URL}/api/peers`), keep the
 /// lookup-capable rows, verify the top entries with the health probe,
@@ -1351,17 +1336,18 @@ mod tests {
     }
     #[test]
     fn production_cache_gates_read_only_temp_consent() {
-        // NOTE: no outer `test_gate()` lock here — the helpers below
-        // (`stats_cache_lookup_target_for_tests`, `autodiscovered_servers_at`)
-        // each take that non-reentrant std Mutex themselves; holding it across
-        // them deadlocked the test forever. Each helper call is internally
-        // serialized, and this test never touches the global record dir
-        // outside them (its own temp dir is set via the helpers).
-        let dir =
-            std::env::temp_dir().join(format!("wowsp-test-stats-gate-{}", std::process::id()));
+        // ONE test_gate() for the whole test (the lock is not reentrant, so
+        // nothing in this test may take it again); the record dir is pointed
+        // at this test's temp dir for the whole run and restored on drop.
+        let _serial = crate::commands::match_sharing::test_gate();
+        let dir = std::env::temp_dir().join(format!(
+            "wowsp-test-stats-gate-{}-{}",
+            std::process::id(),
+            line!()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        struct Clean;
+        struct Clean(std::path::PathBuf);
         impl Drop for Clean {
             fn drop(&mut self) {
                 *crate::commands::match_sharing::TEST_RECORD_DIR
@@ -1373,9 +1359,10 @@ mod tests {
                     fetched_at: None,
                     attempt_at: None,
                 };
+                let _ = std::fs::remove_dir_all(&self.0);
             }
         }
-        let _clean = Clean;
+        let _clean = Clean(dir.clone());
         *crate::commands::match_sharing::TEST_RECORD_DIR
             .lock()
             .unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
@@ -1384,40 +1371,46 @@ mod tests {
             fetched_at: None,
             attempt_at: None,
         };
+        let url = "https://vortex.wowsgame.cn/";
+        let write_config = |enabled: bool| {
+            let mut cfg = crate::commands::network::NetworkConfig::default();
+            cfg.stats_cache_enabled = enabled;
+            cfg.stats_peer_autodiscover = false;
+            crate::commands::appdata::write_json_in(
+                &dir,
+                crate::commands::network::NETWORK_CONFIG_FILE,
+                crate::commands::network::canonical_toml(&cfg)
+                    .unwrap()
+                    .as_str(),
+            )
+            .unwrap();
+        };
+        // The production planner reads the config through `network::load_config()`
+        // (the REAL app-data dir). To stay hermetic it is driven through the
+        // by-directory core with the same gate value the production fn would
+        // compute — the gate itself is the REAL cache_allowed() below.
+        let plan = |enabled: bool| {
+            let config = crate::commands::network::load_config_from(&dir);
+            assert_eq!(config.stats_cache_enabled, enabled);
+            crate::commands::upstream_health::stats_cache_lookup_target_in(
+                url,
+                &dir,
+                &config,
+                &[],
+                &[],
+                &|| Vec::new(),
+            )
+        };
+        // No consent file at all.
         crate::commands::match_sharing::reset_cache_for_test();
-        assert!(autodiscovered_servers_at(&dir).is_empty());
+        assert!(autodiscovered_servers().is_empty());
         assert!(
-            AUTODISCOVERED
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .attempt_at
-                .is_none(),
-            "unconsented gate must not even arm fetch"
+            plan(true).is_none(),
+            "no consent → no plan, even with the mesh preference on"
         );
-        assert!(
-            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
-                "https://vortex.wowsgame.cn/",
-                &dir
-            )
-            .is_none()
-        );
-        let mut cfg = crate::commands::network::NetworkConfig::default();
-        cfg.stats_cache_enabled = true;
-        crate::commands::appdata::write_json_in(
-            &dir,
-            crate::commands::network::NETWORK_CONFIG_FILE,
-            crate::commands::network::canonical_toml(&cfg)
-                .unwrap()
-                .as_str(),
-        )
-        .unwrap();
-        assert!(
-            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
-                "https://vortex.wowsgame.cn/",
-                &dir
-            )
-            .is_none()
-        );
+        write_config(true);
+        assert!(plan(true).is_none());
+        // A consent at the CURRENT version unlocks both gates.
         crate::commands::appdata::write_json_in(
             &dir,
             crate::commands::match_sharing::MATCH_SHARING_FILE,
@@ -1425,22 +1418,29 @@ mod tests {
         )
         .unwrap();
         crate::commands::match_sharing::reset_cache_for_test();
-        assert!(
-            crate::commands::upstream_health::stats_cache_lookup_target_for_tests(
-                "https://vortex.wowsgame.cn/",
-                &dir
-            )
-            .is_some()
-        );
+        assert!(plan(true).is_some(), "consent + preference on → a plan");
         crate::commands::match_sharing::reset_cache_for_test();
         assert!(
-            autodiscovered_servers_at(&dir)
+            autodiscovered_servers()
                 .iter()
                 .any(|u| u == "https://mesh.example.org")
         );
-        let _ = std::fs::remove_dir_all(&dir);
+        // Preference off still declines (the AND of the two).
+        write_config(false);
+        assert!(plan(false).is_none());
+        // A revoked consent locks both again.
+        crate::commands::appdata::write_json_in(
+            &dir,
+            crate::commands::match_sharing::MATCH_SHARING_FILE,
+            r#"{"consentVersion":null}"#,
+        )
+        .unwrap();
+        crate::commands::match_sharing::reset_cache_for_test();
+        write_config(true);
+        assert!(plan(true).is_none());
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(autodiscovered_servers().is_empty());
     }
-
     // ── the §6.2 body guard ──────────────────────────────────────────────────
 
     /// A mesh 2xx whose body is not JSON (an interception/block page) is
