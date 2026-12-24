@@ -17,15 +17,17 @@
 //! uploading replay files to the community relay; this one authorizes
 //! routing this client's stats lookups through the cache mesh AND uploading
 //! one post-battle summary per finished battle
-//! (`commands/match_summary.rs`). Nothing links the two, nothing is derived from the other, and nothing in this
-//! module performs network I/O. Writes are atomic through the shared
-//! appdata helper (`appdata::write_json_in`), like every other ledger.
+//! (`commands/match_summary.rs`). Nothing links the two, nothing is derived
+//! from the other, and nothing in this module performs network I/O. Writes
+//! are atomic through the shared appdata helper (`appdata::write_json_in`),
+//! like every other ledger.
 //!
 //! # Version semantics
 //!
 //! `wowsp_tauri_shared::MATCH_SHARING_CURRENT_VERSION` is the version THIS
-//! build's consent text describes. [`cache_allowed`] — and the `enabled`
-//! flag on the wire state — holds only for an EXACT match with the stored
+//! build's consent text describes. [`cache_allowed`] and [`upload_allowed`]
+//! — and the `enabled` flag on the wire state — hold only for an EXACT match
+//! with the stored
 //! version: `None` (never consented / revoked), `Some(0)`, `Some(2)` and a
 //! `u32::MAX` from some future build are all records, not consent. The
 //! command stores ANY `u32` verbatim (so the card can explain "a newer
@@ -83,7 +85,8 @@ struct ConsentRecord {
 
 /// In-process cache of the record — `None` until the first read. The mesh
 /// gate runs on every stats request, so it must never touch the disk per
-/// request; the commands below keep this in step with the file.
+/// request; the two commands below and the upload gate's fresh read keep
+/// this in step with the file.
 static RECORD: Mutex<Option<ConsentRecord>> = Mutex::new(None);
 
 /// Read the record under `dir`. An absent file is the never-consented
@@ -479,6 +482,9 @@ mod tests {
         // upload gate (it re-reads the disk), and the fresh read also
         // refreshes the cache — so the mesh gate follows at once instead of
         // serving a stale enabled entry until its own next disk read.
+        // (The lock SCOPE of `upload_allowed` — the read→refresh race against
+        // a concurrent consent write — is not observable from a sequential
+        // test; it is verified by inspection, not here.)
         persist_in(dir.path(), &record(None, None, Some(T2))).unwrap();
         assert!(
             !upload_allowed(),
