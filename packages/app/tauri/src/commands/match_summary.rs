@@ -161,12 +161,22 @@ fn digest_of(c: &Candidate, cache: &mut DigestCache) -> Result<String> {
 /// Read a candidate's bytes after confirming its identity has not changed.
 #[cfg(test)]
 static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static READ_PATHS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 fn read_verified(c: &Candidate) -> Option<Vec<u8>> {
     if !same_file_identity(&c.path, c) || c.len > MAX_FILE_BYTES {
         return None;
     }
     #[cfg(test)]
-    READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    {
+        READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        READ_PATHS.lock().unwrap_or_else(|p| p.into_inner()).push(
+            c.path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        );
+    }
     let bytes = fs::read(&c.path).ok()?;
     if !same_file_identity(&c.path, c) {
         return None;
@@ -1990,6 +2000,29 @@ mod tests {
         other_m["vehicles"][2]["shipId"] = serde_json::json!(4242424242u64);
         let v_m = roster_from_raw(Path::new("u"), &other_m);
         assert!(build(&v_m, &malformed).is_some());
+        // A malformed replay-side version disables the rule as well (the
+        // builder's own client_version filter only rejects empty/overlong/
+        // control-char strings, so a malformed-but-clean string reaches here).
+        let mut other_v = r.clone();
+        other_v["vehicles"][2]["shipId"] = serde_json::json!(4242424242u64);
+        let v_v = roster_from_raw(Path::new("u"), &other_v);
+        assert!(
+            build_summary(
+                &other_v,
+                &rs.to_string(),
+                &v_v,
+                &"b".repeat(64),
+                "2026-12-24T07:51:03Z",
+                "asia",
+                "0.6.14",
+                Some("not-a-version"),
+                None,
+                Some(321),
+                &facts(),
+            )
+            .is_some(),
+            "a malformed replay version must not enable the test-ship rule"
+        );
         // A table snapshotted for ANOTHER client version is not trusted to
         // judge hulls (after a patch every new ship would look "unknown").
         let mut stale = facts();
@@ -2832,6 +2865,7 @@ mod tests {
             seeded_before: Some(cutoff - 24 * 3600),
         };
         READS.store(0, std::sync::atomic::Ordering::SeqCst);
+        READ_PATHS.lock().unwrap_or_else(|p| p.into_inner()).clear();
         scan_once_in(
             &dir.0,
             &mut ledger,
@@ -2846,6 +2880,15 @@ mod tests {
             READS.load(std::sync::atomic::Ordering::SeqCst),
             1,
             "only the post-cutoff replay is read"
+        );
+        let read: Vec<String> = READ_PATHS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        assert!(
+            read.iter().any(|n| n == "20261224_235959_B.wowsreplay"),
+            "the post-cutoff replay is the one read: {read:?}"
+        );
+        assert!(
+            !read.iter().any(|n| n == "20261220_000000_A.wowsreplay"),
+            "the pre-cutoff replay is never read: {read:?}"
         );
         assert!(ledger.is_seen(&old_id), "pre-cutoff replay is history");
         assert!(
