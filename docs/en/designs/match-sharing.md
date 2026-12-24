@@ -83,8 +83,12 @@ from it.
   container is final. Nothing is sent while a battle is in progress.
 - Scope: player-versus-player battles only (random, ranked, clan), recorded by
   an account bound on this machine. Co-op, operations, training rooms, bots
-  and test ships (a hull the local ship table does not know) are never
-  reported; an imported replay of someone else's battle is never reported.
+  and an imported replay of someone else's battle are never reported. Test
+  ships are skipped while the local ship table is known to match the replay's
+  client version (major.minor): the table is a by-hand-refreshed snapshot, so
+  after a game patch the exclusion switches off until it is refreshed rather
+  than dropping every battle with a newly released ship, and a micropatch that
+  adds ships within the same major.minor is not detected.
 - Replays must be enabled in the game — the summary is derived from the
   replay container. Without a replay there is simply nothing to report.
 - Declining or revoking never disables a feature: lookups still work through

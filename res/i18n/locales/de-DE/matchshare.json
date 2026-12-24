@@ -7,7 +7,7 @@
   "shared2": "Die Karrierezusammenfassung jedes Spielers (Gefechte, Siege, PR, durchschnittlicher Schaden) und die Zahlen dieses Gefechts (Schaden, Abschüsse, Basis-XP, Überleben).",
   "notSharedTitle": "Was niemals geteilt wird",
   "notShared": "Die Replay-Datei, Schiffspositionen oder Spuren, Zielen und Schießen, Torpedos, Verbrauchsmaterial und Ausrüstungen, der Chat, die Kamera sowie IP- oder Gerätekennungen.",
-  "timing": "Wird erst nach dem Ende des Gefechts aus dem Replay-Container erstellt; während eines Gefechts wird nichts gesendet. Nur Spieler-gegen-Spieler-Gefechte (Zufall, Ranglisten, Clan). Replays müssen im Spiel aktiviert sein. Bot-gefüllte Gefechte und Testschiffe werden niemals gemeldet.",
+  "timing": "Wird erst nach Gefechtsende aus dem Replay-Container erzeugt; während eines Gefechts wird nichts gesendet. Nur Spieler-gegen-Spieler-Gefechte (zufällig, Ranglisten, Clan). Replay-Aufzeichnung muss im Spiel aktiviert sein. Bot-Gefechte werden nie gemeldet, und Testschiffe werden übersprungen, solange die lokale Schiffstabelle zur Spielversion passt.",
   "decline": "Ablehnen oder Widerrufen deaktiviert keine Funktion: Abfragen laufen weiter über den direkten Weg, nur langsamer.",
   "revoke": "Du kannst dies jederzeit in den Einstellungen ausschalten. Der Widerruf stoppt sofort den nächsten Upload und stellt Abfragen auf den direkten Weg zurück. Bereits gesendete Zusammenfassungen lassen sich nicht zurückrufen.",
   "toggleLabel": "Gefechtszusammenfassungen teilen und Cache-Beschleunigung nutzen",

@@ -7,7 +7,7 @@
   "shared2": "O resumo de carreira de cada jogador (batalhas, vitórias, PR, dano médio) e os números desta batalha (dano, abates, XP base, sobrevivência).",
   "notSharedTitle": "O que nunca é compartilhado",
   "notShared": "O arquivo de replay, posições ou trajetórias dos navios, mira e disparos, torpedos, consumíveis e builds, chat, câmera, e identificadores de IP ou de dispositivo.",
-  "timing": "Gerado somente depois que a batalha termina, a partir do contêiner de replay; nada é enviado durante a batalha. Somente batalhas jogador contra jogador (aleatória, ranqueada, clã). Os replays precisam estar ativados no jogo. Batalhas preenchidas por bots e navios de teste nunca são reportados.",
+  "timing": "Gerado somente após o fim da batalha, a partir do contêiner do replay; nada é enviado durante uma batalha. Apenas batalhas jogador contra jogador (aleatória, ranqueada, de clã). A gravação de replays deve estar ativada no jogo. Batalhas preenchidas por bots nunca são relatadas, e navios de teste são ignorados enquanto a tabela local de navios corresponder à versão do jogo.",
   "decline": "Recusar ou revogar não desativa nenhum recurso: as consultas ainda funcionam pela rota direta, apenas mais lentas.",
   "revoke": "Você pode desativar a qualquer momento nas Configurações. Revogar interrompe imediatamente o próximo envio e volta as consultas para a rota direta. Resumos já enviados não podem ser recuperados.",
   "toggleLabel": "Compartilhar resumos de batalha e usar a aceleração de cache",

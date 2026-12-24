@@ -7,7 +7,7 @@
   "shared2": "Each player's career summary (battles, wins, PR, average damage) and this battle's result figures (damage, kills, base XP, survival).",
   "notSharedTitle": "What is never shared",
   "notShared": "The replay file, ship positions or tracks, aiming and firing, torpedoes, consumables and builds, chat, camera, and IP or device identifiers.",
-  "timing": "Built only after the battle has ended, from the replay container; nothing is sent during a battle. Player-versus-player battles only (random, ranked, clan). Replays must be enabled in the game. Bot-filled battles and test ships are never reported.",
+  "timing": "Built only after the battle has ended, from the replay container; nothing is sent during a battle. Player-versus-player battles only (random, ranked, clan). Replays must be enabled in the game. Bot-filled battles are never reported, and test ships are skipped while the local ship table matches the game version.",
   "decline": "Declining or revoking does not disable any feature: stats lookups still work through the direct route, just slower.",
   "revoke": "You can turn this off at any time in Settings. Revoking stops the next upload immediately and switches lookups back to the direct route. Summaries already sent cannot be recalled.",
   "toggleLabel": "Share match summaries and use cache acceleration",

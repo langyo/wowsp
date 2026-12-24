@@ -35,13 +35,14 @@
 //! (len, mtime) → id cache avoids re-hashing an unchanged file in-session.
 //! Delivery outcomes are classified with a dirty flag (`DeliveryStep`),
 //! so an aged entry removed or a queue cleared by revocation is persisted
-//! even when no HTTP status came back.//!
+//! even when no HTTP status came back.
+//!
 //! # History cutoff
 //!
 //! A seeding tick records `seededBefore = now`. Any replay whose mtime is at
 //! or before that instant is history and is only ever marked seen — including
-//! one that settled less than `SETTLE_AGE` before the grant (too fresh for the
-//! seeding pass to list). Known edges, all fail-safe or negligible: a replay
+//! one that settled less than `SETTLE_AGE` before the seeding tick (too fresh
+//! for the seeding pass to list). Known edges, all fail-safe or negligible: a replay
 //! finalised between the grant and the first ON tick (≤ 45 s) counts as
 //! history and is not reported; a system-clock step backwards larger than the
 //! battle-end→grant gap makes a pre-grant replay look newer than the cutoff
@@ -103,6 +104,14 @@ impl DigestEntry {
     }
 }
 type DigestCache = HashMap<PathBuf, DigestEntry>;
+/// The boxed future a summary sender returns (owns its bytes, `'static`).
+type BoxSendFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Result<u16>> + Send>>;
+fn boxed<F>(fut: F) -> BoxSendFuture
+where
+    F: std::future::Future<Output = Result<u16>> + Send + 'static,
+{
+    Box::pin(fut)
+}
 static DIGESTS: std::sync::Mutex<Option<DigestCache>> = std::sync::Mutex::new(None);
 fn take_digest_cache() -> DigestCache {
     DIGESTS
@@ -150,10 +159,14 @@ fn digest_of(c: &Candidate, cache: &mut DigestCache) -> Result<String> {
     Ok(id)
 }
 /// Read a candidate's bytes after confirming its identity has not changed.
+#[cfg(test)]
+static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 fn read_verified(c: &Candidate) -> Option<Vec<u8>> {
     if !same_file_identity(&c.path, c) || c.len > MAX_FILE_BYTES {
         return None;
     }
+    #[cfg(test)]
+    READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let bytes = fs::read(&c.path).ok()?;
     if !same_file_identity(&c.path, c) {
         return None;
@@ -428,11 +441,7 @@ pub(crate) async fn deliver_pending<F>(
     send: F,
 ) -> DeliveryStep
 where
-    F: for<'a> FnOnce(
-        &'a [u8],
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<u16>> + Send + 'a>,
-    >,
+    F: FnOnce(&[u8]) -> BoxSendFuture,
 {
     let (body, dirty) = pick_due(ledger, now, gate);
     let Some(body) = body else {
@@ -543,8 +552,10 @@ impl ShipFacts {
 /// too. Enforcing it against a stale table would silently drop every battle
 /// with a new ship — forever — so it applies only when the table's version
 /// equals the replay's `clientVersionFromExe` (major.minor compared; a
-/// missing version on either side disables the rule, leaving tier/class null
-/// for the unknown hull as before).
+/// missing or malformed version on either side disables the rule, leaving
+/// tier/class null for the unknown hull as before). A micropatch that adds
+/// ships within the same major.minor is not detected: those battles are
+/// skipped until the table is refreshed by hand.
 fn test_ship_in_roster(
     facts: &ShipFacts,
     vehicles: &[VehicleEntry],
@@ -559,7 +570,10 @@ fn test_ship_in_roster(
         let minor = it.next()??;
         Some((major, minor))
     };
-    if minor_key(table) != minor_key(replay) || facts.ships.is_empty() {
+    let (Some(table_key), Some(replay_key)) = (minor_key(table), minor_key(replay)) else {
+        return false;
+    };
+    if table_key != replay_key || facts.ships.is_empty() {
         return false;
     }
     vehicles
@@ -733,10 +747,12 @@ fn build_summary(
     if !valid_id(content_id) {
         return None;
     }
-    // Test ships are never reported (contract section 4): a roster ship that
-    // the local ship table does not know is an unreleased/test hull. Only
-    // enforced when the table is loaded (non-empty) — an install without the
-    // encyclopedia must not silently stop reporting every battle.
+    // Test ships: a roster ship the local ship table does not know is treated as
+    // an unreleased/test hull — but only while that table is known to match the
+    // replay's client version (major.minor). The table is a by-hand-refreshed
+    // snapshot, so after a game patch the rule switches OFF rather than dropping
+    // every battle with a newly released ship; a micropatch that adds ships
+    // within the same major.minor is not covered until the table is refreshed.
     if test_ship_in_roster(facts, vehicles, client_version) {
         return None;
     }
@@ -973,31 +989,22 @@ fn sha256_file(path: &Path) -> Result<String> {
 /// folder of an unscanned install, the managed mobile dir). The owner is
 /// only ever informational — ownership of a battle comes from the recorder's
 /// account matching `accounts.json`, never from which folder it sits in.
-fn replay_directories(_app_data: &Path) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = super::game_context::replay_roots()
+fn replay_directories() -> Vec<PathBuf> {
+    // `replay_roots()` already merges the detected installs' dirs, the
+    // env-pinned / default roots AND the user's persisted replay dirs (deduped
+    // by overlap) — the owner is only informational here.
+    super::game_context::replay_roots()
         .into_iter()
         .map(|(dir, _owner)| dir)
-        .collect();
-    if let Ok(dir) = crate::paths::data_dir() {
-        for dir in super::game_config::persisted_replay_dirs(&dir) {
-            let path = PathBuf::from(dir);
-            if !roots
-                .iter()
-                .any(|existing| super::game_context::replay_roots_overlap(existing, &path))
-            {
-                roots.push(path);
-            }
-        }
-    }
-    roots
+        .collect()
 }
 struct Candidate {
     path: PathBuf,
     mtime: SystemTime,
     len: u64,
 }
-fn eligible_replays(app_data: &Path, now: SystemTime) -> Vec<Candidate> {
-    eligible_replays_from(&replay_directories(app_data), now)
+fn eligible_replays(now: SystemTime) -> Vec<Candidate> {
+    eligible_replays_from(&replay_directories(), now)
 }
 /// The listing core over explicit roots (pure, hermetic for tests: the gate
 /// transition test drives it with its own temp dir instead of the machine's
@@ -1162,7 +1169,7 @@ fn scan_once_in(
     }
     let candidates = match roots {
         Some(roots) => eligible_replays_from(roots, SystemTime::now()),
-        None => eligible_replays(app_data, SystemTime::now()),
+        None => eligible_replays(SystemTime::now()),
     };
     // A tick that finds the gate ON while the previous observation was not
     // ON is the first tick after consent: whatever is already settled on disk
@@ -1398,10 +1405,9 @@ fn scan_once_in(
 
 /// Boxed adapter of [`post_summary`] for [`deliver_pending`]'s higher-ranked
 /// sender bound (a plain `async fn` item cannot satisfy the HRTB directly).
-fn post_summary_boxed<'a>(
-    body: &'a [u8],
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u16>> + Send + 'a>> {
-    Box::pin(post_summary(body))
+fn post_summary_boxed(body: &[u8]) -> BoxSendFuture {
+    let body = body.to_vec();
+    boxed(async move { post_summary(&body).await })
 }
 async fn post_summary(body: &[u8]) -> Result<u16> {
     let pair = super::network::HttpPair::build(|b| b.timeout(REQUEST_TIMEOUT))?;
@@ -1469,12 +1475,33 @@ async fn tick_once() {
     let Ok(dir) = appdata::appdata_dir_path() else {
         return;
     };
-    if !super::match_sharing::upload_allowed() {
+    tick_once_with(
+        &dir,
+        super::match_sharing::upload_allowed,
+        true,
+        Some(post_summary_boxed),
+    )
+    .await;
+}
+/// The poller pass over an explicit data dir with an injected gate, an
+/// optional scan and an optional sender: the production entry point calls it
+/// with the real app-data dir, the fresh disk gate, the scan on and the real
+/// sender; tests drive the SAME save paths with a temp dir and a stub sender.
+async fn tick_once_with<F>(
+    dir: &Path,
+    gate: impl Fn() -> bool + Copy + Send + 'static,
+    scan: bool,
+    sender: Option<F>,
+) where
+    F: FnOnce(&[u8]) -> BoxSendFuture,
+{
+    let mut sender = sender;
+    if !gate() {
         // The fresh disk gate says the consent is not current. A pending body
         // is dropped (not marked seen): after a re-grant the replay is still
         // on disk as a settled candidate, but the gate_on=false observation
         // below makes the next ON tick seed it as seen instead of uploading it.
-        let Ok(Some(mut ledger)) = Ledger::load(&dir) else {
+        let Ok(Some(mut ledger)) = Ledger::load(dir) else {
             return;
         };
         let mut dirty = false;
@@ -1487,11 +1514,11 @@ async fn tick_once() {
             dirty = true;
         }
         if dirty {
-            let _ = delta_save(&dir, ledger, "consent not current");
+            let _ = delta_save(dir, ledger, "consent not current");
         }
         return;
     }
-    let loaded = match Ledger::load(&dir) {
+    let loaded = match Ledger::load(dir) {
         Ok(v) => v,
         Err(error) => {
             // A ledger we cannot parse is started FRESH (the old file is
@@ -1505,49 +1532,51 @@ async fn tick_once() {
         version: LEDGER_VERSION,
         ..Default::default()
     });
-    let app_version = env!("CARGO_PKG_VERSION").to_string();
-    let data = dir.clone();
-    let mut deltas = take_digest_cache();
-    if let Ok(Err(error)) = tokio::task::spawn_blocking(move || -> Result<()> {
-        let facts = load_ship_facts(&data);
-        let result = scan_once(
-            &data,
-            &mut ledger,
-            &mut deltas,
-            super::match_sharing::upload_allowed,
-            &app_version,
-            &facts,
-        );
-        put_digest_cache(deltas);
-        result
-    })
-    .await
-    {
-        tracing::warn!(%error, "{}: scan/save failed", LABEL);
+    // The scan needs the REAL replay roots and the digest cache; tests that
+    // only exercise delivery skip it.
+    if scan {
+        let app_version = env!("CARGO_PKG_VERSION").to_string();
+        let data = dir.to_path_buf();
+        let mut deltas = take_digest_cache();
+        let gate_for_scan = gate;
+        if let Ok(Err(error)) = tokio::task::spawn_blocking(move || -> Result<()> {
+            let facts = load_ship_facts(&data);
+            let result = scan_once(
+                &data,
+                &mut ledger,
+                &mut deltas,
+                gate_for_scan,
+                &app_version,
+                &facts,
+            );
+            put_digest_cache(deltas);
+            result
+        })
+        .await
+        {
+            tracing::warn!(%error, "{}: scan/save failed", LABEL);
+        }
     }
-    let Ok(Some(mut next)) = Ledger::load(&dir) else {
+    let Ok(Some(mut next)) = Ledger::load(dir) else {
         return;
     };
     // Delivery: the fresh gate is re-checked right before the POST; each attempt
     // is awaited inside deliver_pending (never block_on). A dirty ledger is
     // saved even when the step produced no Delivery (aged removal, revocation).
     for _attempt in 0..DELIVERY_BUDGET_PER_TICK {
-        let step = deliver_pending(
-            &mut next,
-            now_secs(),
-            super::match_sharing::upload_allowed,
-            post_summary_boxed,
-        )
-        .await;
+        let Some(send) = sender.take() else {
+            break;
+        };
+        let step = deliver_pending(&mut next, now_secs(), gate, send).await;
         if step.dirty {
-            let _ = delta_save(&dir, next, "delivery");
+            let _ = delta_save(dir, next, "delivery");
         }
         // Continue only while a delivery actually produced an outcome; an
         // idle/blocked step ends the pass.
         if step.outcome.is_none() {
             break;
         }
-        let Ok(Some(reloaded)) = Ledger::load(&dir) else {
+        let Ok(Some(reloaded)) = Ledger::load(dir) else {
             break;
         };
         next = reloaded;
@@ -2302,11 +2331,6 @@ mod tests {
     /// The first tick after consent seeds every settled replay (seen) and
     /// uploads nothing; another ON tick does not re-seed; an OFF tick records
     /// gate_on=false and clears pending; the next ON tick seeds again.
-    /// The first tick after consent seeds every settled replay (seen) and
-    /// uploads nothing; another ON tick does not re-seed; an OFF tick records
-    /// gate_on=false and clears pending; the next ON tick seeds again — so a
-    /// replay that settled while consent was off is NEVER uploaded afterwards.
-    /// Hermetic: the scan runs over this test's own temp replay root.
     #[test]
     fn gate_on_transitions_seed_instead_of_backfilling() {
         let dir = TempDir::new("gateon");
@@ -2397,8 +2421,8 @@ mod tests {
         assert!(disk.is_seen(&settled_id));
         // A replay that settled just before the re-grant was too fresh for the
         // seeding pass to list; the history cutoff must still make it history
-        // on the next ON tick (marked seen, never queued). Simulate it by
-        // backdating past the settle age but BEFORE the cutoff just recorded.
+        // on the next ON tick (marked seen, never queued). It is backdated
+        // past the settle age but BEFORE the cutoff just recorded.
         let fresh_at_grant = dir.0.join("20261224_070500_Y.wowsreplay");
         fs::write(&fresh_at_grant, b"settled-just-before-regrant").unwrap(); // The file must count as settled for the listing (30 s), so backdate
         // it past the settle age but BEFORE the cutoff just recorded.
@@ -2481,7 +2505,7 @@ mod tests {
             RETRY_AGE_SECS + 1,
             || true,
             move |_| {
-                Box::pin(async move {
+                boxed(async move {
                     called_flag.store(true, std::sync::atomic::Ordering::SeqCst);
                     Ok::<u16, anyhow::Error>(200)
                 })
@@ -2511,7 +2535,7 @@ mod tests {
                 10,
                 || true,
                 |_body| {
-                    Box::pin(async {
+                    boxed(async {
                         tokio::task::yield_now().await;
                         Ok::<u16, anyhow::Error>(200)
                     })
@@ -2533,7 +2557,7 @@ mod tests {
             &mut ledger,
             9,
             || true,
-            |_| Box::pin(async { Err::<u16, anyhow::Error>(anyhow!("offline")) }),
+            |_| boxed(async { Err::<u16, anyhow::Error>(anyhow!("offline")) }),
         )
         .await;
         assert_eq!(step.outcome, Some(Delivery::Retry));
@@ -2544,7 +2568,7 @@ mod tests {
             &mut ledger,
             100,
             || true,
-            |_| Box::pin(async { Ok::<u16, anyhow::Error>(400) }),
+            |_| boxed(async { Ok::<u16, anyhow::Error>(400) }),
         )
         .await;
         assert_eq!(step.outcome, Some(Delivery::Drop));
@@ -2562,7 +2586,7 @@ mod tests {
             5,
             || false,
             move |_| {
-                Box::pin(async move {
+                boxed(async move {
                     sent_flag.store(true, std::sync::atomic::Ordering::SeqCst);
                     Ok::<u16, anyhow::Error>(200)
                 })
@@ -2618,5 +2642,201 @@ mod tests {
         };
         let third = digest_of(&c2, &mut cache).unwrap();
         assert_ne!(first, third);
+    }
+    // ── poller-pass and listing regressions (mutation round) ───────────────
+    type TestSender = fn(&[u8]) -> BoxSendFuture;
+    fn stub_sender(status: u16) -> impl Fn(&[u8]) -> BoxSendFuture {
+        move |_body: &[u8]| boxed(async move { Ok::<u16, anyhow::Error>(status) })
+    }
+    /// The REAL poller pass persists an aged-entry removal even though no
+    /// Delivery came back — the original wedge (removal never saved, scan
+    /// early-returns on a non-empty pending forever) must not return.
+    #[tokio::test]
+    async fn tick_persists_aged_removal_and_gate_off_state() {
+        let dir = TempDir::new("tick-aged");
+        let (_, bytes) = sample_bytes();
+        let ledger = fresh_ledger(vec![Pending {
+            content_id: "a".repeat(64),
+            body: String::from_utf8(bytes).unwrap(),
+            created_at: now_secs().saturating_sub(RETRY_AGE_SECS + 60),
+            attempts: 0,
+            next_attempt_at: 0,
+        }]);
+        ledger.save(&dir.0).unwrap();
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = called.clone();
+        tick_once_with(
+            &dir.0,
+            || true,
+            false,
+            Some(move |_b: &[u8]| {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                boxed(async { Ok::<u16, anyhow::Error>(200) })
+            }),
+        )
+        .await;
+        assert!(
+            !called.load(std::sync::atomic::Ordering::SeqCst),
+            "an aged entry is never sent"
+        );
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert!(disk.pending.is_empty(), "the removal reached disk");
+        // Gate off: pending cleared and gate_on=false persisted by the tick.
+        let mut again = fresh_ledger(vec![pending_one()]);
+        again.gate_on = Some(true);
+        again.save(&dir.0).unwrap();
+        tick_once_with(&dir.0, || false, false, None::<TestSender>).await;
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert!(disk.pending.is_empty());
+        assert_eq!(disk.gate_on, Some(false));
+    }
+    /// A successful delivery is persisted by the pass (pending removed, id seen).
+    #[tokio::test]
+    async fn tick_persists_a_successful_delivery() {
+        let dir = TempDir::new("tick-ok");
+        let (_, bytes) = sample_bytes();
+        let id = wire_parse(&bytes).unwrap().battle.content_id.clone();
+        fresh_ledger(vec![Pending {
+            content_id: id.clone(),
+            body: String::from_utf8(bytes).unwrap(),
+            created_at: now_secs(),
+            attempts: 0,
+            next_attempt_at: 0,
+        }])
+        .save(&dir.0)
+        .unwrap();
+        tick_once_with(&dir.0, || true, false, Some(stub_sender(200))).await;
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert!(disk.pending.is_empty());
+        assert!(disk.is_seen(&id));
+    }
+    /// The listing window: settled (≥ SETTLE_AGE) and within 7 days. An
+    /// 8-day-old replay is never listed (history), a fresh one is not either.
+    #[test]
+    fn listing_window_excludes_old_and_fresh_replays() {
+        let dir = TempDir::new("window");
+        let write_at = |name: &str, age: Duration| {
+            let p = dir.0.join(name);
+            fs::write(&p, b"x").unwrap();
+            let h = fs::File::options().write(true).open(&p).unwrap();
+            h.set_modified(SystemTime::now() - age).unwrap();
+        };
+        write_at("old.wowsreplay", Duration::from_secs(8 * 24 * 3600));
+        write_at("edge.wowsreplay", RETRY_AGE_SPAN + Duration::from_secs(600));
+        write_at("recent.wowsreplay", Duration::from_secs(2 * 24 * 3600));
+        write_at("fresh.wowsreplay", Duration::from_secs(5));
+        write_at("settled.wowsreplay", Duration::from_secs(120));
+        let now = SystemTime::now();
+        let listed = eligible_replays_from(std::slice::from_ref(&dir.0), now);
+        let names: Vec<String> = listed
+            .iter()
+            .map(|c| c.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(!names.iter().any(|n| n == "old.wowsreplay"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "edge.wowsreplay"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "fresh.wowsreplay"), "{names:?}");
+        assert!(names.iter().any(|n| n == "recent.wowsreplay"), "{names:?}");
+        assert!(names.iter().any(|n| n == "settled.wowsreplay"), "{names:?}");
+    }
+    /// The history cutoff predicate: mtime at/before the cutoff is history,
+    /// later is not — and a history candidate is never READ (the read counter
+    /// stays zero), so no stale or pre-grant replay can be enqueued.
+    #[test]
+    fn history_cutoff_marks_without_reading_and_later_replays_are_not_history() {
+        let dir = TempDir::new("cutoff");
+        let facts = facts();
+        let mut digests = HashMap::new();
+        let cutoff = now_secs();
+        let write_at = |name: &str, age: Duration| -> PathBuf {
+            let p = dir.0.join(name);
+            fs::write(&p, b"junk-replay").unwrap();
+            let h = fs::File::options().write(true).open(&p).unwrap();
+            h.set_modified(SystemTime::now() - age).unwrap();
+            p
+        };
+        let old = write_at(
+            "20261220_000000_A.wowsreplay",
+            Duration::from_secs(3 * 24 * 3600),
+        );
+        let new = write_at("20261224_235959_B.wowsreplay", Duration::from_secs(120));
+        let id_of = |p: &Path| {
+            let m = fs::metadata(p).unwrap();
+            let mut scratch = HashMap::new();
+            digest_of(
+                &Candidate {
+                    path: p.to_path_buf(),
+                    mtime: m.modified().unwrap(),
+                    len: m.len(),
+                },
+                &mut scratch,
+            )
+            .unwrap()
+        };
+        let old_id = id_of(&old);
+        let new_id = id_of(&new);
+        let mut ledger = Ledger {
+            version: LEDGER_VERSION,
+            seen: vec![],
+            pending: vec![],
+            gate_on: Some(true),
+            seeded_before: Some(cutoff - 24 * 3600),
+        };
+        READS.store(0, std::sync::atomic::Ordering::SeqCst);
+        scan_once_in(
+            &dir.0,
+            &mut ledger,
+            &mut digests,
+            || true,
+            "0.6.14",
+            &facts,
+            Some(std::slice::from_ref(&dir.0)),
+        )
+        .unwrap();
+        assert_eq!(
+            READS.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "only the post-cutoff replay is read"
+        );
+        assert!(ledger.is_seen(&old_id), "pre-cutoff replay is history");
+        assert!(
+            ledger.is_seen(&new_id),
+            "the post-cutoff (junk) replay was scanned, then marked seen as undecodable"
+        );
+        assert!(ledger.pending.is_empty());
+    }
+    /// Stale-version pending bodies are dropped individually (consent version
+    /// check) and so are bodies whose contentId disagrees with their entry.
+    #[test]
+    fn stale_version_and_mismatched_content_id_pending_entries_are_dropped() {
+        let dir = TempDir::new("stale2");
+        let (_, bytes) = sample_bytes();
+        let body = String::from_utf8(bytes).unwrap();
+        let good_id = wire_parse(body.as_bytes())
+            .unwrap()
+            .battle
+            .content_id
+            .clone();
+        // (a) same contentId, consentVersion 0 → the version check must drop it.
+        let mut stale: serde_json::Value = serde_json::from_str(&body).unwrap();
+        stale["consentVersion"] = serde_json::json!(0);
+        let doc = serde_json::json!({
+            "version": LEDGER_VERSION, "seen": [],
+            "pending": [{"contentId": good_id, "body": stale.to_string(), "createdAt": 1, "attempts": 0, "nextAttemptAt": 1}]
+        });
+        appdata::write_json_in(&dir.0, LEDGER_FILE, &doc.to_string()).unwrap();
+        assert!(
+            Ledger::load(&dir.0).unwrap().unwrap().pending.is_empty(),
+            "stale consent version dropped"
+        );
+        // (b) current consentVersion, entry contentId != body contentId → dropped.
+        let doc = serde_json::json!({
+            "version": LEDGER_VERSION, "seen": [],
+            "pending": [{"contentId": "f".repeat(64), "body": body, "createdAt": 1, "attempts": 0, "nextAttemptAt": 1}]
+        });
+        appdata::write_json_in(&dir.0, LEDGER_FILE, &doc.to_string()).unwrap();
+        assert!(
+            Ledger::load(&dir.0).unwrap().unwrap().pending.is_empty(),
+            "mismatched contentId dropped"
+        );
     }
 }

@@ -24,8 +24,9 @@
 | `match-sharing.json`（应用数据目录） | Rust，`commands/match_sharing.rs` | 同意本身：`consentVersion`、`acceptedAt`、`revokedAt` |
 
 Rust 记录是所有门控的唯一事实来源。缓存查询路径
-（`commands/upstream_health.rs::stats_cache_lookup_target`）与上传器（其新鲜读盘的对应函数为
-`upload_allowed()`）都读取同意门，仅当
+（`commands/upstream_health.rs::stats_cache_lookup_target`）与后台 peer 自动发现读取
+`match_sharing::cache_allowed()`；上传器读取其新鲜读盘的对应函数 `upload_allowed()`。
+二者仅在
 `consentVersion == MATCH_SHARING_CURRENT_VERSION`（当前为 1）时为真。
 webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记录。
 `network-config.toml` 里的 `statsCacheEnabled` 保持原义——玩家对网格的
@@ -72,8 +73,10 @@ webui 通过 `match_sharing_get` / `match_sharing_set_consent` 镜像这份记�
 - 时机：只有在对局结束、录像容器定稿之后才生成摘要。对局进行中不发
   送任何内容。
 - 范围：仅玩家对玩家对局（随机、排位、军团战），且由本机已绑定的账号录制。
-  人机、行动、训练房、机器人与测试船（本地舰船表中不存在的舰船）永不上报；
-  导入的他人对局也永不上报。
+  人机、行动、训练房、机器人，以及导入的他人对局，永不上报。测试船仅在本地
+  舰船表与录像客户端版本（主.次）一致时才被跳过：该表是手动刷新的快照，
+  游戏更新后这条排除会先关闭，等待刷新，而不是把每盘含新船的对局全部丢弃；
+  同一主.次版本内新增舰船的小补丁无法识别。
 - 游戏内必须开启录像——摘要派生自录像容器。没有录像就没有可上报的
   内容。
 - 拒绝或撤回绝不关闭任何功能：查询仍经代理 → 直连链路工作，实时

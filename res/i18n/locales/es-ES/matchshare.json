@@ -7,7 +7,7 @@
   "shared2": "El resumen de carrera de cada jugador (batallas, victorias, PR, daño medio) y las cifras de esta partida (daño, derribos, EXP base, supervivencia).",
   "notSharedTitle": "Qué no se comparte nunca",
   "notShared": "El archivo de repetición, las posiciones o trayectorias de los barcos, la puntería y los disparos, los torpedos, los consumibles y las configuraciones, el chat, la cámara y los identificadores de IP o de dispositivo.",
-  "timing": "Se genera solo después de que termine la partida, a partir del contenedor de repetición; no se envía nada durante la partida. Solo partidas jugador contra jugador (aleatoria, clasificatoria, clan). Las repeticiones deben estar activadas en el juego. Las partidas con bots y los barcos de prueba nunca se informan.",
+  "timing": "Se genera solo cuando termina la batalla, a partir del contenedor de la repetición; no se envía nada durante una batalla. Solo batallas jugador contra jugador (aleatoria, clasificatoria, de clan). La grabación de repeticiones debe estar activada en el juego. Las batallas llenas de bots nunca se comunican, y los barcos de prueba se omiten mientras la tabla local de barcos coincida con la versión del juego.",
   "decline": "Rechazar o revocar no desactiva ninguna función: las búsquedas siguen funcionando por la ruta directa, solo que más despacio.",
   "revoke": "Puedes desactivarlo en cualquier momento en Ajustes. Revocar detiene de inmediato el siguiente envío y devuelve las búsquedas a la ruta directa. Los resúmenes ya enviados no se pueden recuperar.",
   "toggleLabel": "Compartir resúmenes de partida y usar la aceleración de caché",
