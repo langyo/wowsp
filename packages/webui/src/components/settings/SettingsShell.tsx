@@ -51,8 +51,8 @@ export interface SettingsRailGroup {
  * Behavior mirrors the upstream body one-to-one (controlled/unbound
  * section state, immediate watch so a deep-linked opening section wins
  * over the first entry, disabled entries render but cannot activate) so
- * swapping this in for HkSettingsBody changes nothing but the rail's
- * grouping.
+ * swapping this in for HkSettingsBody changes only the rail's grouping
+ * and which edge indicator it opts into (below).
  *
  * Two opening affordances ride on the switch-restart contract: a
  * one-shot `focusAnchor` glides the pane onto a requested card instead
@@ -76,11 +76,16 @@ export interface SettingsRailGroup {
  * library. The rail+pane BEM classes stay on the hosts so every shell
  * selector (here, the modal's and the page's) keeps working unchanged.
  *
- * The rail carries hikari's own selectionHint prop (adopted from the
- * app-local twin once 0.55.229 shipped it upstream): with a long grouped
- * section list, an active section scrolled out of the rail's band lights
- * a primary-color gradient at the edge it lies beyond, so "where did the
- * selection go" never hides behind the fold — painter and feather
+ * The rail opts into hikari's overflowGlow: the grouped section list is
+ * taller than the shell's band, so the shared <HkEdgeGlow> painter marks
+ * every edge where sensed overflow still hides rows — bottom at the top
+ * of the list, both mid-scroll, top once the end is reached — with the
+ * primary-color gradient. It replaces the rail's old selectionHint,
+ * which only lit once the selected row had fully scrolled out (so the
+ * top band lagged behind the clip and the bottom band never lit while
+ * the selection stayed in view), while still covering "where did the
+ * selection go": a selected row beyond an edge means content hides past
+ * that edge, so that band lights by construction. Painter and feather
  * contract live in the library.
  *
  * Phone anatomy (hikari's 2026-10-28 upstream direction, ported here):
@@ -391,12 +396,13 @@ export const SettingsShell = defineComponent({
             />
           </div>
         ) : (
-          /* Desktop keeps the grouped rail exactly as it was. */
+          /* Desktop keeps the grouped rail; overflowGlow marks the edges
+             whose hidden rows the rail's fixed band clips. */
           <HkScrollContainer
             as="nav"
             class="hk-settings__rail"
             ref={railRef}
-            selectionHint
+            overflowGlow
             aria-label={props.navLabel}
           >
             {props.groups.map((group) => (

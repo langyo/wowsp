@@ -1,29 +1,23 @@
 /**
- * Probe for the settings rail's selection edge hint under hikari's own
- * `selectionHint` prop (adopted from the retired app-local twin once
- * 0.55.229 shipped the capability upstream): the installed container
- * mirrors the sensed state as `data-selection-beyond` on its ROOT — the
- * positioned non-scrolling box the library's painter draws on — so the
- * app only passes the prop. The structural pins keep the two things the
- * shell relies on: the mirror lands on the rail root (never on the
- * scrolling viewport the sensor reads through), and the pane container,
- * which passes no prop, stays silent.
+ * Probe for the settings rail's overflow edge indicator under hikari's
+ * own `overflowGlow` prop: the long grouped rail is clipped by the
+ * shell's fixed band, and the installed container mounts the shared
+ * <HkEdgeGlow> painter on every physical edge where sensed overflow
+ * still hides rows. The rail used to opt into `selectionHint` instead,
+ * which only lit once the selected row had fully left the band — the
+ * top band lagged behind the clip and the bottom band never lit while
+ * the selection stayed in view. This pins the overflow semantics the
+ * rail now relies on: bottom at the top of the list, both mid-scroll,
+ * top at the end, none once everything fits, and only the rail opts in
+ * (the pane container passes no prop).
  *
- * happy-dom performs no layout, so the mount pass's degenerate read is
- * "top": every box is zero and the selected row's zero rect sits at the
- * zero-height band's top edge (the library writes the mirror itself on
- * its first sensing pass — the twin's inert rendered "none" is gone with
- * the fallthrough binding). That value alone cannot distinguish "sensed
- * through the real viewport" from "mirrored by accident", so the probe
- * also drives a scroll on the real viewport with stubbed band geometry
- * and pins the state flip — end-to-end through the installed container's
- * exposed scroller and its scroll listener.
+ * happy-dom performs no layout, so the viewport's scroll geometry is
+ * stubbed and a real scroll event drives the installed container's own
+ * sensing pass (the same path a user scroll takes).
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-import type { Component } from "vue";
-
-import { fakeAs } from "@/test-utils/fakes";
+import { nextTick, type Component } from "vue";
 
 import SettingsShell from "./SettingsShell";
 
@@ -68,46 +62,72 @@ describe("SettingsShell", () => {
     expect(wrapper.find('[data-test="pane-language"]').exists()).toBe(true);
   });
 
-  it("mirrors the selection hint state on the rail container ROOT only", async () => {
+  it("marks the rail's hidden-content edges through overflowGlow only", async () => {
     const wrapper = mountShell();
-    // The rail HOST is the element carrying the shell BEM class AND the
-    // container base class — the positioned non-scrolling box the
-    // library paints on.
     const rail = wrapper.element.querySelector(".hk-settings__rail") as HTMLElement;
     expect(rail).toBeTruthy();
     expect(rail.classList.contains("hk-scroll-container")).toBe(true);
     expect(rail.tagName).toBe("NAV");
-    // The library mirrors the sensed state onto that root itself (its
-    // write-on-change contract); happy-dom's no-layout degenerate read
-    // is "top" (see the header note).
-    expect(rail.getAttribute("data-selection-beyond")).toBe("top");
-    const viewport = rail.querySelector(".hk-scroll-container-viewport") as HTMLElement;
+    expect(rail.getAttribute("data-overflow-glow")).toBe("true");
+    expect(rail.hasAttribute("data-selection-beyond")).toBe(false);
+    expect(rail.querySelector(".hk-edge-glow")).not.toBeNull();
+
+    const viewport = rail.querySelector(
+      ":scope > .hk-scroll-container-viewport",
+    ) as HTMLElement;
     expect(viewport).toBeTruthy();
-    // The mirror binds on the container root only — never on the
-    // scrolling viewport the sensor reads through.
-    expect(viewport.hasAttribute("data-selection-beyond")).toBe(false);
-    // ...and only the rail opts in: the pane container carries nothing.
     const pane = wrapper.element.querySelector(".hk-settings__pane") as HTMLElement;
     expect(pane.classList.contains("hk-scroll-container")).toBe(true);
-    expect(pane.hasAttribute("data-selection-beyond")).toBe(false);
+    expect(pane.hasAttribute("data-overflow-glow")).toBe(false);
+    expect(pane.querySelector(".hk-edge-glow")).toBeNull();
 
-    // End-to-end: stub the band and the active row, scroll the REAL
-    // viewport, and the mirrored state must flip on the root — the
-    // upstream sensor senses through the exposed scroller and its own
-    // scroll listener.
-    const band = { x: 0, y: 0, top: 0, bottom: 400, left: 0, right: 100, width: 100, height: 400 } as DOMRect;
-    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(band);
-    const active = rail.querySelector(".hk-settings__rail-item.is-active") as HTMLElement;
-    const below = { x: 0, y: 500, top: 500, bottom: 560, left: 0, right: 100, width: 100, height: 60 } as DOMRect;
-    vi.spyOn(active, "getBoundingClientRect").mockReturnValue(below);
-    // Only `.length` is observed by the upstream sensor; the list double
-    // carries the row rect for the index and item() readers.
-    vi.spyOn(active, "getClientRects").mockReturnValue(
-      fakeAs<DOMRectList>({ length: 1, 0: below, item: (i: number) => (i === 0 ? below : null) }),
-    );
-    viewport.dispatchEvent(new Event("scroll"));
-    await new Promise<void>((r) => requestAnimationFrame(() => r()));
-    expect(rail.getAttribute("data-selection-beyond")).toBe("bottom");
+    // Stable geometry object: the container reads these live on every
+    // sensing pass, so a state change plus a scroll event is a scroll.
+    const geom = { scrollHeight: 400, clientHeight: 400, scrollTop: 0 };
+    const desc: PropertyDescriptorMap = {};
+    for (const key of Object.keys(geom)) {
+      desc[key] = {
+        configurable: true,
+        get: () => geom[key as keyof typeof geom],
+        set: (value: number) => {
+          geom[key as keyof typeof geom] = value;
+        },
+      };
+    }
+    Object.defineProperties(viewport, desc);
+
+    const bands = () =>
+      Array.from(
+        rail.querySelectorAll<HTMLElement>(".hk-edge-glow-band"),
+        (band) => band.getAttribute("data-edge"),
+      );
+    async function sense(next: Partial<typeof geom>) {
+      Object.assign(geom, next);
+      viewport.dispatchEvent(new Event("scroll"));
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      await nextTick();
+    }
+
+    // Parked at the top of a list taller than the band: rows hide below.
+    await sense({ scrollHeight: 900, clientHeight: 400, scrollTop: 0 });
+    expect(rail.getAttribute("data-v-overflow")).toBe("end");
+    expect(bands()).toEqual(["bottom"]);
+
+    // Mid-scroll: content hides on both sides of the viewport band.
+    await sense({ scrollTop: 250 });
+    expect(rail.getAttribute("data-v-overflow")).toBe("both");
+    expect(bands()).toEqual(["top", "bottom"]);
+
+    // At the end: only the rows above stay hidden; the bottom retires.
+    await sense({ scrollTop: 500 });
+    expect(rail.getAttribute("data-v-overflow")).toBe("start");
+    expect(bands()).toEqual(["top"]);
+
+    // Content that fits again: the inert painter stays, no band lights.
+    await sense({ scrollHeight: 400, scrollTop: 0 });
+    expect(rail.getAttribute("data-v-overflow")).toBe("none");
+    expect(rail.querySelector(".hk-edge-glow")).not.toBeNull();
+    expect(bands()).toEqual([]);
     wrapper.unmount();
   });
 
