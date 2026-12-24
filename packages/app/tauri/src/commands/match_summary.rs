@@ -2764,6 +2764,66 @@ mod tests {
         );
         assert!(disk.is_seen(&first) && disk.is_seen(&second));
     }
+    /// The per-tick delivery budget is also an UPPER bound: with two more
+    /// due entries than the budget exactly the budget is sent and the rest
+    /// stay pending — and the next pass drains them.
+    #[tokio::test]
+    async fn tick_caps_deliveries_at_the_budget_per_pass() {
+        let dir = TempDir::new("tick-cap");
+        let (_, bytes) = sample_bytes();
+        let now = now_secs();
+        let total = DELIVERY_BUDGET_PER_TICK + 2;
+        let mut entries = Vec::new();
+        let mut ids = Vec::new();
+        for n in 0..total {
+            let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let id = format!("{n:064x}");
+            doc["battle"]["contentId"] = serde_json::json!(id);
+            let body = serde_json::to_vec(&doc).unwrap();
+            assert_eq!(wire_parse(&body).unwrap().battle.content_id, id);
+            ids.push(id.clone());
+            entries.push(Pending {
+                content_id: id,
+                body: String::from_utf8(body).unwrap(),
+                created_at: now,
+                attempts: 0,
+                next_attempt_at: 0,
+            });
+        }
+        fresh_ledger(entries).save(&dir.0).unwrap();
+        let sends = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sends_flag = sends.clone();
+        let sender = move |_b: &[u8]| {
+            sends_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            boxed(async { Ok::<u16, anyhow::Error>(200) })
+        };
+        tick_once_with(&dir.0, || true, false, Some(sender)).await;
+        assert_eq!(
+            sends.load(std::sync::atomic::Ordering::SeqCst),
+            DELIVERY_BUDGET_PER_TICK,
+            "exactly the budget is sent per pass"
+        );
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert_eq!(disk.pending.len(), 2, "the rest stay pending");
+        assert_eq!(disk.seen.len(), DELIVERY_BUDGET_PER_TICK);
+        // The next pass drains the remainder.
+        let sends2 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sends2_flag = sends2.clone();
+        tick_once_with(
+            &dir.0,
+            || true,
+            false,
+            Some(move |_b: &[u8]| {
+                sends2_flag.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                boxed(async { Ok::<u16, anyhow::Error>(200) })
+            }),
+        )
+        .await;
+        assert_eq!(sends2.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let disk = Ledger::load(&dir.0).unwrap().unwrap();
+        assert!(disk.pending.is_empty());
+        assert!(ids.iter().all(|id| disk.is_seen(id)));
+    }
     /// A successful delivery is persisted by the pass (pending removed, id seen).
     #[tokio::test]
     async fn tick_persists_a_successful_delivery() {

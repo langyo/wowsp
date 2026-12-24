@@ -200,12 +200,16 @@ pub(crate) fn upload_allowed() -> bool {
     let Some(dir) = record_dir() else {
         return false;
     };
+    // The read AND the cache refresh happen under the RECORD lock, so a
+    // concurrent consent write (which holds the same lock across its own
+    // read/write) can never be overwritten by a stale pre-revoke snapshot.
+    let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
     let loaded = load_in(&dir);
     let allowed = loaded
         .as_ref()
         .is_ok_and(|record| MatchSharingState::consent_enables(record.consent_version));
     if let Ok(record) = loaded {
-        *RECORD.lock().unwrap_or_else(|p| p.into_inner()) = Some(record);
+        *cache = Some(record);
     }
     allowed
 }
@@ -469,6 +473,20 @@ mod tests {
         assert!(
             upload_allowed() && cache_allowed(),
             "fresh disk current consent"
+        );
+        // Freshness over a WARM cache: the cache holds an enabled record; an
+        // on-disk revocation that nobody cached yet must still deny the
+        // upload gate (it re-reads the disk), and the fresh read also
+        // refreshes the cache — so the mesh gate follows at once instead of
+        // serving a stale enabled entry until its own next disk read.
+        persist_in(dir.path(), &record(None, None, Some(T2))).unwrap();
+        assert!(
+            !upload_allowed(),
+            "a warm cache must not hide the on-disk revocation"
+        );
+        assert!(
+            !cache_allowed(),
+            "the upload gate's fresh read refreshed the cache"
         );
     }
 }
