@@ -15,8 +15,30 @@ channel, `API_VERSION = 'API_v1.0'`). It observes the battle and hands
 everything to the WoWSP app through flat JSON files in its own directory:
 
 - roster + identity (`battle.getPlayersInfo()`, includes `realm`),
-- sink attribution (`isAlive` flips, ≤1 s, validated against the game's
-  `typeDeath` log),
+- sink attribution (`isAlive` flips, ≤1 s; the human path is validated
+  against the game's `typeDeath` log, bots ride the same record field)
+  for EVERY Tab row — bots included since the
+  2026-12-23 bot-filled-battle fix (telemetry `players` carries each
+  `isBot` / `:Name:` / scripted record with the same verdict precedence
+  as a human (a bot the entity walk alone shows rides the walk's read —
+  the records-dead build class, and any scripted-style avatar without a
+  roster record); a bot latched on the record roster whose record is
+  missing on a tick — the local death screen blanks `getPlayersInfo()`
+  for a second or two, or one record is dropped — holds its last verdict
+  instead of dropping out of the map, as does a bot whose avatar left the
+  walk with no record verdict of its own;
+  the stats roster keeps its pre-existing projection — no `:`-prefixed
+  or `isBot` rows),
+- the client's own Tab sort keys (telemetry `sortKeys`, read off the ship
+  components): the map is ADDITIVE per battle and re-probed while any
+  walk or roster name still lacks a key (bounded; a complete map costs
+  no extra walk, and the budget re-arms only when a probe keys a name
+  that had none, so a build whose coverage never completes pays one
+  probe per signature change as before), and a record whose
+  `shipParamsId` matches a keyed record borrows that key — the key
+  depends on the ship alone. Before this, a partial first probe or a
+  re-probe that lost a departed avatar dropped a side from the exact
+  client order to offline inference mid-battle,
 - live health / relation / spotting (`dataHub.getEntityCollections` +
   `entity[CC.health]`),
 - exact TAB-screen state (`input.tabModeIn/Out` SFM events) and roster
@@ -31,6 +53,11 @@ everything to the WoWSP app through flat JSON files in its own directory:
   collection counts, bounded `children`/`battleInfo` container samples,
   the roster's `prebattleIndex`, and any `team.<side>.sortedAlive` order
   the build exposes). Diagnostic only; no ordering consumer reads it.
+
+It also leaves one `panel strips put=<verdict> ally=N enemy=N barcode=B`
+python.log line per battle — the first non-empty strip-panel write
+attempt and the put's own verdict (`ok` / `no-ui` / `failed`), so a
+silent strip channel is visible in the log.
 
 The in-game reported version is pinned at `0.1.0` by owner decision;
 iteration happens in git history only.

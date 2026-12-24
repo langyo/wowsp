@@ -48,7 +48,13 @@ export interface GameProcessReport {
 export interface TelemetryPayload {
   t: number;
   battle: string;
-  players: Record<string, boolean>;
+  /** Absent on the probe's FAIL-SAFE frame (a mid-tick failure omits
+   *  the alive map rather than publishing a partial one). The quit-clear
+   *  is a PRESENT empty map — the reset. Never read the absence as a
+   *  verdict: a FRESH frame without it holds the previous state, while
+   *  staleness is decided first (a stale one releases — see
+   *  features/replay/telemetryFrameGate.ts). */
+  players?: Record<string, boolean>;
   sortKeys?: Record<string, string>;
   /** The roster's OWN record sequence (the probe's `roster_order`) —
    *  the tie base for EQUAL client sort keys (the Lesta rule); empty on

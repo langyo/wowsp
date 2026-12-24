@@ -373,8 +373,12 @@ class StubUi(object):
     census 2026-10-08) — the default passes leave it out entirely, which is
     exactly the environment that used to crash the mod at load."""
 
-    def __init__(self):
+    def __init__(self, fail_put=False):
         self.calls = 0
+        # fail_put: every data-component write RAISES (a client whose ui
+        # module rejects the component) — the put's 'failed' verdict leg.
+        self.fail_put = fail_put
+        self.last_data = None
 
     def createUiElement(self):
         self.calls += 1
@@ -382,9 +386,15 @@ class StubUi(object):
 
     def addDataComponentWithId(self, entity, key, data):
         self.calls += 1
+        if self.fail_put:
+            raise RuntimeError("ui refused the data component")
+        self.last_data = data
 
     def updateUiElementData(self, entity, data):
         self.calls += 1
+        if self.fail_put:
+            raise RuntimeError("ui refused the data component")
+        self.last_data = data
 
     def deleteUiElement(self, entity):
         self.calls += 1
@@ -410,8 +420,13 @@ class StubDataHub(object):
         self.collections = {"avatar": avatars or [], "ship": ships or []}
         self.price_mode = price_mode
         self.price_calls = {}
+        # Per-collection walk counters (the mid-battle budget pass reads
+        # the ship-collection count to pin the sort-key retry bound).
+        self.walks = {}
 
     def getEntityCollections(self, kind):
+        if kind not in PRICE_COLLECTIONS:
+            self.walks[kind] = self.walks.get(kind, 0) + 1
         if kind in PRICE_COLLECTIONS and self.price_mode is not None:
             calls = self.price_calls.get(kind, 0) + 1
             self.price_calls[kind] = calls
@@ -1037,7 +1052,7 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
              degraded=None, builds=None, allow_soft=(), prices=None,
              extra_ticks=0, with_scene_event=True,
              scene_event_delayed=False, port_ticks=0,
-             price_expected_phase=None, journal_marks=False):
+             price_expected_phase=None, journal_marks=False, mid_battle=None, ui_fail_put=False):
     label = ("encode=%s manifest=%s ui=%s cc=%s plain=%s ships=%s shipNames=%s drift=%s raw=%s aimduck=%s degraded=%s builds=%s prices=%s scene=%s"
              % ("records" if encode_records else "projection",
                 "yes" if with_manifest else "missing",
@@ -1126,6 +1141,7 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
     battle.avatar_collection = FakeRawAvatarCollection(
         dh_avatars,
         {"team.ally.sortedAlive": planted_entities})
+    hub = StubDataHub(dh_avatars, dh_ships, price_mode=prices)
     env = {
         "__builtins__": crippled_builtins(),
         "__name__": "__sandbox__",
@@ -1133,7 +1149,7 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
         "battle": battle,
         "events": events,
         "callbacks": callbacks,
-        "dataHub": StubDataHub(dh_avatars, dh_ships, price_mode=prices),
+        "dataHub": hub,
         "constants": (RaisingConstants() if raising_constants
                       else (StubConstantsNoTargetCC() if aim_duck
                             else StubConstants())),
@@ -1145,7 +1161,7 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
     # the mod at load on the real client.
     ui = None
     if with_ui:
-        ui = StubUi()
+        ui = StubUi(fail_put=ui_fail_put)
         env["ui"] = ui
     # Mirror the on-disk layout (bin/<build>/res_mods/PnFMods/<Mod>/) so
     # the plugin's relative `../../wowsp.toml` open resolves exactly like
@@ -1420,9 +1436,19 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
             failures.append("[%s] telemetry.json unreadable: %r" % (label, e))
             return
         tele_players = tele.get("players", {})
-        if set(tele_players) != expected_names:
-            failures.append("[%s] telemetry.json players mismatch: %d vs %d expected"
-                            % (label, len(tele_players), len(expected_names)))
+        # EVERY Tab row carries an alive verdict since the 2026-12-23
+        # bot-filled-battle fix: the bot record's row rides `players` too
+        # (a death the companion never learns leaves a sunk bot holding
+        # an alive Tab row all battle). The degraded-empty pass has no
+        # records (the walk-sourced session shows them to the alive map
+        # too) — the bot row is expected on every records-driven pass AND
+        # the walk-only one.
+        expected_alive = set(expected_names)
+        expected_alive.add(BOT_NAME)
+        if set(tele_players) != expected_alive:
+            failures.append("[%s] telemetry.json players mismatch: %r vs %r expected"
+                            % (label, sorted(tele_players),
+                               sorted(expected_alive)))
         if not all(v is True for v in tele_players.values()):
             failures.append("[%s] telemetry.json reports a live roster as not-alive" % label)
         self_block = tele.get("self") or {}
@@ -1626,6 +1652,31 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
         # proves the latter.
         if with_ui and (ui is None or ui.calls == 0):
             failures.append("[%s] ui was injected but the panel never wrote to it" % label)
+        # The strip panel's once-per-battle diagnostic (the 2026-12-23
+        # battle rendered no strips at all and nothing said so): the first
+        # non-empty panel write logs EXACTLY ONE line carrying the put's
+        # own verdict — `ok` with a working `ui` module, `failed` when
+        # the client's ui raises, `no-ui` on the Lesta shape (the put is a
+        # no-op and nothing may claim a write).
+        panel_lines = [ln for ln in utils.lines
+                       if "panel strips put=" in ln]
+        if with_ui and not ui_fail_put:
+            expected_line = ("panel strips put=ok ally=%d enemy=%d barcode=False"
+                             % (5 if drift_records else 6, ENEMY_COUNT + 1))
+        elif with_ui:
+            expected_line = "panel strips put=failed "
+        else:
+            expected_line = "panel strips put=no-ui "
+        if raising_constants and not with_ui:
+            # The Lesta shape: the entity walk stands down, the fold has
+            # no rows, the panel is never written — no line at all.
+            if panel_lines:
+                failures.append("[%s] a panel write was logged with the walk down: %r"
+                                % (label, panel_lines))
+        elif (len(panel_lines) != 1 or
+                expected_line not in panel_lines[0]):
+            failures.append("[%s] panel write diagnostic lines (expected one with %r): %r"
+                            % (label, expected_line, panel_lines))
 
         # `?` conversion fallbacks would mean a core conversion failed.
         joined = "\n".join(utils.lines)
@@ -1928,6 +1979,17 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
                 failures.append("[%s] journal flushed %d times inside the "
                                 "mark window (bound regression)"
                                 % (label, len(flush_calls)))
+        # The mid-battle scenario hook (the 2026-12-23 bot-filled-battle
+        # passes): a callable that mutates the live stubs AFTER every
+        # standard assertion above, drives its own ticks and appends its
+        # own findings — the quit-clear below still runs on its result.
+        if mid_battle is not None and probe is not None:
+            mid_battle({"failures": failures, "label": label,
+                        "battle": battle, "dh_avatars": dh_avatars,
+                        "dh_ships": dh_ships, "avatar_by_name": avatar_by_name,
+                        "callbacks": callbacks, "utils": utils,
+                        "probe": probe, "ui": ui, "hub": hub,
+                        "events": events, "env": env})
         # Battle quit: the quit-clear telemetry must blank EVERY keyed
         # field (players, sortKeys AND the ordering raw material —
         # rosterOrder/shipNames — plus the division bridge), so a leftover
@@ -1981,6 +2043,693 @@ def run_once(plugin_src, workdir, encode_records, with_manifest, with_ui,
                             expected_phase=price_expected_phase)
     finally:
         os.chdir(cwd)
+
+
+def _drive(ctx, ticks=1):
+    """Drive `ticks` scheduler callbacks mid-battle (each tick re-arms
+    itself); False when the scheduler stopped."""
+    callbacks = ctx["callbacks"]
+    for _ in range(ticks):
+        fn = callbacks.pending
+        callbacks.pending = None
+        if fn is None:
+            ctx["failures"].append("[%s] scheduler stopped re-arming (mid-battle)"
+                                   % ctx["label"])
+            return False
+        fn()
+    return True
+
+
+def _read_telemetry(ctx):
+    try:
+        with open("telemetry.json", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception as e:
+        ctx["failures"].append("[%s] telemetry.json unreadable mid-battle: %r"
+                               % (ctx["label"], e))
+        return {}
+
+
+def mid_battle_bot_sinks(ctx):
+    """(a) Bots in the alive map. The 2026-12-23 bot-filled random
+    battle: six sunk enemy bots held alive Tab rows all battle because
+    telemetry `players` never carried bots. The steps isolate every
+    source of a bot's verdict, mirroring the human precedence: the RECORD
+    (authoritative), the LATCH (a record flicker back to alive must not
+    revive), the record-over-walk override with its write-back into the
+    strip panel's row, the walk fallback behind its raw_isalive_seen gate
+    (no latch while record verdicts exist), and the per-name hold on a
+    tick with no record (the local death screen) — which must remember a
+    walk-dead FALSE, not merely an alive default. Run on the full-ships
+    ui pass, so it also pins that a COVERED key map costs no walk and
+    that the diagnostic fires once per battle."""
+    failures, label = ctx["failures"], ctx["label"]
+    battle, dh_avatars = ctx["battle"], ctx["dh_avatars"]
+    avatar_by_name, utils = ctx["avatar_by_name"], ctx["utils"]
+    probe, ui, hub = ctx["probe"], ctx["ui"], ctx["hub"]
+    cc = StubConstants.UiComponents
+    # 0. The bot bridge's one flag rule (shared by bot_names and
+    #    bot_roster_rows): isBot, else the three scripted-name styles.
+    rule = ctx["env"].get("record_is_bot")
+    cases = (("IDS_TextBot", {}, True), ("#Scenario", {}, True),
+             (":ColonBot", {}, True), ("PlainHuman", {}, False),
+             ("FlaggedRow", {"isBot": True}, True),
+             ("FlaggedFoe", {"isBot": False}, False))
+    if not callable(rule):
+        failures.append("[%s] record_is_bot is missing from the probe module" % label)
+    else:
+        for nm, fields, want in cases:
+            if rule(FakeRecord(name=nm, **fields), nm) is not want:
+                failures.append("[%s] record_is_bot(%r) is not %r"
+                                % (label, nm, want))
+    # 1. The RECORD says dead while the walk still reads the avatar
+    #    alive: the record is authoritative, the verdict must flip.
+    fields = dict(battle.players[300]._f)
+    fields["isAlive"] = False
+    battle.players[300] = FakeRecord(**fields)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    if players.get(BOT_NAME) is not False:
+        failures.append("[%s] a sunk bot's RECORD verdict never reached "
+                        "telemetry players: %r" % (label, players))
+    if (players.get("langyo") is not True or
+            players.get("Foe00") is not True or
+            len(players) != ROSTER_SIZE + 1):
+        failures.append("[%s] the bot row disturbed the human verdicts: %r"
+                        % (label, players))
+    if BOT_NAME not in probe.dead_latch:
+        failures.append("[%s] a sunk bot never latched" % label)
+    # 2. The record flickers back to alive for a tick — the latch holds.
+    fields["isAlive"] = True
+    battle.players[300] = FakeRecord(**fields)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(BOT_NAME) is not False:
+        failures.append("[%s] a sunk bot revived on a record flicker: %r"
+                        % (label, tele.get("players")))
+    # 3. A never-sunk bot whose WALK reads dead while its RECORD says
+    #    alive: the record supersedes the walk (telemetry True) and the
+    #    override is written back into the strip panel's row. Its
+    #    shipParamsId twins the keyed bot's, so the key map stays
+    #    covered (step 5).
+    battle.players[302] = FakeRecord(
+        name=":Walker:", accountDBID=0, realm="",
+        shipParamsId=438000000, isBot=True, teamId=2, isAlive=True)
+    walker = FakeAvatarEntity(cc, name=":Walker:",
+                              relation=StubConstants.PlayerRelation.ENEMY,
+                              alive=False, entity_id=7302, ship_slot=None)
+    dh_avatars.append(walker)
+    avatar_by_name[":Walker:"] = walker
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Walker:") is not True:
+        failures.append("[%s] the record did not supersede a dead walk "
+                        "read: %r" % (label, tele.get("players")))
+    panel = ui.last_data if ui is not None else None
+    rows = (panel or {}).get("enemy") or []
+    row = [r for r in rows if r.get("name") == ":Walker:"]
+    if not row or row[0].get("alive") is not True:
+        failures.append("[%s] the strip panel row did not take the "
+                        "record's verdict: %r" % (label, rows))
+    # 4. The WALK fallback behind its gate: a drifted ':' record with
+    #    neither isBot nor isAlive is flagged by NAME STYLE alone and
+    #    has no record verdict, so players follows the walk — and while
+    #    record verdicts exist (raw_isalive_seen) one dead read must
+    #    NOT latch it.
+    battle.players[303] = FakeRecord(
+        name=":Drifter:", accountDBID=0, realm="",
+        shipParamsId=438000000, teamId=2)
+    drifter = FakeAvatarEntity(cc, name=":Drifter:",
+                              relation=StubConstants.PlayerRelation.ENEMY,
+                              alive=False, entity_id=7303, ship_slot=None)
+    dh_avatars.append(drifter)
+    avatar_by_name[":Drifter:"] = drifter
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if ((tele.get("players") or {}).get(":Drifter:") is not False or
+            ":Drifter:" in probe.dead_latch):
+        failures.append("[%s] the walk fallback misread or latched: %r latch=%r"
+                        % (label, tele.get("players"), probe.dead_latch))
+    # 4b. The local death screen blanks getPlayersInfo for a tick or two:
+    #     every bot row must stay with its LAST verdict — the latch for
+    #     the sunk one, the REMEMBERED walk-dead False for the unlatched
+    #     drifter (a hold that merely answers alive would flip it), True
+    #     for the alive ones.
+    saved_players = battle.players
+    battle.players = {}
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        battle.players = saved_players
+    tele = _read_telemetry(ctx)
+    blank_players = tele.get("players") or {}
+    expected = {BOT_NAME: False, ":Walker:": True, ":Drifter:": False,
+                "langyo": True}
+    for name, want in expected.items():
+        if blank_players.get(name) is not want:
+            failures.append("[%s] a blank records tick flipped %s to %r "
+                            "(wanted %r): %r"
+                            % (label, name, blank_players.get(name), want,
+                               blank_players))
+    if len(blank_players) != ROSTER_SIZE + 3:
+        failures.append("[%s] a blank records tick dropped bot rows: %r"
+                        % (label, blank_players))
+    # 4c. The walk reads the drifter alive again: the verdict follows
+    #     (nothing latched it).
+    drifter._map[cc.health].isAlive = True
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Drifter:") is not True:
+        failures.append("[%s] an unlatched walk read did not recover: %r"
+                        % (label, tele.get("players")))
+    # 4d. A PARTIAL mapping: one bot's record (and, as a sunk ship tears
+    #     its entity down, its avatar) is missing for a tick while the
+    #     other records stay — the latched name list must not shrink, or
+    #     the sunk bot drops out of the alive map exactly like on a blank
+    #     tick.
+    saved_players = battle.players
+    battle.players = dict(
+        (k, v) for k, v in saved_players.items() if k != 300)
+    dh_avatars.remove(avatar_by_name[BOT_NAME])
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        battle.players = saved_players
+        dh_avatars.append(avatar_by_name[BOT_NAME])
+    tele = _read_telemetry(ctx)
+    partial_players = tele.get("players") or {}
+    if (partial_players.get(BOT_NAME) is not False or
+            len(partial_players) != ROSTER_SIZE + 3):
+        failures.append("[%s] a partial records tick dropped a sunk bot: %r"
+                        % (label, partial_players))
+    # 4e. A RECORD-ONLY bot (no avatar — a late record, or a scripted
+    #     unit the walk never shows) must survive a partial mapping too:
+    #     the additive latch keeps its name, the hold keeps its verdict.
+    #     (The additive latch itself: a replace-on-reprobe list would
+    #     drop it for the tick.)
+    battle.players[306] = FakeRecord(
+        name=":PaperBot:", accountDBID=0, realm="",
+        shipParamsId=438000000, isBot=True, teamId=2, isAlive=True)
+    if not _drive(ctx, 2):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":PaperBot:") is not True:
+        failures.append("[%s] a record-only bot never joined the alive map: %r"
+                        % (label, tele.get("players")))
+    saved_players = battle.players
+    battle.players = dict(
+        (k, v) for k, v in saved_players.items() if k != 306)
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        battle.players = saved_players
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":PaperBot:") is not True:
+        failures.append("[%s] a record-only bot dropped out on a partial "
+                        "mapping: %r" % (label, tele.get("players")))
+    # ...and a record-only bot's DEAD record still decides (the hold's
+    #     default is alive): no avatar, record isAlive=False -> sunk and
+    #     latched — the production path (the real battle's bot records
+    #     carry isAlive).
+    battle.players[306] = FakeRecord(
+        name=":PaperBot:", accountDBID=0, realm="",
+        shipParamsId=438000000, isBot=True, teamId=2, isAlive=False)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if ((tele.get("players") or {}).get(":PaperBot:") is not False or
+            ":PaperBot:" not in probe.dead_latch):
+        failures.append("[%s] a record-only bot's dead RECORD was lost to "
+                        "the hold: %r latch=%r"
+                        % (label, tele.get("players"), probe.dead_latch))
+    # 4f. Hold vs walk: an UNLATCHED held-False (a verdict-less record,
+    #     avatar read dead) keeps the hold when its record goes missing,
+    #     even though the avatar now reads alive — a replaced latch would
+    #     send it back to the walk read.
+    drifter._map[cc.health].isAlive = False
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Drifter:") is not False:
+        failures.append("[%s] the drifter's dead read was lost: %r"
+                        % (label, tele.get("players")))
+    saved_players = battle.players
+    battle.players = dict(
+        (k, v) for k, v in saved_players.items() if k != 303)
+    drifter._map[cc.health].isAlive = True
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        battle.players = saved_players
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Drifter:") is not False:
+        failures.append("[%s] an unlatched held-False was re-read from the "
+                        "walk instead of held: %r" % (label, tele.get("players")))
+    # 4g. ...and through its avatar's TEARDOWN: a verdict-less record
+    #     with the avatar gone holds too (nothing can be read).
+    drifter._map[cc.health].isAlive = False
+    if not _drive(ctx):
+        return
+    dh_avatars.remove(drifter)
+    try:
+        if not _drive(ctx, 3):
+            return
+    finally:
+        dh_avatars.append(drifter)
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Drifter:") is not False:
+        failures.append("[%s] a verdict-less-record bot read alive after its "
+                        "avatar's teardown: %r" % (label, tele.get("players")))
+    # The avatar's return changes the walk signature: one (unproductive)
+    # probe on the next tick, then the map is steady again for step 5.
+    if not _drive(ctx):
+        return
+    # 5. A COVERED key map costs no walk: three steady ticks, zero
+    #    ship-collection walks (the 2026-11-19 performance contract).
+    before = hub.walks.get("ship", 0)
+    if not _drive(ctx, 3):
+        return
+    if hub.walks.get("ship", 0) != before:
+        failures.append("[%s] a covered key map kept walking (%d ship walks)"
+                        % (label, hub.walks.get("ship", 0) - before))
+    # 6. The diagnostic is once per BATTLE: the steps above changed the
+    #    panel body several times (a sink, joins), yet ONE line.
+    panel_lines = [ln for ln in utils.lines if "panel strips put=" in ln]
+    if len(panel_lines) != 1:
+        failures.append("[%s] the panel diagnostic is not once per battle: %r"
+                        % (label, panel_lines))
+    # 7. The other two scripted-name styles, integrated: IDS_ / '#'
+    #    records WITHOUT isBot are kept by the stats roster (players()
+    #    reads a missing flag as human) and flagged by NAME STYLE in the
+    #    bot latch. Last step — the roster change opens a new session two
+    #    ticks later, which is fine here. With their records present both
+    #    rows read the record verdict; with ONLY their records blanked
+    #    and their avatars walking dead, the roster path's walk read
+    #    (unlatched) must stand — the bot loop's per-name hold may not
+    #    overwrite it (the `nm in players` guard).
+    scripted = (("IDS_TextBot", 7306, 438000005), ("#Scenario", 7307, 438000006))
+    for bot_name, eid, params in scripted:
+        battle.players[400 + eid - 7306] = FakeRecord(
+            name=bot_name, accountDBID=0, realm="", shipParamsId=params,
+            teamId=2, isAlive=True)
+        ent = FakeAvatarEntity(cc, name=bot_name,
+                               relation=StubConstants.PlayerRelation.ENEMY,
+                               alive=True, entity_id=eid, ship_slot=None)
+        dh_avatars.append(ent)
+        avatar_by_name[bot_name] = ent
+    if not _drive(ctx, 5):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    for bot_name, _eid, _params in scripted:
+        if players.get(bot_name) is not True:
+            failures.append("[%s] a scripted-name bot row is missing/wrong: %r"
+                            % (label, players))
+    saved_players = battle.players
+    battle.players = dict(
+        (k, v) for k, v in saved_players.items()
+        if v["name"] not in [s[0] for s in scripted])
+    for bot_name, _eid, _params in scripted:
+        avatar_by_name[bot_name]._map[cc.health].isAlive = False
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        battle.players = saved_players
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    for bot_name, _eid, _params in scripted:
+        if players.get(bot_name) is not False:
+            failures.append("[%s] the roster path's walk read was overwritten "
+                            "for %s: %r" % (label, bot_name, players))
+    # 8. A walk-only ':' bot in a RECORDS-DRIVEN session: record verdicts
+    #    exist (raw_isalive_seen), so its dead walk read is NOT latched —
+    #    once the client tears the avatar down only the hold can keep the
+    #    remembered False; the walk fallback alone would read it alive.
+    loner = FakeAvatarEntity(cc, name=":Loner:",
+                             relation=StubConstants.PlayerRelation.ENEMY,
+                             alive=True, entity_id=7309, ship_slot=None)
+    dh_avatars.append(loner)
+    avatar_by_name[":Loner:"] = loner
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Loner:") is not True:
+        failures.append("[%s] a walk-only bot never joined the alive map: %r"
+                        % (label, tele.get("players")))
+    loner._map[cc.health].isAlive = False
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if ((tele.get("players") or {}).get(":Loner:") is not False or
+            ":Loner:" in probe.dead_latch):
+        failures.append("[%s] a walk-only bot's dead read misread or latched "
+                        "in a records-driven session: %r latch=%r"
+                        % (label, tele.get("players"), probe.dead_latch))
+    dh_avatars.remove(loner)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("players") or {}).get(":Loner:") is not False:
+        failures.append("[%s] a sunk walk-only bot read alive after its "
+                        "avatar's teardown (records-driven): %r"
+                        % (label, tele.get("players")))
+    # 9. The fail-safe ordering: a failure INSIDE the bot loop must not
+    #    publish a humans-only `players` (the companion trusts a present
+    #    map as authoritative) — the frame carries no map and names the
+    #    stage, and the very next tick is whole again.
+    original_rows = probe.bot_roster_rows
+
+    def _raising_rows(records):
+        raise RuntimeError("forced bot-loop failure")
+
+    probe.bot_roster_rows = _raising_rows
+    try:
+        if not _drive(ctx):
+            return
+    finally:
+        probe.bot_roster_rows = original_rows
+    tele = _read_telemetry(ctx)
+    if "players" in tele:
+        failures.append("[%s] a failed bot-loop tick published a players map: %r"
+                        % (label, tele))
+    if "telemetry failed@alive-bots" not in (probe.last_error or ""):
+        failures.append("[%s] the failed bot-loop tick did not name its stage: %r"
+                        % (label, probe.last_error))
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    # (Step 7 re-opened the session: the record-driven latches re-fire
+    # from the records on the next tick while the walk-only holds live
+    # in bot_alive — so the exact ROW SET is asserted here, not the
+    # verdict values, which the earlier steps already pinned.)
+    expected_rows = human_rows(ctx) + ["IDS_TextBot", "#Scenario", BOT_NAME,
+                                   ":Walker:", ":Drifter:", ":PaperBot:",
+                                   ":Loner:"]
+    if (sorted(players) != sorted(expected_rows) or
+            not all(v is not None for v in players.values())):
+        failures.append("[%s] the alive map did not recover whole after the "
+                        "failed tick: %r" % (label, players))
+
+
+def mid_battle_sort_keys(ctx):
+    """(b)(c)(d) The sort-key map's durability, run on the PARTIAL pass
+    (langyo's avatar pairs with no ship entity).
+    (c) coverage-driven retry: the missing ship entity appears late —
+        the very next tick must re-probe WITHOUT any signature change
+        and key langyo (the old cache latched the partial map);
+    (b) merge: a keyed avatar that leaves the walk (sunk ships tear
+        their entities down) keeps its key through the re-probe;
+    (d) ship-twin derivation: a keyless record whose shipParamsId
+        matches a keyed record borrows that key — for an avatar that
+        pairs with nothing, and (e) for a RECORD-ONLY name no walk ever
+        sees (the roster half of the coverage rule); step (e) also pins
+        the budget re-arm: it runs with the retry budget exhausted, so
+        only the signature change of step (d) lets it probe again;
+    (f) the bound: a name nothing can key keeps the map uncovered and
+        the retry must stop after exactly SORT_KEY_MAX_TRIES probes
+        with no signature change (never inventing a key), until a
+        signature change re-arms exactly one more probe."""
+    failures, label = ctx["failures"], ctx["label"]
+    battle, dh_avatars, dh_ships = ctx["battle"], ctx["dh_avatars"], ctx["dh_ships"]
+    avatar_by_name, probe, hub = ctx["avatar_by_name"], ctx["probe"], ctx["hub"]
+    cc = StubConstants.UiComponents
+    # The retry bound is the plugin's own constant (the contract, not
+    # a harness guess).
+    max_tries = ctx["env"].get("SORT_KEY_MAX_TRIES")
+    if not isinstance(max_tries, int) or max_tries <= 0:
+        failures.append("[%s] SORT_KEY_MAX_TRIES=%r missing from the plugin"
+                        % (label, max_tries))
+        return
+    dh_ships.append(FakeShipEntity(UNPAIRED_SHIP_ID, SHIP_KEYS["langyo"]))
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    keys = tele.get("sortKeys") or {}
+    if keys.get("langyo") != SHIP_KEYS["langyo"]:
+        failures.append("[%s] a late ship entity did not re-probe its key: %r"
+                        % (label, keys))
+    # (b) Ally05's avatar AND ship entity leave the walk.
+    dh_avatars.remove(avatar_by_name["Ally05"])
+    for ent in list(dh_ships):
+        if ent.id == SHIP_ENTITY_BASE + 105:
+            dh_ships.remove(ent)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    keys = tele.get("sortKeys") or {}
+    if keys.get("Ally05") != SHIP_KEYS["Ally05"]:
+        failures.append("[%s] a re-probe dropped a departed avatar's key: %r"
+                        % (label, keys))
+    # Exhaust the budget: the avatar step (d) adds changes the walk's
+    # name signature, and THAT must re-arm the budget for step (e).
+    probe.sort_key_tries = max_tries
+    # (d) a ship twin with no pairable entity: Ally01's ship, unpaired.
+    battle.players[301] = FakeRecord(
+        name=":TwinBot:", accountDBID=0, realm="",
+        shipParamsId=418000001, isBot=True, teamId=1, isAlive=True)
+    twin = FakeAvatarEntity(cc, name=":TwinBot:",
+                            relation=StubConstants.PlayerRelation.ALLY,
+                            alive=True, entity_id=7301, ship_slot=None)
+    dh_avatars.append(twin)
+    avatar_by_name[":TwinBot:"] = twin
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    keys = tele.get("sortKeys") or {}
+    if keys.get(":TwinBot:") != SHIP_KEYS["Ally01"]:
+        failures.append("[%s] a ship twin did not borrow its keyed twin's key: %r"
+                        % (label, keys))
+    if (tele.get("players") or {}).get(":TwinBot:") is not True:
+        failures.append("[%s] the twin bot carries no alive verdict: %r"
+                        % (label, tele.get("players")))
+    # (e) A RECORD-ONLY ship twin: no avatar joins the walk, so the name
+    #     signature does NOT change — only the coverage rule (a roster
+    #     name without a key) can trigger the probe whose derivation keys
+    #     it, and only the re-armed budget lets that probe run.
+    battle.players[305] = FakeRecord(
+        name=":PaperTwin:", accountDBID=0, realm="",
+        shipParamsId=418000002, isBot=True, teamId=1, isAlive=True)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    keys = tele.get("sortKeys") or {}
+    if keys.get(":PaperTwin:") != SHIP_KEYS["Ally02"]:
+        failures.append("[%s] a record-only ship twin was never keyed "
+                        "(coverage rule / budget re-arm): %r" % (label, keys))
+    if (tele.get("players") or {}).get(":PaperTwin:") is not True:
+        failures.append("[%s] the record-only twin carries no alive verdict: %r"
+                        % (label, tele.get("players")))
+    # (f) The bound: a record whose shipParamsId no keyed record shares
+    #     can never be keyed, so the map stays uncovered. With no
+    #     signature change the retry must latch at exactly the cap and
+    #     then stop walking; nothing may invent a key for it.
+    battle.players[304] = FakeRecord(
+        name=":Lonely:", accountDBID=0, realm="",
+        shipParamsId=438000009, isBot=True, teamId=2, isAlive=True)
+    if not _drive(ctx, max_tries + 3):
+        return
+    if probe.sort_key_tries != max_tries:
+        failures.append("[%s] the retry budget did not latch at %d: tries=%r"
+                        % (label, max_tries, probe.sort_key_tries))
+    before = hub.walks.get("ship", 0)
+    if not _drive(ctx, 3):
+        return
+    if hub.walks.get("ship", 0) != before:
+        failures.append("[%s] an exhausted budget kept walking the ship "
+                        "collection (%d walks in 3 ticks)"
+                        % (label, hub.walks.get("ship", 0) - before))
+    tele = _read_telemetry(ctx)
+    if (tele.get("sortKeys") or {}).get(":Lonely:") is not None:
+        failures.append("[%s] an unkeyable name got a key: %r"
+                        % (label, tele.get("sortKeys")))
+    # (c') A signature change always probes once — but for an UNKEYABLE
+    #     name that probe keys nothing, and an unproductive probe must
+    #     NOT re-arm the budget: the pre-2026-12-23 cost (one probe per
+    #     signature change) is the ceiling on a build whose coverage
+    #     never completes. The productive re-arm is pinned by steps
+    #     (d)/(e) above (the budget was exhausted before (d)).
+    dh_avatars.remove(avatar_by_name["Ally04"])
+    if not _drive(ctx):
+        return
+    if (hub.walks.get("ship", 0) != before + 1 or
+            probe.sort_key_tries < max_tries):
+        failures.append("[%s] an unproductive signature change re-armed "
+                        "the budget for an unkeyable name: walks=%r tries=%r"
+                        % (label, hub.walks.get("ship", 0) - before,
+                           probe.sort_key_tries))
+    # ...and the steady ticks after it stay walk-free: each sink tears an
+    #     avatar down, and a full budget per sink is the per-tick-walk
+    #     class the cache exists to avoid.
+    settled = hub.walks.get("ship", 0)
+    if not _drive(ctx, 12):
+        return
+    if hub.walks.get("ship", 0) != settled:
+        failures.append("[%s] an unproductive signature change kept walking "
+                        "(%d ship walks in 12 steady ticks)"
+                        % (label, hub.walks.get("ship", 0) - settled))
+    # (g) Drop the unkeyable record: the map is complete again.
+    del battle.players[304]
+    if not _drive(ctx):
+        return
+    # (h) A WALK-ONLY avatar (no roster record, ':'-styled) whose ship
+    #     entity is not there yet — only the WALK half of the coverage
+    #     rule can want its key. (Its arrival changes the signature once,
+    #     which probes unproductively.)
+    ghost = FakeAvatarEntity(cc, name=":Ghost:",
+                             relation=StubConstants.PlayerRelation.ENEMY,
+                             alive=True, entity_id=7308,
+                             ship_slot=FakeShipSlot(7777))
+    dh_avatars.append(ghost)
+    avatar_by_name[":Ghost:"] = ghost
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("sortKeys") or {}).get(":Ghost:") is not None:
+        failures.append("[%s] a walk-only avatar was keyed without a ship: %r"
+                        % (label, tele.get("sortKeys")))
+    # (i) The ship entity appears with NO further signature change: the
+    #     walk half of the coverage rule must re-probe and key it.
+    # (h)'s unproductive probe left the budget exhausted; re-arm by hand
+    #     here to isolate the WALK half of the coverage rule from the
+    #     budget (which (c')/(f) pin on their own).
+    probe.sort_key_tries = 0
+    dh_ships.append(FakeShipEntity(7777, "5999Ghost"))
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    if (tele.get("sortKeys") or {}).get(":Ghost:") != "5999Ghost":
+        failures.append("[%s] the WALK half of the coverage rule never keyed "
+                        "the walk-only avatar: %r" % (label, tele.get("sortKeys")))
+
+
+def mid_battle_second_battle(ctx):
+    """The per-battle resets: a SECOND battle on the same probe — an
+    all-human roster this time — must carry only its own rows. No bot
+    name or verdict may leak from the first battle (details_reset clears
+    the bots' latched name list and last verdicts at the session open),
+    and the strip-panel diagnostic fires once per battle (two lines)."""
+    failures, label = ctx["failures"], ctx["label"]
+    battle, events, probe = ctx["battle"], ctx["events"], ctx["probe"]
+    dh_avatars, utils = ctx["dh_avatars"], ctx["utils"]
+    first_lines = [ln for ln in utils.lines if "panel strips put=" in ln]
+    if len(first_lines) != 1:
+        failures.append("[%s] first battle diagnostic lines: %r"
+                        % (label, first_lines))
+    probe.quit()
+    battle.players = build_roster(with_ship_names=True)
+    del battle.players[300]
+    for ent in list(dh_avatars):
+        try:
+            nm = ent.components["avatar"].name
+        except Exception:
+            continue
+        if nm.startswith(":"):
+            dh_avatars.remove(ent)
+    events.handlers["onBattleStart"]()
+    if not _drive(ctx):
+        return
+    sfm = events.handlers.get("onSFMEvent")
+    if sfm is None:
+        failures.append("[%s] onSFMEvent vanished before the second battle" % label)
+        return
+    sfm("action.showBattle", None)
+    if not _drive(ctx, 8):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    leaked = [n for n in players if record_is_bot_name(n)]
+    if leaked:
+        failures.append("[%s] bot rows leaked into the next battle: %r"
+                        % (label, leaked))
+    if len(players) != ROSTER_SIZE:
+        failures.append("[%s] the second battle's alive map has %d rows "
+                        "(expected %d): %r"
+                        % (label, len(players), ROSTER_SIZE, players))
+    if not all(v is True for v in players.values()):
+        failures.append("[%s] a verdict leaked into the next battle: %r"
+                        % (label, players))
+    panel_lines = [ln for ln in utils.lines if "panel strips put=" in ln]
+    if len(panel_lines) != 2:
+        failures.append("[%s] the panel diagnostic is not once per battle "
+                        "(two battles): %r" % (label, panel_lines))
+
+
+def mid_battle_walk_bot_sinks(ctx):
+    """The records-dead build class (getPlayersInfo empty all battle): a
+    bot the WALK alone shows must carry the WALK's verdict — it sinks
+    when its avatar dies (latched: no record verdict was ever seen in
+    that class), never an assumed-alive hold."""
+    failures, label = ctx["failures"], ctx["label"]
+    avatar_by_name, probe = ctx["avatar_by_name"], ctx["probe"]
+    cc = StubConstants.UiComponents
+    avatar_by_name[BOT_NAME]._map[cc.health].isAlive = False
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    if players.get(BOT_NAME) is not False:
+        failures.append("[%s] a walk-only bot did not sink on its avatar's "
+                        "death: %r" % (label, players))
+    if BOT_NAME not in probe.dead_latch:
+        failures.append("[%s] a walk-only bot's sink never latched" % label)
+    if len(players) != ROSTER_SIZE + 1:
+        failures.append("[%s] the walk-only bot row disturbed the roster: %r"
+                        % (label, players))
+    # ...and the sink SURVIVES the avatar's teardown (a sunk ship's entity
+    #     leaves the walk): the latched walk-only name keeps its verdict —
+    #     a dropped row reads alive again in the companion.
+    dh_avatars = ctx["dh_avatars"]
+    dh_avatars.remove(avatar_by_name[BOT_NAME])
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    if players.get(BOT_NAME) is not False or len(players) != ROSTER_SIZE + 1:
+        failures.append("[%s] a sunk walk-only bot dropped out after the "
+                        "avatar's teardown: %r" % (label, players))
+    # The walk-seen latch is for BOTS only (the name-style rule): a
+    #     plain-named avatar that joins after the session's roster was
+    #     synthesized is not a Tab row of this map.
+    late = FakeAvatarEntity(cc, name="LateHuman",
+                            relation=StubConstants.PlayerRelation.ALLY,
+                            alive=True, entity_id=7310, ship_slot=None)
+    dh_avatars.append(late)
+    if not _drive(ctx):
+        return
+    tele = _read_telemetry(ctx)
+    players = tele.get("players") or {}
+    if "LateHuman" in players or len(players) != ROSTER_SIZE + 1:
+        failures.append("[%s] a plain-named walk-only avatar was latched as "
+                        "a bot: %r" % (label, players))
+
+
+def human_rows(ctx):
+    """The stats-roster names of the pass's base roster (build_roster)."""
+    names = []
+    for rec in build_roster(with_ship_names=True).values():
+        try:
+            nm = rec["name"]
+        except KeyError:
+            continue
+        if nm and not nm.startswith(":"):
+            names.append(nm)
+    return names
+
+def record_is_bot_name(name):
+    """The harness-side mirror of the bot NAME styles, for leak checks."""
+    return name.startswith(":") or name.startswith("IDS_") or name.startswith("#")
 
 
 def main(argv):
@@ -2164,6 +2913,42 @@ def main(argv):
                  "full", True, False, failures, journal_marks=True)
         journal_passes += 1
 
+    # The 2026-12-23 bot-filled-battle passes (official bots on BOTH
+    # teams of a random battle): the bot-sink hook rides a full ui pass
+    # (every avatar keyed, the panel path live), the sort-key durability
+    # hook rides the PARTIAL pass (one avatar unpaired).
+    pvpve_passes = 0
+    with tempfile.TemporaryDirectory(prefix="wowsp-sandbox-") as workdir:
+        run_once(plugin_src, workdir, True, True, True, False, False,
+                 "full", True, False, failures,
+                 mid_battle=mid_battle_bot_sinks)
+        pvpve_passes += 1
+    with tempfile.TemporaryDirectory(prefix="wowsp-sandbox-") as workdir:
+        run_once(plugin_src, workdir, True, True, False, False, False,
+                 "partial", True, False, failures,
+                 mid_battle=mid_battle_sort_keys)
+        pvpve_passes += 1
+    # The per-battle resets: a second, all-human battle on the same probe
+    # must carry no bot row or verdict from the first.
+    with tempfile.TemporaryDirectory(prefix="wowsp-sandbox-") as workdir:
+        run_once(plugin_src, workdir, True, True, True, False, False,
+                 "full", True, False, failures,
+                 mid_battle=mid_battle_second_battle)
+        pvpve_passes += 1
+    # The put's 'failed' verdict: a ui module that refuses every data
+    # component must log exactly one honest `put=failed` line.
+    with tempfile.TemporaryDirectory(prefix="wowsp-sandbox-") as workdir:
+        run_once(plugin_src, workdir, True, True, True, False, False,
+                 "full", True, False, failures, ui_fail_put=True,
+                 allow_soft=("ui put failed",))
+        pvpve_passes += 1
+    # The records-dead class: a walk-only bot carries the walk's verdict.
+    with tempfile.TemporaryDirectory(prefix="wowsp-sandbox-") as workdir:
+        run_once(plugin_src, workdir, True, True, False, False, False,
+                 "full", True, False, failures, degraded="empty",
+                 mid_battle=mid_battle_walk_bot_sinks)
+        pvpve_passes += 1
+
     if failures:
         print("SANDBOX CONFORMANCE: FAIL (%d)" % len(failures))
         for line in failures:
@@ -2171,7 +2956,7 @@ def main(argv):
         return 1
     print("SANDBOX CONFORMANCE: PASS (%d passes, %s, crippled builtins: %s)"
           % (len(passes) + 4 + build_passes + price_passes +
-             scene_passes + journal_passes,
+             scene_passes + journal_passes + pvpve_passes,
              os.path.basename(os.path.normpath(plugin)),
              ", ".join(SAFE_BUILTINS)))
     return 0
