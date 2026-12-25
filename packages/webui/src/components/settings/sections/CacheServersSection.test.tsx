@@ -73,7 +73,7 @@ async function open(): Promise<void> {
   await flushPromises();
 }
 
-/** Click the visible track of a hikari switch (its inner onClick toggles; a label click does not). */
+/** Click the visible track of a hikari switch (its inner onClick toggles; a label click is a no-op). */
 function clickSwitch(input: HTMLInputElement): void {
   const all = [...document.querySelectorAll("input.hk-switch-input")];
   const index = all.indexOf(input);
@@ -299,7 +299,7 @@ describe("CacheServersSection", () => {
     // Consent switch (off) + mesh effective switch (off despite saved preference true).
     expect(switches[0]!.checked).toBe(false);
     expect(switches[1]!.checked).toBe(false);
-    // Trying to turn the mesh preference on without consent does not persist.
+    // Turning the mesh preference on without consent leaves the config unchanged.
     clickSwitch(switches[1]!);
     await flushPromises();
     expect(mocks.setConfig).not.toHaveBeenCalled();

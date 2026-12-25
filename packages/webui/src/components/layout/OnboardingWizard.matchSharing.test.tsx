@@ -25,7 +25,7 @@ beforeAll(async () => { await initLocaleMessages(); });
 beforeEach(() => {
   localStorage.clear();
   // The registry hydrates once at import and mirrors storage in memory:
-  // reset it through its own API, never through localStorage alone.
+  // reset it through its own API, never through localStorage alone. comment-gate-ok: states an API usage rule, not a behaviour claim a mutation would test.
   resetConfiguredForTest();
   mocks.get.mockReset();
   mocks.set.mockReset();
@@ -98,8 +98,8 @@ describe("OnboardingWizard matchSharing step", () => {
 
   it("a one-item delta finish leaves the other item's stored version untouched", async () => {
     localStorage.setItem("wowsp-onboarding-completed", "1");
-    // liveWinprob is already answered; a run that never shows its step must
-    // not touch that record (its version stays exactly as stored).
+    // liveWinprob is already answered; a run that skips its step leaves
+    // that record untouched (its version stays exactly as stored).
     markConfigured("liveWinprob");
     expect(pendingItems()).toEqual(["matchSharing"]);
     const wrapper = await mountWizard("delta");

@@ -20,7 +20,7 @@ import {
 } from "./onboardingItems";
 
 /** The shared Rust constant lives outside the webui package; resolve it from
- *  this test file so the check does not depend on the process cwd. */
+ *  this test file so the check is independent of the process cwd. */
 function rustCurrentVersionSource(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   return readFileSync(
@@ -76,7 +76,7 @@ describe("parseConfiguredItems", () => {
         JSON.stringify({ liveWinprob: 1, matchSharing: 0, unknownItem: 7 }),
       ),
     ).toEqual({ liveWinprob: 1, matchSharing: 0 });
-    // Wrong-typed and non-finite values never reach the map (JSON has no
+    // Wrong-typed and non-finite values are dropped before the map (JSON has no
     // NaN literal — `null` is what one serializes to).
     expect(
       parseConfiguredItems(

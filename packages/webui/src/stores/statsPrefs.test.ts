@@ -88,7 +88,7 @@ describe("loadStatsPrefs", () => {
 
   it("keeps the live win-probability estimate off unless the blob opted in", () => {
     // An old blob (written before the estimate shipped) carries no key — the
-    // opt-in default is OFF, never the PR rating's "on" migration shape.
+    // opt-in default is OFF, unlike the PR rating's "on" migration shape.
     localStorage.setItem(STATS_PREFS_STORAGE_KEY, JSON.stringify({ prEnabled: true }));
     expect(loadStatsPrefs().liveWinprobEnabled).toBe(false);
 

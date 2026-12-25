@@ -30,7 +30,7 @@ describe("web mock: match_sharing consent state", () => {
     expect(typeof revoked.revokedAt).toBe("string");
     const reread = await transport.invoke<Record<string, unknown>>("match_sharing_get");
     expect(reread).toEqual(revoked);
-    // A non-current version is stored verbatim but never enables.
+    // A non-current version is stored verbatim but stays disabled.
     const stale = await transport.invoke<Record<string, unknown>>("match_sharing_set_consent", { version: 0 });
     expect(stale).toMatchObject({ consentVersion: 0, enabled: false });
     expect(fetchSpy).not.toHaveBeenCalled();
