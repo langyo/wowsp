@@ -60,5 +60,7 @@
   "sharingDesc": "Choisissez si WoWSP peut partager des résumés de combat — tout est modifiable plus tard dans les paramètres.",
   "winprobStepDesc": "Décidez si les combats en direct affichent l'estimation de probabilité de victoire — modifiable plus tard dans les paramètres.",
   "liveWinprobToggle": "Estimation de probabilité de victoire en direct",
-  "liveWinprobToggleDesc": "Affiche pendant un combat en direct une ESTIMATION des chances de victoire de votre équipe : l'ouverture s'appuie sur la force en carrière des deux équipes, le milieu et la fin de partie sur les navires à flot, la coque restante et les points contrôlés. Une estimation — pas une prédiction, et jamais une consigne. Désactivé par défaut."
+  "liveWinprobToggleDesc": "Affiche pendant un combat en direct une ESTIMATION des chances de victoire de votre équipe : l'ouverture s'appuie sur la force en carrière des deux équipes, le milieu et la fin de partie sur les navires à flot, la coque restante et les points contrôlés. Une estimation — pas une prédiction, et jamais une consigne. Désactivé par défaut.",
+  "kudosToggle": "Félicitations d'après bataille",
+  "kudosToggleDesc": "Après une bataille, si tes dégâts ou tes navires coulés dépassent clairement ta propre moyenne de carrière sur ce navire, la page de bataille en direct affiche en bas une carte indiquant ce que tu as dépassé. Ton historique uniquement, et rien n'est dit pour une partie moyenne. Activé par défaut."
 }

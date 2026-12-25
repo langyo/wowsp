@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArenaInfo, type PlayerShipStats, type PlayerStats } from "@/api";
 import { statsPrefsState } from "@/stores/statsPrefs";
-import { fetchRosterStatsByNames, useRosterStats } from "./useRosterStats";
+import { fetchRosterAccount, fetchRosterStatsByNames, useRosterStats } from "./useRosterStats";
 
 // The progress bus is a module-scope singleton wired ONCE per window — the
 // transport-level registration only happens on the first useRosterStats
@@ -144,6 +144,81 @@ describe("fetchRosterStatsByNames karma mapping", () => {
     // A missing figure (hidden profile / older answer) stays null so the
     // superscript renders nothing rather than a fake 0.
     expect(out.get("karma_none")?.karma).toBeNull();
+  });
+});
+
+describe("fetchRosterAccount", () => {
+  it("answers from the warm cache with no request and no side lookup", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([mockPlayer()]);
+    vi.mocked(api.lookupPlayerShipStats).mockResolvedValue(mockShipList());
+    await fetchRosterStatsByNames(["tina_999_tian"], "asia");
+    vi.mocked(api.lookupPlayersStatsBatch).mockClear();
+    vi.mocked(api.lookupPlayerShipStats).mockClear();
+    vi.mocked(lookupClanWinrate).mockClear();
+
+    const key = await fetchRosterAccount("tina_999_tian", "asia");
+
+    expect(key).toEqual({ accountId: 202_779_553_4, realm: "asia" });
+    expect(api.lookupPlayersStatsBatch).not.toHaveBeenCalled();
+    expect(api.lookupPlayerShipStats).not.toHaveBeenCalled();
+    expect(lookupClanWinrate).not.toHaveBeenCalled();
+  });
+
+  it("sends one single-name batch on a cold cache, warms it and attaches no ship list", async () => {
+    // Ship-scoped columns are active (beforeEach): fetchRosterStatsByNames
+    // would attach the per-ship list on this very answer.
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([mockPlayer()]);
+    vi.mocked(api.lookupPlayerShipStats).mockClear();
+
+    const key = await fetchRosterAccount("cold_probe", "asia");
+
+    expect(key).toEqual({ accountId: 202_779_553_4, realm: "asia" });
+    expect(api.lookupPlayersStatsBatch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls[0]?.[0]).toEqual(["cold_probe"]);
+    expect(api.lookupPlayerShipStats).not.toHaveBeenCalled();
+
+    vi.mocked(api.lookupPlayersStatsBatch).mockClear();
+    await fetchRosterAccount("cold_probe", "asia");
+    expect(api.lookupPlayersStatsBatch).not.toHaveBeenCalled();
+  });
+
+  it("skips the clan gate a hidden, clanful row would otherwise raise", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([
+      mockPlayer({ name: "ghost_kudos", hidden: true, clanId: 7 }),
+    ]);
+    vi.mocked(lookupClanWinrate).mockClear();
+
+    expect(await fetchRosterAccount("ghost_kudos", "asia")).toBeNull();
+    expect(api.lookupPlayerShipStats).not.toHaveBeenCalled();
+    expect(lookupClanWinrate).not.toHaveBeenCalled();
+  });
+
+  it("answers null for an unanswered name, an id-less row and an empty realm", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch)
+      .mockResolvedValueOnce([null])
+      .mockResolvedValueOnce([mockPlayer({ accountId: undefined })]);
+
+    expect(await fetchRosterAccount("nobody", "asia")).toBeNull();
+    expect(await fetchRosterAccount("idless", "asia")).toBeNull();
+    // An empty realm asks nothing at all.
+    expect(await fetchRosterAccount("anyone", "")).toBeNull();
+    expect(api.lookupPlayersStatsBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the cluster the row resolved on", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([mockPlayer({ realm: "eu" })]);
+
+    expect(await fetchRosterAccount("traveler", "asia")).toEqual({
+      accountId: 202_779_553_4,
+      realm: "eu",
+    });
+  });
+
+  it("answers null when the batch rejects, with no retry of its own", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockRejectedValue("wg down");
+
+    expect(await fetchRosterAccount("refused", "asia")).toBeNull();
+    expect(api.lookupPlayersStatsBatch).toHaveBeenCalledTimes(1);
   });
 });
 

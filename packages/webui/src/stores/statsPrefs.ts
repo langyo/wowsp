@@ -179,6 +179,15 @@ export interface StatsPrefs {
    *  push — the Rust live-state poller, so an opted-out install never tails
    *  the in-progress container. */
   liveWinprobEnabled: boolean;
+  /** The post-battle kudos card (赛后鼓励): once a battle's replay settles,
+   *  the /live page docks a dismissible card over the bottom of its body
+   *  naming the dimensions that cleared the player's OWN pre-battle average
+   *  on that ship (features/replay/battleKudos, stores/battleKudos).
+   *  Positive-only and self-referential by design — no card on an average
+   *  battle, no other player in the comparison. A purely local feature that
+   *  asks for nothing, so it ships ON and is no onboarding item; the switch
+   *  also stops the card's one per-battle per-ship lookup. */
+  kudosEnabled: boolean;
   /** Whether the Tab overlay's row plates emphasize battle skill with their
    *  background, and HOW (see `OverlayPlateEmphasis`) — the in-game twin of
    *  `liveRosterPrTint`, as a two-option choice rather than a switch: a red
@@ -263,6 +272,8 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   // The live win-probability estimate is opt-in: it ships off (see
   // `liveWinprobEnabled`).
   liveWinprobEnabled: false,
+  // The post-battle kudos card is local and self-referential: it ships on.
+  kudosEnabled: true,
   // The Tab overlay's plates emphasize battle skill in COLOR by default,
   // matching the live roster's row wash (`liveRosterPrTint`): both surfaces
   // grade the same rating with the same bands. The fixed-gray option sits one
@@ -557,6 +568,10 @@ function parsePrefs(raw: string | null): StatsPrefs | null {
         typeof j.liveWinprobEnabled === "boolean"
           ? j.liveWinprobEnabled
           : DEFAULT_STATS_PREFS.liveWinprobEnabled,
+      // A blob written before the kudos card shipped carries no key and
+      // parses to the shipped default — on.
+      kudosEnabled:
+        typeof j.kudosEnabled === "boolean" ? j.kudosEnabled : DEFAULT_STATS_PREFS.kudosEnabled,
       // Migration: the retired boolean switch seeds the two-option choice
       // (true = tier-colored plates, false = the fixed gray one); the healed
       // rewrite then drops the legacy key for good.
@@ -738,6 +753,12 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
+  /** The post-battle kudos card's switch (see `kudosEnabled`). */
+  function setKudosEnabled(v: boolean) {
+    prefs.value.kudosEnabled = v;
+    save();
+  }
+
   /** The Tab overlay's plate-skill emphasis (see `overlayPlateEmphasis`). */
   function setOverlayPlateEmphasis(v: OverlayPlateEmphasis) {
     if (!isOverlayPlateEmphasis(v) || v === prefs.value.overlayPlateEmphasis) {
@@ -811,6 +832,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     setPostbattleAiScore,
     setTeamAvgEnabled,
     setLiveWinprobEnabled,
+    setKudosEnabled,
     setOverlayPlateEmphasis,
     setSealDisabled,
     setSealLabel,

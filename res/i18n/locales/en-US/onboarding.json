@@ -60,5 +60,7 @@
   "sharingDesc": "Choose whether WoWSP may share match summaries — you can change this later in Settings.",
   "winprobStepDesc": "Decide whether live battles show WoWSP's win-probability estimate — you can change this later in Settings.",
   "liveWinprobToggle": "Live win-probability estimate",
-  "liveWinprobToggleDesc": "Show an ESTIMATE of your team's chances during a live battle: the opening leans on both teams' career strength, mid- and late-game on the ships alive, the hull remaining and the capture points held. An estimate — not a prediction, and never an instruction. Off by default."
+  "liveWinprobToggleDesc": "Show an ESTIMATE of your team's chances during a live battle: the opening leans on both teams' career strength, mid- and late-game on the ships alive, the hull remaining and the capture points held. An estimate — not a prediction, and never an instruction. Off by default.",
+  "kudosToggle": "Post-battle kudos",
+  "kudosToggleDesc": "After a battle, when your damage or ships sunk clearly beat your own career average on that ship, the live battle page shows a card at the bottom naming what you beat. Your own record only, and nothing is said about an average game. On by default."
 }

@@ -352,6 +352,20 @@
     "selfCompTitle": "伤害组成",
     "winprobHint": "根据存活舰船、剩余血量、占据据点和双方的生涯数据实时推算。这是推测，不是定论——开局只有队伍实力可依。"
   },
+  "kudos": {
+    "title": {
+      "good": "状态在线",
+      "great": "发挥出色",
+      "stellar": "高光时刻"
+    },
+    "dim": {
+      "damage": "伤害",
+      "frags": "击沉"
+    },
+    "avg": "你的场均 {avg}",
+    "baselineHint": "对比的是你自己在本舰、本模式下的历史场均，数据截至本场开始前；只和自己的历史比。",
+    "achievements": "获得成就"
+  },
   "postbattle": {
     "loadingGlobal": "加载 {name} 全局战绩",
     "destroyedByPre": "被 ",

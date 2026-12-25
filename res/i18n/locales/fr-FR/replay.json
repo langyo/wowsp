@@ -352,6 +352,20 @@
     "selfCompTitle": "Composition des dégâts",
     "winprobHint": "Estimées en direct à partir des navires à flot, de la coque restante, des points contrôlés et des statistiques des deux équipes. Une estimation, pas un verdict : dans les premières minutes, seule la force des équipes compte."
   },
+  "kudos": {
+    "title": {
+      "good": "En forme",
+      "great": "Belle partie",
+      "stellar": "Partie remarquable"
+    },
+    "dim": {
+      "damage": "Dégâts",
+      "frags": "Navires coulés"
+    },
+    "avg": "ta moyenne {avg}",
+    "baselineHint": "Comparé à ta propre moyenne de carrière sur ce navire dans ce mode, telle qu'elle était avant la bataille. Ton historique uniquement.",
+    "achievements": "Exploits obtenus"
+  },
   "postbattle": {
     "loadingGlobal": "Chargement des statistiques globales de {name}",
     "destroyedByPre": "Détruit par ",

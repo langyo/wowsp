@@ -352,6 +352,20 @@
     "selfCompTitle": "傷害組成",
     "winprobHint": "根據存活艦船、剩餘血量、佔據據點和雙方的生涯數據即時推算。這是推測，不是定論——開局只有隊伍實力可依。"
   },
+  "kudos": {
+    "title": {
+      "good": "狀況不錯",
+      "great": "發揮出色",
+      "stellar": "高光時刻"
+    },
+    "dim": {
+      "damage": "傷害",
+      "frags": "擊沉"
+    },
+    "avg": "你的場均 {avg}",
+    "baselineHint": "對比的是你自己在該艦、該模式下的歷史場均，資料截至本場開始前；只和自己的歷史比。",
+    "achievements": "獲得成就"
+  },
   "postbattle": {
     "loadingGlobal": "載入 {name} 的全域戰績",
     "destroyedByPre": "被 ",

@@ -136,6 +136,7 @@ export const RPC = {
   lookup_clan_info: "lookup_clan_info",
   get_game_version: "get_game_version",
   get_ship_encyclopedia: "get_ship_encyclopedia",
+  lookup_player_ship_mode_stats: "lookup_player_ship_mode_stats",
   lookup_player_ship_stats: "lookup_player_ship_stats",
   read_ship_stats_history: "read_ship_stats_history",
   upstream_health: "upstream_health",

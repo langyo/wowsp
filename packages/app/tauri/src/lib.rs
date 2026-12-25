@@ -888,6 +888,7 @@ pub fn run() {
             commands::account_online::account_online_check,
             commands::encyclopedia::get_game_version,
             commands::encyclopedia::get_ship_encyclopedia,
+            commands::ship_stats::lookup_player_ship_mode_stats,
             commands::ship_stats::lookup_player_ship_stats,
             commands::ship_stats::read_ship_stats_history,
             commands::ship_stats::snapshot_player_stats,

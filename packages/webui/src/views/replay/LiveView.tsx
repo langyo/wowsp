@@ -15,16 +15,23 @@
  * rendered through the same LiveBattlePanel; see
  * features/replay/gateway/GatewayLiveView). None of the local watchers
  * mount there.
+ *
+ * The body also hosts the post-battle kudos dock (LiveBattleKudos): this
+ * page owns both of its signals — the roster's arrival arms the player's
+ * pre-battle baseline while the battle is on, and the settling poll's
+ * replay hands the battle over for judgment (stores/battleKudos).
  */
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { api } from "@/api";
 import { useGameDetect } from "@/features/gamedetect/useGameDetect";
 import GatewayLiveView from "@/features/replay/gateway/GatewayLiveView";
+import LiveBattleKudos from "@/features/replay/LiveBattleKudos";
 import LiveBattlePanel from "@/features/replay/LiveBattlePanel";
 import LiveIdleGuide from "@/features/replay/LiveIdleGuide";
 import LiveSelfPanel from "@/features/replay/LiveSelfPanel";
 import { useBattleClock } from "@/features/replay/useBattleClock";
+import { useLiveKudos } from "@/features/replay/useLiveKudos";
 import { useAccountStore } from "@/stores/account";
 import { useGameStatusStore } from "@/stores/gameStatus";
 import { useIngamePluginStore } from "@/stores/ingamePlugin";
@@ -250,6 +257,20 @@ export default defineComponent({
       { immediate: true },
     );
 
+    /** Post-battle kudos (赛后鼓励): the roster arms the player's
+     *  pre-battle baseline (the store resolves the local player and freezes
+     *  their career on the ship — only while the battle is still running),
+     *  the settling replay hands the battle over for judgment. The wiring
+     *  lives in useLiveKudos; its first arm waits for the arena read below,
+     *  which settles the ended flag for a battle that ended while this page
+     *  was unmounted. */
+    const armKudos = useLiveKudos({
+      arena: () => overlay.arenaInfo,
+      realm: () => realm.value,
+      ended: () => overlay.battleEnded,
+      settledReplay: () => settledReplay.value,
+    });
+
     // While the page is open, poll the game's tempArenaInfo.json so the
     // roster refreshes as players load in / the battle ends (the game
     // DELETES the file at battle end — an absent read flags the battle
@@ -268,7 +289,7 @@ export default defineComponent({
       if (gameStatus.process.running) {
         await armBattlePhase();
       }
-      void overlay.refreshArenaInfo(arenaDir.value);
+      void overlay.refreshArenaInfo(arenaDir.value).then(armKudos);
       arenaTimer = window.setInterval(
         () => void overlay.refreshArenaInfo(arenaDir.value),
         3000,
@@ -318,7 +339,14 @@ export default defineComponent({
             eyebrow here plus the panel's title; both are gone and the
             name now rides the copy-shot watermark only). The idle guide
             carries its own. */}
-        <div class="live-view__body">{panel()}</div>
+        <div class="live-view__body">
+          {panel()}
+          {/* The kudos dock is the panel's SIBLING, not a child: it overlays
+              the body's bottom from outside the panel's overflow clipping
+              and stacking context, under either tab, and stays out of the
+              share shots (those render the panel root). */}
+          <LiveBattleKudos />
+        </div>
       </main>
     );
   },

@@ -1,0 +1,194 @@
+/* Post-battle kudos card (赛后鼓励) — the /live page's bottom dock. The
+   dock is an overlay row over the page body: it sits inside LiveView's
+   `.live-view__body` (position: relative) as a SIBLING of the panel, spans
+   the body's content width and centres the card on it, a step above the
+   bottom edge. The row ignores the pointer everywhere but the card, so the
+   roster beneath stays scrollable and clickable around it; the card itself
+   rides the shared glass-panel recipe (the UI-opacity dial applies to it
+   like every other surface). */
+@use "../../theme/mixins" as *;
+
+.live-kudos {
+  position: absolute;
+  /* The panel pads 1rem on the left and the body's inner wrapper 1.5rem on
+     the right (LiveBattlePanel / LiveSelfPanel share both) — the same
+     insets here, so the card's centre IS the body content's centre. */
+  left: 1rem;
+  right: 1.5rem;
+  bottom: 1.25rem;
+  /* Above the panel's own content (the shell keeps its stacking context);
+     every popup teleports to <body>, so nothing of theirs competes. */
+  z-index: var(--z-overlay);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+
+  /* The dock's live region — screen-reader text only (the standard
+     visually-hidden clip), out of the row's flow so it takes no height. */
+  &__sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  &__card {
+    /* The tier's accent, restated per modifier below. */
+    --kudos-accent: var(--color-primary);
+
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    max-width: min(34rem, 100%);
+    min-width: 0;
+    padding: 0.7rem 0.6rem 0.75rem 0.9rem;
+    color: rgb(var(--color-text));
+
+    @include glass-panel;
+    /* The recipe's hairline is the generic surface edge; the tier accent
+       takes the border colour instead. */
+    border-color: rgb(var(--kudos-accent) / 40%);
+  }
+
+  &--good &__card {
+    --kudos-accent: var(--color-success);
+  }
+
+  &--great &__card {
+    --kudos-accent: var(--color-info);
+  }
+
+  &--stellar &__card {
+    --kudos-accent: var(--color-warning);
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: rgb(var(--kudos-accent));
+  }
+
+  &__main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: var(--text-base);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  &__lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 0.4rem;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  &__dim {
+    color: rgb(var(--color-muted));
+  }
+
+  &__value {
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  &__avg {
+    color: rgb(var(--color-muted));
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The ratio is the line's point: accent ink, tabular, a hair heavier. */
+  &__ratio {
+    color: rgb(var(--kudos-accent));
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__ach {
+    margin: 0.15rem 0 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.35rem;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  &__ach-label {
+    color: rgb(var(--color-muted));
+  }
+
+  &__ach-chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    padding: 0 0.4rem;
+    border-radius: var(--radius-full);
+    background: rgb(var(--kudos-accent) / 14%);
+    color: rgb(var(--color-text));
+    white-space: nowrap;
+
+    em {
+      font-style: normal;
+      color: rgb(var(--color-muted));
+    }
+  }
+
+  &__ach-more {
+    color: rgb(var(--color-muted));
+  }
+
+  /* The quiet × dismiss affordance — the toast cards' close grammar. */
+  &__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.4rem;
+    height: 1.4rem;
+    margin-left: 0.2rem;
+    padding: 0;
+    border: 1px solid rgb(var(--color-border) / 45%);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: rgb(var(--color-muted));
+    cursor: pointer;
+    transition:
+      background-color var(--duration-short) var(--ease-standard),
+      color var(--duration-short) var(--ease-standard);
+
+    &:hover {
+      background: rgb(var(--color-text) / 8%);
+      color: rgb(var(--color-text));
+    }
+
+    &:focus-visible {
+      outline: 2px solid rgb(var(--color-focused-border));
+      outline-offset: 1px;
+    }
+  }
+}

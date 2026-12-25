@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { loadLocaleMessages, t } from "@/i18n";
 import { damageColor } from "@/utils/winrate";
 import type { SelfFinalStats, SelfStatsModel } from "./liveSelfStats";
-import { selfShotBannerOf, selfTilesOf } from "./selfReportView";
+import { foldAchievementsOf, selfShotBannerOf, selfTilesOf } from "./selfReportView";
 
 /** A complete-enough self model; overrides cover each scenario. */
 function model(over: Partial<SelfStatsModel> = {}): SelfStatsModel {
@@ -49,6 +49,7 @@ function finalStats(over: Partial<SelfFinalStats> = {}): SelfFinalStats {
     killerName: null,
     killerShipId: null,
     myKills: [],
+    selfSettled: true,
     ...over,
   };
 }
@@ -137,5 +138,32 @@ describe("selfShotBannerOf", () => {
     expect(banner.iconVariant).toBe("sunk");
     expect(banner.aux.map((x) => x.label)).not.toContain(t("replay.live.selfExp"));
     expect(banner.ribbons).toEqual([]);
+  });
+});
+
+describe("foldAchievementsOf", () => {
+  it("folds the self report's achievements into name ×n chips, first-earn order kept", () => {
+    // MUT:self-fold — a wrapper that answers nothing empties the chips and
+    // the first assertion goes red.
+    expect(
+      foldAchievementsOf(
+        model({
+          achievements: [
+            { time: 100, name: "重创", grade: "heroic" },
+            { time: 300, name: "第一滴血", grade: "honorable" },
+            { time: 450, name: "重创", grade: "heroic" },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { name: "重创", count: 2 },
+      { name: "第一滴血", count: 1 },
+    ]);
+    // All grades ride on the report; the kudos card is the one that filters.
+    expect(foldAchievementsOf(model({ achievements: [{ time: 1, name: "A", grade: "common" }] }))).toEqual([
+      { name: "A", count: 1 },
+    ]);
+    expect(foldAchievementsOf(model())).toEqual([]);
+    expect(foldAchievementsOf(null)).toEqual([]);
   });
 });

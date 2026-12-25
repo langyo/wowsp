@@ -12,6 +12,10 @@
   min-height: 0;
 
   &__body {
+    /* The kudos dock's containing block (LiveBattleKudos.scss): the card
+       positions itself against the body's content box, so the body — not
+       the viewport, not the panel — is what it is centred on. */
+    position: relative;
     flex: 1;
     min-height: 0;
     display: flex;

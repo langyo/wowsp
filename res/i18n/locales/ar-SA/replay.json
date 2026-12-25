@@ -352,6 +352,20 @@
     "selfCompTitle": "Damage composition",
     "winprobHint": "تقدير مباشر اعتمادًا على السفن الباقية وما تبقّى من الهيكل والنقاط المسيطَر عليها وإحصاءات الفريقين. إنه تقدير لا حكم قاطع، وفي الدقائق الأولى يعتمد على قوة الفريقين وحدها."
   },
+  "kudos": {
+    "title": {
+      "good": "أداء جيد",
+      "great": "أداء ممتاز",
+      "stellar": "معركة استثنائية"
+    },
+    "dim": {
+      "damage": "الضرر",
+      "frags": "السفن المُغرقة"
+    },
+    "avg": "متوسطك {avg}",
+    "baselineHint": "تُقارَن بأدائك أنت على هذه السفينة في هذا الوضع كما كان قبل بدء المعركة. مقارنة بسجلك أنت فقط.",
+    "achievements": "الإنجازات المحرزة"
+  },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",
     "destroyedByPre": "Destroyed by ",

@@ -15,6 +15,7 @@ vi.mock("@/api", () => ({ api: {} }));
 
 import type { ArenaInfo, PlayingAccount, SessionSnapshot } from "@/api";
 import { fakeAs } from "@/test-utils/fakes";
+import { useBattleKudosStore } from "@/stores/battleKudos";
 import { useGameStatusStore } from "@/stores/gameStatus";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useOverlayStore } from "@/stores/overlay";
@@ -46,10 +47,11 @@ async function rig() {
   const game = useGameStatusStore();
   const overlay = useOverlayStore();
   const liveSelf = useLiveSelfStore();
+  const kudos = useBattleKudosStore();
   const session = useSessionStore();
   useLiveSessionGuard();
   await nextTick();
-  return { game, overlay, liveSelf, session };
+  return { game, overlay, liveSelf, kudos, session };
 }
 
 async function setProcess(
@@ -87,14 +89,16 @@ describe("useLiveSessionGuard", () => {
   });
 
   it("retains the content on a bare exit (post-battle review)", async () => {
-    const { game, overlay, liveSelf } = await rig();
+    const { game, overlay, liveSelf, kudos } = await rig();
     await setProcess(game, { running: true, pid: 100 });
     overlay.arenaInfo = fakeArena("2026-01-01 10:00:00");
     await seedSelfContent(liveSelf);
+    kudos.settledPath = "finished.wowsreplay";
     await nextTick();
     await setProcess(game, { running: false, pid: null });
     expect(overlay.arenaInfo).not.toBeNull();
     expect(liveSelf.model).not.toBeNull();
+    expect(kudos.settledPath).toBe("finished.wowsreplay");
   });
 
   it("does not clear when a failed process poll recovers with the same client", async () => {
@@ -115,10 +119,14 @@ describe("useLiveSessionGuard", () => {
   });
 
   it("clears when a different client takes over (server switch)", async () => {
-    const { game, overlay, liveSelf } = await rig();
+    const { game, overlay, liveSelf, kudos } = await rig();
     await setProcess(game, { running: true, pid: 100 });
     overlay.arenaInfo = fakeArena("2026-01-01 10:00:00");
     await seedSelfContent(liveSelf);
+    // The kudos card names the previous session's player as "you": its
+    // state belongs to the content being cleared.
+    kudos.settledPath = "finished.wowsreplay";
+    kudos.dismiss();
     await nextTick();
     await setProcess(game, { running: false, pid: null });
     await setProcess(game, { running: true, pid: 200 });
@@ -126,6 +134,8 @@ describe("useLiveSessionGuard", () => {
     expect(overlay.battleEnded).toBe(false);
     expect(liveSelf.model).toBeNull();
     expect(liveSelf.phase).toBe("idle");
+    expect(kudos.settledPath).toBeNull();
+    expect(kudos.dismissed).toBe(false);
   });
 
   it("clears on a same-machine relaunch (new PID — catches an account switch in port)", async () => {

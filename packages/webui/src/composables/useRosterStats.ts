@@ -1142,3 +1142,30 @@ export async function fetchRosterStatsByNames(
   }
   return out;
 }
+
+/** Resolve ONE roster name's account key (id + cluster) for a follow-up
+ *  lookup — the warm-cache read and the single-name batch of
+ *  `fetchRosterStatsByNames` WITHOUT its ship-list attachment and
+ *  hidden-profile clan gate: a caller that only needs the key (the kudos
+ *  card's baseline lookup, stores/battleKudos) pays at most one request
+ *  and triggers nothing on the side. Null for an empty realm, a name the
+ *  batch could not answer, a hidden profile or an id-less row. */
+export async function fetchRosterAccount(
+  name: string,
+  realm: string,
+): Promise<{ accountId: number; realm: string } | null> {
+  if (!realm) return null;
+  const key = rosterCacheKey(realm, name);
+  const cached = statCache.get(key);
+  let stat = cached;
+  if (!stat) {
+    const rows = await enqueueRosterBatch([name], realm, false).catch(() => null);
+    const row = rows?.[0];
+    if (!row) return null;
+    stat = rosterStatOf(row);
+    if (statCache.size >= STAT_CACHE_MAX) statCache.clear();
+    statCache.set(key, stat);
+  }
+  if (stat.hidden || stat.accountId == null) return null;
+  return { accountId: stat.accountId, realm: stat.realm ?? realm };
+}

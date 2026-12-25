@@ -352,6 +352,20 @@
     "selfCompTitle": "피해 구성",
     "winprobHint": "남은 함선, 잔여 내구도, 점령 지점, 양 팀의 전적을 바탕으로 실시간 계산한 추정치입니다. 단정이 아니며, 초반에는 팀 전력만을 근거로 합니다."
   },
+  "kudos": {
+    "title": {
+      "good": "좋은 전투",
+      "great": "훌륭한 전투",
+      "stellar": "하이라이트 전투"
+    },
+    "dim": {
+      "damage": "가한 피해",
+      "frags": "격침"
+    },
+    "avg": "내 평균 {avg}",
+    "baselineHint": "이 함선·이 모드에서 전투 시작 전 시점의 본인 평균과 비교한 값입니다. 비교 대상은 본인 전적뿐입니다.",
+    "achievements": "획득한 업적"
+  },
   "postbattle": {
     "loadingGlobal": "{name}의 전체 전적을 불러오는 중",
     "destroyedByPre": "",

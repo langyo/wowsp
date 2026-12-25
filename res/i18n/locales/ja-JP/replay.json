@@ -352,6 +352,20 @@
     "selfCompTitle": "ダメージ内訳",
     "winprobHint": "残存艦艇、残り耐久力、確保した制圧地点、両チームの戦績からリアルタイムに算出した推定値です。断定的なものではなく、開始直後は戦力差のみを根拠にしています。"
   },
+  "kudos": {
+    "title": {
+      "good": "好調",
+      "great": "大活躍",
+      "stellar": "ハイライト級"
+    },
+    "dim": {
+      "damage": "ダメージ",
+      "frags": "撃沈"
+    },
+    "avg": "自己平均 {avg}",
+    "baselineHint": "この艦・このモードにおける、戦闘開始前時点のあなた自身の平均値との比較です。比較対象は自分の戦績のみです。",
+    "achievements": "獲得した実績"
+  },
   "postbattle": {
     "loadingGlobal": "{name} の全体戦績を読み込み中",
     "destroyedByPre": "",

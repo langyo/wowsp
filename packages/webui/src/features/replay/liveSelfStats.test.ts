@@ -211,6 +211,46 @@ describe("buildSelfStats", () => {
     expect(m!.achievements.length).toBe(1);
     expect(m!.achievements[0].name).toBe("Double Strike");
     expect(m!.achievements[0].grade).toBe("honorable");
+    // The bundle's stable key rides along: it is what a consumer matches an
+    // achievement by, the name being localized (the kudos card keeps the
+    // detonation medal off itself by this key). MUT:achievement-key — a
+    // model built without the key fails this line alone.
+    expect(m!.achievements[0].key).toBe("PCH001_DoubleKill");
+  });
+
+  it("flags whether the results carried the recorder's own row", () => {
+    // The kudos card judges figures as settled only behind this flag. A
+    // results payload without my row still merges (my killer, the kill
+    // flags), but damage and frags stay at their live values — not a
+    // result. MUT:self-settled-producer — a flag hard-coded to true goes
+    // red on the second half of this case.
+    const row = (name: string, shipId: number, damage: number, frags: number): unknown[] => {
+      const a: unknown[] = new Array(538).fill(0);
+      a[1] = name; a[6] = 1; a[7] = shipId; a[9] = "asia";
+      a[20] = 0; a[21] = false; a[32] = frags; a[426] = damage;
+      return a;
+    };
+    const settled = (players: Record<string, unknown[]>) => {
+      const stream = baseStream();
+      stream.trajectories = [];
+      stream.shotKills = [];
+      stream.damageStats = [{ time: 3, weapon: 1, category: 0, count: 2, total: 800 }];
+      stream.battleResults = JSON.stringify({ accountDBID: 77, playersPublicInfo: players });
+      return build(stream)!;
+    };
+
+    const mine = settled({ 77: row("Me", 101, 180_000, 3), 88: row("Victim", 102, 2000, 0) });
+    expect(mine.final!.selfSettled).toBe(true);
+    expect(mine.damage).toBe(180_000);
+    expect(mine.frags).toBe(3);
+
+    const theirs = settled({ 55: row("Killer", 103, 8000, 2), 88: row("Victim", 102, 2000, 0) });
+    expect(theirs.final).not.toBeNull();
+    expect(theirs.final!.selfSettled).toBe(false);
+    // The live figures, exactly: the server damage stream's running total
+    // and no frag the results could settle for me.
+    expect(theirs.damage).toBe(800);
+    expect(theirs.frags).toBe(0);
   });
 
   it("merges BattleResults as authoritative: totals, killer, kill flags, DoT-only kills", () => {

@@ -352,6 +352,20 @@
     "selfCompTitle": "Damage composition",
     "winprobHint": "Estimada ao vivo a partir dos navios à tona, do casco restante, dos pontos controlados e das estatísticas das duas equipes. É uma estimativa, não um veredito: nos primeiros minutos só a força das equipes conta."
   },
+  "kudos": {
+    "title": {
+      "good": "Em boa fase",
+      "great": "Grande partida",
+      "stellar": "Partida memorável"
+    },
+    "dim": {
+      "damage": "Dano",
+      "frags": "Navios afundados"
+    },
+    "avg": "sua média {avg}",
+    "baselineHint": "Comparado com a sua própria média de carreira neste navio e neste modo, como estava antes da batalha. Apenas o seu histórico.",
+    "achievements": "Conquistas obtidas"
+  },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",
     "destroyedByPre": "Destroyed by ",

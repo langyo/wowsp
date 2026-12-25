@@ -295,7 +295,9 @@
     "cardKarmaToggle": "Stat card karma",
     "cardKarmaToggleDesc": "Show the karma figure as a superscript at the top-right of the nickname on player stat cards (my water table / lookup). On by default.",
     "liveWinprobToggle": "Live win-probability estimate",
-    "liveWinprobToggleDesc": "Show the win-probability ESTIMATE on the live battle panel and the Tab overlay. The opening leans on both teams' career strength; mid- and late-game it leans on the ships alive, the hull remaining and the capture points held. An estimate — not a prediction, and never an instruction. Off by default."
+    "liveWinprobToggleDesc": "Show the win-probability ESTIMATE on the live battle panel and the Tab overlay. The opening leans on both teams' career strength; mid- and late-game it leans on the ships alive, the hull remaining and the capture points held. An estimate — not a prediction, and never an instruction. Off by default.",
+    "kudosToggle": "Post-battle kudos",
+    "kudosToggleDesc": "After a battle, when your damage or ships sunk clearly beat your own career average on that ship, the live battle page docks a dismissible card at the bottom naming what you beat. Your own record only: no comparison with other players, and nothing is said about an average game. On by default."
   },
   "sealCustomizer": {
     "desc": "Seals come in two tiers: tier-1 single-character stamps (过街老鼠 included) and tier-2 four-character tags (the composition and merged seals). On the live / post-battle rosters, tier-1 seals press as the square stamp image at each entry's side, tier-2 seals as the small horizontal tag beside the score. Tier-1 stamps take a custom picture: click the stamp to set one, click a customized stamp again to remove it and restore the default (pictures live in the stamps folder of the app data directory). Tier-2 tags carry no picture — click a tag's text to edit its wording in the bubble (save applies, reset restores the default wording). The stamps show no hover tooltip; the switch toggles each seal, and previews update live.",
