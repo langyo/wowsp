@@ -27,9 +27,9 @@
 //! `wowsp_tauri_shared::MATCH_SHARING_CURRENT_VERSION` is the version THIS
 //! build's consent text describes. [`cache_allowed`] and [`upload_allowed`]
 //! — and the `enabled` flag on the wire state — hold only for an EXACT match
-//! with the stored
-//! version: `None` (never consented / revoked), `Some(0)`, `Some(2)` and a
-//! `u32::MAX` from some future build are all records, not consent. The
+//! with the stored version: `None` (never consented / revoked), `Some(0)`,
+//! `Some(2)` and a `u32::MAX` from some future build are all records, not
+//! consent. The
 //! command stores ANY `u32` verbatim (so the card can explain "a newer
 //! consent exists" instead of the number being silently clamped), which
 //! makes the consequence of bumping the constant deliberate: every existing
@@ -38,8 +38,9 @@
 //! # Purpose limitation
 //!
 //! The consent covers two things, both keyed on the same record: the stats
-//! cache-mesh acceleration and the post-battle summary upload (below) — the §6.2 transport hook's plan
-//! (`upstream_health::stats_cache_lookup_target`) and the autodiscover tail
+//! cache-mesh acceleration and the post-battle summary upload (below) — the
+//! §6.2 transport hook's plan (`upstream_health::stats_cache_lookup_target`)
+//! and the autodiscover tail
 //! behind it (`stats_cache::autodiscovered_servers`). Cache nodes see which
 //! stats URLs this client looks up; a declined or revoked consent sends
 //! every lookup straight to the official upstream chain and nothing else
@@ -50,11 +51,12 @@
 //!
 //! # Read discipline
 //!
-//! The gate runs on every stats request, so the record is read from disk at
-//! most ONCE per session (lazily, into an in-process cache) and the two
-//! commands keep that cache in step with the file. A damaged file FAILS
-//! CLOSED: the gate answers `false` (one warning, then no disk hit per
-//! request) until the user's next explicit choice replaces the record;
+//! The mesh gate runs on every stats request, so it reads the record from
+//! disk at most ONCE per session (lazily, into an in-process cache); the two
+//! commands and the upload gate's fresh read keep that cache in step with
+//! the file. A damaged file FAILS CLOSED: both gates answer `false` (one
+//! warning per damaging event, then no disk hit per stats request) until the
+//! user's next explicit choice replaces the record;
 //! `match_sharing_get` surfaces the parse error so the card can say so
 //! instead of showing a plausible "not consented".
 
@@ -207,15 +209,28 @@ pub(crate) fn upload_allowed() -> bool {
     // concurrent consent write (which holds the same lock across its own
     // read/write) can never be overwritten by a stale pre-revoke snapshot.
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
-    let loaded = load_in(&dir);
     // The cache follows the disk in BOTH outcomes: a record that no longer
     // parses must not leave a warm enabled entry behind (fail closed), so an
     // unreadable record resets the cache to the never-consented state exactly
-    // like `allowed_from`'s own first-read path.
-    let allowed = loaded
-        .as_ref()
-        .is_ok_and(|record| MatchSharingState::consent_enables(record.consent_version));
-    *cache = Some(loaded.unwrap_or_default());
+    // like `allowed_from`'s own first-read path. The poller usually makes this
+    // the session's FIRST record reader, so the "one warning per damaging
+    // event" belongs here too: it fires on the first read (empty cache) and
+    // whenever a warm, non-default entry is about to be replaced — never on
+    // every 45 s tick of an already-damaged record.
+    let next = load_in(&dir).unwrap_or_else(|e| {
+        if cache
+            .as_ref()
+            .is_none_or(|c| *c != ConsentRecord::default())
+        {
+            tracing::warn!(
+                error = %e,
+                "match-sharing consent record unreadable; the upload and cache gates stay off"
+            );
+        }
+        ConsentRecord::default()
+    });
+    let allowed = MatchSharingState::consent_enables(next.consent_version);
+    *cache = Some(next);
     allowed
 }
 #[cfg(test)]
