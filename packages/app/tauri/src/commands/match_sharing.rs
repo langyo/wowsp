@@ -264,7 +264,14 @@ pub fn match_sharing_get() -> CommandResult<MatchSharingState> {
     // The cache lock spans the read so a concurrent gate check never
     // observes a half-updated cache.
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
-    let record = load_in(&dir)?;
+    let loaded = load_in(&dir);
+    // A record the card itself finds unreadable fails the cache closed at
+    // once (the same contract as the two gates) instead of leaving a warm
+    // enabled entry until the next poller tick.
+    if loaded.is_err() {
+        *cache = Some(ConsentRecord::default());
+    }
+    let record = loaded?;
     *cache = Some(record.clone());
     Ok(state_of(&record))
 }
@@ -523,6 +530,27 @@ mod tests {
         assert!(
             !upload_allowed() && !cache_allowed(),
             "the cache gate must fail closed on a damaged record"
+        );
+        // The consent card's OWN read fails the cache closed as well: when the
+        // card command observes the damage first, the mesh gate must not keep
+        // a warm enabled entry until the poller's next tick.
+        persist_in(
+            dir.path(),
+            &record(Some(MATCH_SHARING_CURRENT_VERSION), Some(T1), None),
+        )
+        .unwrap();
+        assert!(
+            match_sharing_get().is_ok() && upload_allowed() && cache_allowed(),
+            "warm enabled again (card read)"
+        );
+        std::fs::write(dir.path().join(MATCH_SHARING_FILE), "{damaged").unwrap();
+        assert!(
+            match_sharing_get().is_err(),
+            "the card surfaces the parse error"
+        );
+        assert!(
+            !cache_allowed(),
+            "the cache gate must fail closed after the card saw the damage"
         );
     }
 }
