@@ -2772,7 +2772,11 @@ mod tests {
         let dir = TempDir::new("tick-cap");
         let (_, bytes) = sample_bytes();
         let now = now_secs();
-        let total = DELIVERY_BUDGET_PER_TICK + 2;
+        // Literal counts on purpose: an upper bound cannot be pinned against
+        // the constant it constrains (a raised cap would scale every number
+        // below with it). The reviewed cap is 4 per pass.
+        assert_eq!(DELIVERY_BUDGET_PER_TICK, 4, "the reviewed per-pass cap");
+        let total = 6;
         let mut entries = Vec::new();
         let mut ids = Vec::new();
         for n in 0..total {
@@ -2800,12 +2804,12 @@ mod tests {
         tick_once_with(&dir.0, || true, false, Some(sender)).await;
         assert_eq!(
             sends.load(std::sync::atomic::Ordering::SeqCst),
-            DELIVERY_BUDGET_PER_TICK,
+            4,
             "exactly the budget is sent per pass"
         );
         let disk = Ledger::load(&dir.0).unwrap().unwrap();
         assert_eq!(disk.pending.len(), 2, "the rest stay pending");
-        assert_eq!(disk.seen.len(), DELIVERY_BUDGET_PER_TICK);
+        assert_eq!(disk.seen.len(), 4);
         // The next pass drains the remainder.
         let sends2 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let sends2_flag = sends2.clone();

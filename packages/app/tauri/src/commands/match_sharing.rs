@@ -197,8 +197,8 @@ fn allowed_from(
 }
 
 /// For a POST, re-read the authoritative record rather than trusting a stale
-/// cache (one read: the answer and the cache refresh share it). An
-/// unreadable/absent record denies; disk consent transitions win.
+/// cache (one read: the answer and the cache refresh share it, and an
+/// unreadable record fails CLOSED for both). Disk consent transitions win.
 pub(crate) fn upload_allowed() -> bool {
     let Some(dir) = record_dir() else {
         return false;
@@ -208,12 +208,14 @@ pub(crate) fn upload_allowed() -> bool {
     // read/write) can never be overwritten by a stale pre-revoke snapshot.
     let mut cache = RECORD.lock().unwrap_or_else(|p| p.into_inner());
     let loaded = load_in(&dir);
+    // The cache follows the disk in BOTH outcomes: a record that no longer
+    // parses must not leave a warm enabled entry behind (fail closed), so an
+    // unreadable record resets the cache to the never-consented state exactly
+    // like `allowed_from`'s own first-read path.
     let allowed = loaded
         .as_ref()
         .is_ok_and(|record| MatchSharingState::consent_enables(record.consent_version));
-    if let Ok(record) = loaded {
-        *cache = Some(record);
-    }
+    *cache = Some(loaded.unwrap_or_default());
     allowed
 }
 #[cfg(test)]
@@ -493,6 +495,19 @@ mod tests {
         assert!(
             !cache_allowed(),
             "the upload gate's fresh read refreshed the cache"
+        );
+        // A DAMAGED record fails closed for the cache too: a warm enabled
+        // entry must not survive a file that no longer parses.
+        persist_in(
+            dir.path(),
+            &record(Some(MATCH_SHARING_CURRENT_VERSION), Some(T1), None),
+        )
+        .unwrap();
+        assert!(upload_allowed() && cache_allowed(), "warm enabled again");
+        std::fs::write(dir.path().join(MATCH_SHARING_FILE), "{damaged").unwrap();
+        assert!(
+            !upload_allowed() && !cache_allowed(),
+            "the cache gate must fail closed on a damaged record"
         );
     }
 }
