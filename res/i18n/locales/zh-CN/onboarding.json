@@ -54,5 +54,11 @@
   "playersBound": "已添加 {n} 个本机玩家。",
   "playersBindFailed": "以下玩家未能自动添加：{names}，可稍后在「设置 → 账户」中手动添加。",
   "playerMeta": "{n} 场录像 · 最近 {date}",
-  "playerMetaNoDate": "{n} 场录像"
+  "playerMetaNoDate": "{n} 场录像",
+  "titleDelta": "新增选项",
+  "stepSharing": "对局共享",
+  "sharingDesc": "选择是否允许 WoWSP 共享对局摘要，稍后可在设置中修改。",
+  "winprobStepDesc": "决定实时对局是否显示 WoWSP 的胜率推测值，稍后可在设置中修改。",
+  "liveWinprobToggle": "实时胜率推测",
+  "liveWinprobToggleDesc": "在实时对局中显示本队获胜概率的推测值：开局主要参考双方生涯实力，中后期依据存活舰船、剩余血量与占据点。仅为推测，不是预测，也不是操作指令。默认关闭。"
 }

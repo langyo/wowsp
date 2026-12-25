@@ -13,6 +13,9 @@
 //!   retention window (relay-core snapshot policy).
 //! - `rate_counters` — hourly per-IP windows, in-memory-first with a
 //!   write-through here so a restart keeps the budget honest (§3.5).
+//! - `matches` — the opt-in match-summary intake (`POST /api/matches`):
+//!   one canonical-JSON row per `contentId`, write-only, no TTL (the
+//!   maintainer drains the collection offline; relay-core's `matches`).
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -75,8 +78,12 @@ impl Store {
                  key          TEXT PRIMARY KEY,
                  count        INTEGER NOT NULL,
                  window_start INTEGER NOT NULL
-             );",
-        )?;
+             );
+             CREATE TABLE IF NOT EXISTS matches (
+                 content_id  TEXT PRIMARY KEY,
+                 received_at INTEGER NOT NULL,
+                 body        TEXT NOT NULL
+             );",        )?;
         Ok(Self {
             conn: std::sync::Arc::new(Mutex::new(conn)),
         })
@@ -303,6 +310,51 @@ impl Store {
         })
         .unwrap_or(0)
     }
+
+    // ── match summaries (the opt-in intake) ───────────────────────────
+
+    /// Store one match summary IDEMPOTENTLY: `Ok(true)` = the content
+    /// id is already stored and nothing was written (the first document
+    /// under an id is never rewritten); `Ok(false)` = stored now;
+    /// `Err(())` = SQLite failed. `INSERT … ON CONFLICT DO NOTHING` makes
+    /// the dedup decision ONE atomic statement, so concurrent submits of
+    /// one id cannot both store either.
+    pub fn put_match(&self, content_id: &str, body: &str, received_at: i64) -> Result<bool, ()> {
+        let Ok(conn) = self.conn.lock() else {
+            return Err(());
+        };
+        let stored = conn
+            .execute(
+                "INSERT INTO matches (content_id, received_at, body)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(content_id) DO NOTHING",
+                rusqlite::params![content_id, received_at, body],
+            )
+            .map_err(|_| ())?;
+        Ok(stored == 0)
+    }
+
+    /// One stored summary: `(received_at, the canonical JSON body)`.
+    pub fn get_match(&self, content_id: &str) -> Option<(i64, String)> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT received_at, body FROM matches WHERE content_id = ?1",
+                rusqlite::params![content_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+        })
+    }
+
+    /// How many summaries the collection holds.
+    pub fn count_matches(&self) -> usize {
+        self.with(|c| {
+            c.query_row("SELECT COUNT(*) FROM matches", [], |row| {
+                let n: i64 = row.get(0)?;
+                Ok(n.max(0) as usize)
+            })
+        })
+        .unwrap_or(0)
+    }
 }
 
 #[cfg(test)]
@@ -340,6 +392,7 @@ mod tests {
                 lookup: true,
                 peers: true,
                 blocks: true,
+                matches: false,
             },
             role: "community".into(),
             node_id: "8f14e45fceea167a5a36dedd4bea2543".into(),
@@ -416,5 +469,27 @@ mod tests {
         s.put_rate("lookup:5.6.7.8", 1, 100);
         assert_eq!(s.sweep_rates(100 + 3600, 3600), 1);
         assert!(s.load_rates().is_empty());
+    }
+
+    /// The intake's dedup is the store's: a stored id is answered as
+    /// stored and the FIRST document + time stand — never rewritten.
+    #[test]
+    fn match_puts_are_idempotent_and_never_rewrite() {
+        let (dir, s) = tmp();
+        assert_eq!(s.put_match("aa", r#"{"v":1}"#, 100), Ok(false), "first store");
+        assert_eq!(s.get_match("aa"), Some((100, r#"{"v":1}"#.to_string())));
+        assert_eq!(s.put_match("aa", r#"{"v":2}"#, 200), Ok(true), "dedup");
+        assert_eq!(
+            s.get_match("aa"),
+            Some((100, r#"{"v":1}"#.to_string())),
+            "the first body and received_at stand"
+        );
+        assert_eq!(s.put_match("bb", r#"{"v":3}"#, 300), Ok(false));
+        assert_eq!(s.count_matches(), 2, "a dedup put adds no row");
+        assert_eq!(s.get_match("cc"), None);
+        // Rows survive a restart (the table is CREATE IF NOT EXISTS).
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.get_match("bb"), Some((300, r#"{"v":3}"#.to_string())));
+        assert_eq!(reopened.put_match("aa", "{}", 999), Ok(true));
     }
 }

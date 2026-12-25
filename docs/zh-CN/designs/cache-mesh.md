@@ -335,6 +335,14 @@ statsPeerAutodiscover = true
   在用户自己的列表**之后**（永远不插前）使用最多 3 个已验证社区
   节点。设置页用平实的文字披露这一点；开关一键可关。
 
+- **同意门控。** 只有当对局摘要共享同意处于当前版本时才会**使用**网格
+  （`commands/match_sharing.rs`，记录文件 `match-sharing.json`；见
+  [match-sharing.md](match-sharing.md)）。`statsCacheEnabled` 保持原义——
+  玩家对网格的偏好，实际使用是二者的「与」。没有同意时
+  `stats_cache_lookup_target` 返回 `None`（查询照常走代理 → 直连链路），
+  后台 peer 自动发现保持静默且 `autodiscovered_servers()` 为空；用户主动
+  触发的 `stats_cache_probe` 与 `stats_cache_autodiscover` 预览仍可用。
+
 ### 6.2 传输层钩子（`commands/upstream_health.rs`）
 
 对允许清单上的 stats URL，在既有代理→直连链之前：

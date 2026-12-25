@@ -31,6 +31,14 @@
 //! them to two windows every five seconds would dwarf the number they feed.
 //!
 //! Gating mirrors every other live tail, and adds the model's own by design:
+//! - the SESSION SWITCH comes first: the source is OFF until the webui opts
+//!   in through `live_winprob_set_enabled` (default OFF — a fresh install
+//!   tails nothing). While it is off a tick costs one atomic load: no arena
+//!   check, no file stat, no decode, no broadcast. The switch is read INSIDE
+//!   the loop, so enabling takes effect on the next tick mid-session without
+//!   spawning a second loop; the tail progress is dropped while off, so the
+//!   first tick after a (re-)enable re-emits the current battle state
+//!   instead of waiting for the container to grow;
 //! - the arena watcher must have seen an arena file recently, so a stray
 //!   temp container from an old session never feeds a phantom battle;
 //! - the decode is skipped while the container size is unchanged;
@@ -41,11 +49,12 @@
 //!   discard on both windows.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
 
-use wowsp_tauri_shared::WinprobFrame;
+use wowsp_tauri_shared::{CommandResult, WinprobFrame};
 
 use super::{game_client, game_context};
 
@@ -61,6 +70,17 @@ const ARENA_LIVE_WINDOW_SECS: u64 = 30 * 60;
 /// the game has first claim on the CPU and this must stay a rounding error.
 const TICK: Duration = Duration::from_secs(5);
 
+/// Session switch: the source stays idle until the webui opts in through
+/// `live_winprob_set_enabled`. `false` at process start — the decode is
+/// seconds-scale CPU work on the machine running the game, so nothing
+/// tails the container until a surface actually asked for the estimate.
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the source is switched on (read once per tick).
+pub(crate) fn is_enabled() -> bool {
+    ENABLED.load(Ordering::Acquire)
+}
+
 /// The temp container being tailed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TempContainer {
@@ -70,7 +90,7 @@ struct TempContainer {
 
 /// Progress of the tail: what was last decoded, so a quiescent file costs one
 /// stat per tick.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 struct TailProgress {
     path: Option<PathBuf>,
     last_size: u64,
@@ -219,11 +239,30 @@ fn plan_tick(progress: &mut TailProgress) -> Tick {
     }
 }
 
+/// The per-tick session gate — `false` while the source is switched off. An
+/// off tick also drops the tail progress, so the first tick after a
+/// (re-)enable re-decodes the container: a consumer that missed the last
+/// frame (the overlay was closed and reopened) gets the current state
+/// instead of waiting for the file to grow.
+fn gate_tick(progress: &mut TailProgress) -> bool {
+    if is_enabled() {
+        true
+    } else {
+        *progress = TailProgress::default();
+        false
+    }
+}
+
 /// One tick. The read + decode run on a blocking thread (`spawn_blocking`), so
 /// the async worker is never held for the seconds-scale parse. Every failure is
 /// silent (debug level at most) — an absent, mid-write or PvE container is the
 /// normal path, not an error.
 async fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
+    // Session switch first: an off tick must cost one atomic load — no
+    // arena check, no stat, no decode, no broadcast.
+    if !gate_tick(progress) {
+        return;
+    }
     let Tick::Decode { path, size } = plan_tick(progress) else {
         return;
     };
@@ -265,7 +304,9 @@ async fn tick_once(app: &AppHandle, progress: &mut TailProgress) {
 
 /// Start the source: one async task, one tick per [`TICK`]. It ends with the
 /// app runtime (no shutdown plumbing needed) and nothing is spawned twice
-/// because the shell calls this once from setup.
+/// because the shell calls this once from setup. The task starts IDLE:
+/// the loop reads the session switch above on every tick, so the shell
+/// never spawns a second loop to "start" the source.
 pub(crate) fn spawn(app: AppHandle) {
     drop(tauri::async_runtime::spawn(async move {
         let mut progress = TailProgress::default();
@@ -275,6 +316,21 @@ pub(crate) fn spawn(app: AppHandle) {
             tick_once(&app, &mut progress).await;
         }
     }));
+}
+
+/// `#[tauri::command]`: switch the live win-probability source on or off
+/// for this session (default OFF; each surface that renders the estimate
+/// re-asserts its preference). Takes effect on the next tick — the poll
+/// loop is spawned once at setup and reads the switch inside the loop, so
+/// enabling never spawns a second loop. Nothing persists: the default
+/// returns with the process.
+#[tauri::command]
+pub fn live_winprob_set_enabled(enabled: bool) -> CommandResult<()> {
+    let before = ENABLED.swap(enabled, Ordering::AcqRel);
+    if before != enabled {
+        tracing::info!(enabled, "live win-probability source switched");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -288,5 +344,44 @@ mod tests {
     #[test]
     fn event_name_is_the_shared_winprob_channel() {
         assert_eq!(WINPROB_STATE_EVENT, "wowsp://winprob-state");
+    }
+
+    /// The session switch is OFF at process start and gates every tick
+    /// before any arena/file work: while off the tick is refused and the
+    /// tail progress dropped; switching on mid-session opens the gate on
+    /// the very next check, and off again just as fast. One test function
+    /// owns the switch so the process-wide static is never contended.
+    #[test]
+    fn the_session_switch_defaults_off_and_gates_every_tick() {
+        assert!(!is_enabled(), "a fresh process tails nothing");
+        let mut progress = TailProgress {
+            path: Some(PathBuf::from("temp.wowsreplay")),
+            last_size: 4096,
+        };
+        assert!(!gate_tick(&mut progress), "off → the tick is refused");
+        assert_eq!(
+            progress,
+            TailProgress::default(),
+            "the tail progress is dropped, so a later enable re-decodes"
+        );
+
+        // Mid-session enable: the gate opens without any new loop.
+        live_winprob_set_enabled(true).unwrap();
+        assert!(is_enabled());
+        progress.last_size = 4096;
+        assert!(
+            gate_tick(&mut progress),
+            "on → the tick reaches the arena/file gates"
+        );
+        assert_eq!(
+            progress.last_size, 4096,
+            "an on tick leaves the progress alone"
+        );
+
+        // Mid-session disable: the very next gate check refuses again.
+        live_winprob_set_enabled(false).unwrap();
+        assert!(!is_enabled());
+        assert!(!gate_tick(&mut progress));
+        assert_eq!(progress, TailProgress::default());
     }
 }

@@ -2,7 +2,13 @@
  *  docs/en/designs/cache-mesh.md §6.3): the master toggle, the ordered
  *  server ladder (official node pinned first, user rows add / remove /
  *  drag-reorder / probe), the autodiscover toggle + discover-now preview,
- *  all persisted through the network config's stats-cache fields. */
+ *  all persisted through the network config's stats-cache fields.
+ *
+ *  The mesh preference (`enabled` / `statsCacheEnabled`) is ONLY a preference:
+ *  the Rust cache gate and peer autodiscover use the mesh only when the match
+ *  sharing consent is in force too (docs/en/designs/match-sharing.md §1).
+ *  `meshActive` is the effective state the pane reports; the shared consent
+ *  control in the pane owns granting/revoking. */
 import { computed, ref } from "vue";
 
 import { useToast } from "@celestia-island/hikari";
@@ -15,6 +21,7 @@ import {
 } from "@/api";
 import { t } from "@/i18n";
 import { notifySettingsSaved } from "@/stores/settingsSavedFlash";
+import { useMatchSharingStore } from "@/stores/matchSharing";
 
 /** The loopback plain-http exception the Rust sanitize holds (§6.1): a LAN
  *  node on http://127.0.0.1:<port> (or localhost) is a first-class citizen
@@ -40,6 +47,8 @@ export interface CacheServerListRow {
 
 export function useSettingsCacheServersState() {
   const toast = useToast();
+  /** The shared consent record (Rust is the gate; this is its mirror). */
+  const consent = useMatchSharingStore();
 
   // ── config snapshot ───────────────────────────────────────────────────
   // Defaults mirror the Rust serde defaults (§6.1): mesh on, official node
@@ -70,6 +79,20 @@ export function useSettingsCacheServersState() {
     ...userServers.value.map((url) => ({ url, kind: "user" as const })),
   ]);
 
+  /** Effective mesh use: the saved preference AND consent at the current
+   *  version (Rust gates on the same pair). False while the consent state is
+   *  unread or revoked, even if the raw preference is on. */
+  const meshActive = computed(() => enabled.value && consent.isEnabled);
+
+  /** Human-readable reason the mesh is not in use despite a saved preference
+   *  (null while it is in use or the preference is off). */
+  const meshBlockedReason = computed<"consent" | "loading" | "error" | null>(() => {
+    if (!enabled.value || consent.isEnabled) return null;
+    if (consent.error) return "error";
+    if (!consent.loaded) return "loading";
+    return "consent";
+  });
+
   /** The last config the shell answered (the persist round-trip's spread
    *  base — a failed re-read falls back to it instead of wiping
    *  unrelated fields like the mirror list). */
@@ -78,6 +101,10 @@ export function useSettingsCacheServersState() {
   /** Load the config slice (idempotent — the section activation watcher
    *  and the pane's own saves both re-sync through it). */
   async function load() {
+    // Refresh the consent mirror alongside the config (never localStorage):
+    // a failed read leaves `meshActive` false and the consent control shows
+    // the retry. A transient refresh failure keeps the last confirmed state.
+    void consent.load({ silent: true });
     try {
       const cfg = await api.getNetworkConfig();
       lastBase = cfg;
@@ -150,6 +177,17 @@ export function useSettingsCacheServersState() {
   }
 
   async function setEnabled(value: boolean) {
+    // Turning the mesh preference ON pre-supposes consent at the current
+    // version: without it the Rust gate would ignore the preference, so the
+    // pane never silently persists an ineffective ON. The component reveals
+    // the consent control (the explanation) instead. Checked BEFORE the
+    // no-op guard: with the preference already saved on and consent
+    // missing, the switch reads OFF (effective state) and the user's ON
+    // must still be explained — an early return would swallow the toast.
+    if (value && !consent.isEnabled) {
+      toast.info(t("cacheServers.matchSharingDisabledHint"));
+      return;
+    }
     if (enabled.value === value) return;
     await persist({ enabled: value });
   }
@@ -268,6 +306,9 @@ export function useSettingsCacheServersState() {
 
   return {
     enabled,
+    meshActive,
+    meshBlockedReason,
+    consent,
     autodiscover,
     servers,
     rows,

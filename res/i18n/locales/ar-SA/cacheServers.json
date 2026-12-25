@@ -28,5 +28,7 @@
   "selfhostTitle": "Run your own",
   "selfhostBody": "Legions and individuals can self-deploy a WoWSP cache server — members' lookups then share one cache.",
   "selfhostPlatforms": "Deployable on a VPS or LAN box via Docker, or to Vercel's edge with one click.",
-  "selfhostLink": "Self-host guide"
+  "selfhostLink": "Self-host guide",
+  "matchSharingDisabledHint": "لم تتم الموافقة على مشاركة ملخصات المعارك — الشبكة غير مستخدمة.",
+  "matchSharingPreferredHint": "تم حفظ تفضيل خوادم التخزين المؤقت؛ لا تُستخدم الشبكة إلا أثناء الموافقة على مشاركة ملخصات المعارك."
 }

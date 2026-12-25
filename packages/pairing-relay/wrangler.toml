@@ -186,6 +186,20 @@ bucket_name = "wowsp-replay-shards"
 binding = "LOOKUP_R2"
 bucket_name = "wowsp-lookup-blocks"
 
+# Match-summary intake (POST /api/matches — the opt-in client exchange
+# "share post-battle summaries -> cache-mesh acceleration"; see
+# crates/relay-worker/src/matches.rs and
+# docs/en/designs/match-sharing.md): ONE object per summary under
+# matches/<contentId>.json, stored idempotently (head + conditional
+# put). Binding presence is the node's switch — WITHOUT it the route
+# answers 404 for every method and /api/health reports
+# capabilities.matches = false. The maintainer must create the bucket
+# ONCE before the first deploy that binds it:
+#   npx wrangler r2 bucket create wowsp-matches
+[[r2_buckets]]
+binding = "MATCHES_R2"
+bucket_name = "wowsp-matches"
+
 # SQLite-backed Durable Object classes — what the Workers FREE tier
 # provisions. (The pairing Room + Directory classes were RETIRED with
 # the PIN pairing mode on 2026-11-13: migration v5 deletes them and

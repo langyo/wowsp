@@ -13,6 +13,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("web mock: match_sharing consent state", () => {
+  it("grants current version, keeps acceptedAt across revoke, and treats null as null not 0", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const transport = new WebTransport();
+    const off = await transport.invoke<Record<string, unknown>>("match_sharing_get");
+    expect(off).toMatchObject({ consentVersion: null, acceptedAt: null, enabled: false, currentVersion: 1 });
+    const on = await transport.invoke<Record<string, unknown>>("match_sharing_set_consent", { version: 1 });
+    expect(on).toMatchObject({ consentVersion: 1, enabled: true, revokedAt: null });
+    expect(typeof on.acceptedAt).toBe("string");
+    const revoked = await transport.invoke<Record<string, unknown>>("match_sharing_set_consent", { version: null });
+    expect(revoked.consentVersion).toBeNull();
+    expect(revoked.enabled).toBe(false);
+    expect(revoked.acceptedAt).toBe(on.acceptedAt);
+    expect(typeof revoked.revokedAt).toBe("string");
+    const reread = await transport.invoke<Record<string, unknown>>("match_sharing_get");
+    expect(reread).toEqual(revoked);
+    // A non-current version is stored verbatim but stays disabled.
+    const stale = await transport.invoke<Record<string, unknown>>("match_sharing_set_consent", { version: 0 });
+    expect(stale).toMatchObject({ consentVersion: 0, enabled: false });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // restore quiet default state for other tests
+    await transport.invoke("match_sharing_set_consent", { version: null });
+  });
+});
+
 describe("web transport dev-session gate", () => {
   it("fails fast without fetching when the session has no backend", async () => {
     vi.stubGlobal("__WOWSP_NO_BACKEND__", true);

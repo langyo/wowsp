@@ -1605,6 +1605,14 @@ export const replayApi = {
       unjoined: number;
     }) => void,
   ) => transport.listen?.<never>(WINPROB_STATE_EVENT, handler),
+  /** The live win-probability poller gate (commands/live_winprob.rs): the
+   *  Rust live-state source tails the in-progress container only while
+   *  `enabled` is true — the opt-in statsPrefs flag (`liveWinprobEnabled`,
+   *  off by default). AppShell pushes it at boot and on every flip from the
+   *  main window; the overlay window pushes the same flag through its own
+   *  raw invoke (it bypasses the API client). */
+  liveWinprobSetEnabled: (enabled: boolean) =>
+    transport.invoke<null>(RPC.live_winprob_set_enabled, { enabled }),
   /** Probe-sourced ally ship builds: one frame per content change while the
    *  in-game bridge observes a battle (wowsp://ingame-builds). Optional
    *  source — an older shell simply never fires it. */

@@ -88,6 +88,12 @@ pub mod local_battles;
 pub mod logs;
 pub mod lookup_error;
 pub mod markers;
+// Match-summary sharing consent (commands/match_sharing.rs): the
+// versioned opt-in record gating the stats cache mesh — a separate ledger
+// from the replay-share contribution consent. Cross-platform: appdata
+// only, no network.
+pub mod match_sharing;
+pub mod match_summary;
 pub mod media;
 // Provider-aware mirror context (commands/mirror/): the GitHub ladder the
 // existing resource channels walk, generalized for the Hugging Face model

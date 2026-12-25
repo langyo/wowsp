@@ -130,6 +130,7 @@ export type {
   CatalogProgress,
   GatewayClientConfig,
   GatewayHealthDoc,
+  MatchSharingState,
   GatewaySessionTicket,
   GatewayPhase,
   GatewayPublishStatus,

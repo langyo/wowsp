@@ -28,5 +28,7 @@
   "selfhostTitle": "自行部署",
   "selfhostBody": "戰隊或個人都可以自行部署 WoWSP 快取伺服器——成員的戰績查詢將共享同一份快取。",
   "selfhostPlatforms": "支援透過 Docker 部署在 VPS 或區域網路主機，也可一鍵部署到 Vercel 邊緣。",
-  "selfhostLink": "自架指南"
+  "selfhostLink": "自架指南",
+  "matchSharingDisabledHint": "尚未同意對局摘要共享 —— 網格未啟用。",
+  "matchSharingPreferredHint": "已保留「透過快取伺服器查詢戰績」的偏好；同意對局摘要共享後，網格才會實際啟用。"
 }

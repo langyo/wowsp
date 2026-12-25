@@ -54,5 +54,11 @@
   "playersBound": "Added {n} local player(s).",
   "playersBindFailed": "Could not auto-add: {names} — add them later in Settings → Accounts.",
   "playerMeta": "{n} replays · latest {date}",
-  "playerMetaNoDate": "{n} replays"
+  "playerMetaNoDate": "{n} replays",
+  "titleDelta": "Neue Optionen",
+  "stepSharing": "Gefechte teilen",
+  "sharingDesc": "Wähle, ob WoWSP Gefechtszusammenfassungen teilen darf — später änderbar in den Einstellungen.",
+  "winprobStepDesc": "Lege fest, ob Live-Gefechte die Schätzung der Siegwahrscheinlichkeit anzeigen — später änderbar in den Einstellungen.",
+  "liveWinprobToggle": "Live-Schätzung der Siegwahrscheinlichkeit",
+  "liveWinprobToggleDesc": "Zeigt während eines Live-Gefechts eine SCHÄTZUNG der Siegchancen deines Teams: zu Beginn stützt sie sich auf die Karrierestärke beider Teams, im mittleren und späten Verlauf auf die verbliebenen Schiffe, den Rest-Rumpf und die gehaltenen Zonen. Eine Schätzung — keine Vorhersage und nie eine Anweisung. Standardmäßig aus."
 }

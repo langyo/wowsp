@@ -54,5 +54,11 @@
   "playersBound": "{n} 名のプレイヤーを追加しました。",
   "playersBindFailed": "自動追加できませんでした：{names}（後ほど「設定 → アカウント」で手動追加できます）。",
   "playerMeta": "リプレイ {n} 件 · 最新 {date}",
-  "playerMetaNoDate": "リプレイ {n} 件"
+  "playerMetaNoDate": "リプレイ {n} 件",
+  "titleDelta": "新しいオプション",
+  "stepSharing": "対戦の共有",
+  "sharingDesc": "対戦の概要を WoWSP で共有するかどうかを選びます。後から設定で変更できます。",
+  "winprobStepDesc": "リアルタイム対戦で勝率の推定値を表示するかどうかを選びます。後から設定で変更できます。",
+  "liveWinprobToggle": "リアルタイム勝率推定",
+  "liveWinprobToggleDesc": "リアルタイム対戦中に、自チームの勝率の推定値を表示します。序盤は両チームの戦績による戦力差を、中盤以降は残存艦艇・残り耐久力・確保した制圧地点をもとに算出します。あくまで推定値であり、予測でも操作の指示でもありません。既定でオフ。"
 }

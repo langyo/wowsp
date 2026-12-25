@@ -63,6 +63,7 @@ target `wasm32-unknown-unknown`). Two crates:
 | `GET /ipfs/<cid>` | IPFS-gateway alias of `/raw` (rides its own `/ipfs*` `run_worker_first` entry — it sits outside `/api*` on purpose) |
 | `GET /api/peers` | the broadcast server list: own registry ∪ `PEERS_UPSTREAM`'s, `max-age=60` + ETag, edge-cached |
 | `POST /api/peers/announce` | self-announce with liveness callback (`GET {url}/api/health`); rows live 48 h, registry caps at 128 |
+| `POST /api/matches` | opt-in match-summary intake (the client's "share post-battle summaries → cache acceleration" exchange): a validated ≤ 64 KiB JSON document stored idempotently by `contentId` → `{"ok":true,"dedup":false\|true}`; `400` invalid (short `detail`), `413` over the cap, `429` over the per-IP hourly budget (default 60); `404` on a node without the `MATCHES_R2` binding (then `capabilities.matches = false`). No read API |
 
 The pre-unification spellings (`/v1/*`, `/health`, bare `/control` …) are
 **retired** — as are the `/api/relay/*` pairing sockets (control / resolve /
@@ -495,6 +496,15 @@ this section is the package-side map.
     object per CID, bucket `wowsp-lookup-blocks`) — create it
     ONCE before the first mesh-enabled deploy:
     `npx wrangler r2 bucket create wowsp-lookup-blocks`;
+  - **match summaries** (`POST /api/matches`) live in R2 (binding
+    `MATCHES_R2`, ONE object per `contentId`, bucket
+    `wowsp-matches`) — create it ONCE before the first deploy that
+    binds it: `npx wrangler r2 bucket create wowsp-matches`. An
+    absent binding keeps the intake OFF (`404`,
+    `capabilities.matches = false`); the native server keeps the
+    same collection in its SQLite `matches` table behind
+    `matches_enabled`, and the Vercel edge adapter does NOT serve
+    `/api/matches`. There is no read API over stored summaries.
   - the **per-IP hourly lookup budget** lives in the `LookupRate`
     SQLite Durable Object (binding `LOOKUP_RATE`, migration
     **v6**, one self-deleting shard per (hour, IP)) — NOT a KV

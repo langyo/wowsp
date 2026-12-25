@@ -30,6 +30,15 @@
 //!     10 min and capped at 1 h). The ladder builder skips recorded
 //!     roots, so a mesh-disabled node costs one probe per TTL window
 //!     instead of one 404 per query.
+//!   - the CONSENT GATE (match-sharing): every AUTOMATIC path above —
+//!     the transport hook's plan and the background autodiscover
+//!     refresh — runs only under the user's CURRENT match-sharing
+//!     consent (`crate::commands::match_sharing::cache_allowed`). Without it the
+//!     lookups go straight to the official upstream chain, the
+//!     autodiscovered tail answers empty and no peer sync is ever
+//!     kicked. The two explicit commands (`stats_cache_probe`,
+//!     `stats_cache_autodiscover`) stay available either way: the user
+//!     pressed the button.
 //!
 //! Server roots come from `NetworkConfig` (network.rs) — https-only with
 //! the loopback plain-http exception, sanitized like the mirror ladders.
@@ -96,16 +105,20 @@ const NEGATIVE_CACHE_CAP: Duration = Duration::from_secs(60 * 60);
 /// failure shape lands in its row (the github_mirror_probe pattern).
 pub(crate) async fn probe_server(pair: &HttpPair, root: &str) -> StatsCacheProbeRow {
     let url = format!("{root}/api/health");
-    let host = super::upstream_health::host_of_url(&url).to_string();
+    let host = crate::commands::upstream_health::host_of_url(&url).to_string();
     let started = Instant::now();
-    let sent =
-        super::upstream_health::send_proxy_direct_chain(pair, &host, "cache-probe", |client| {
+    let sent = crate::commands::upstream_health::send_proxy_direct_chain(
+        pair,
+        &host,
+        "cache-probe",
+        |client| {
             client
                 .get(&url)
                 .header(reqwest::header::CACHE_CONTROL, "no-store")
                 .timeout(PROBE_TIMEOUT)
-        })
-        .await;
+        },
+    )
+    .await;
     let latency_ms = started.elapsed().as_millis() as u64;
     let row = |error: Option<String>| StatsCacheProbeRow {
         url: root.to_string(),
@@ -153,6 +166,11 @@ pub(crate) async fn probe_server(pair: &HttpPair, root: &str) -> StatsCacheProbe
 /// not). All probes run concurrently so one dead root cannot stretch the
 /// wait past a single timeout; the command itself never fails — every
 /// failure lands in its row.
+///
+/// NOT consent-gated, unlike the automatic paths: a server is dialed here
+/// only because the user pressed the pane's probe button, so the command
+/// stays available while the match-sharing consent is missing. Nothing is
+/// cached from a probe — the rows feed the settings pane alone.
 #[tauri::command]
 pub async fn stats_cache_probe(
     urls: Option<Vec<String>>,
@@ -172,7 +190,7 @@ pub async fn stats_cache_probe(
             }
             seen
         },
-        None => super::network::load_config().stats_cache_servers,
+        None => crate::commands::network::load_config().stats_cache_servers,
     };
     if targets.is_empty() {
         return Ok(Vec::new());
@@ -240,7 +258,20 @@ fn store_autodiscovered(urls: Vec<String>) {
 /// stale a best-effort background refresh is kicked (rate-limited by
 /// [`AUTODISCOVER_KICK_FLOOR`], and only where a tokio runtime exists,
 /// so unit tests calling the pure planning helpers never spawn).
+///
+/// CONSENT-GATED (match-sharing): without the user's CURRENT consent this
+/// answers empty AND never kicks the refresh — a declined client never
+/// dials the official `/api/peers` broadcast on its own. The explicit
+/// preview command ([`stats_cache_autodiscover`]) stays available; a list
+/// it stored while consent was missing sits inert until consent is
+/// granted (and is subject to the same 6 h freshness).
 pub(crate) fn autodiscovered_servers() -> Vec<String> {
+    autodiscovered_servers_for(crate::commands::match_sharing::cache_allowed())
+}
+pub(crate) fn autodiscovered_servers_for(consent_granted: bool) -> Vec<String> {
+    if !consent_granted {
+        return Vec::new();
+    }
     let (urls, kick) = {
         let mut state = AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner());
         let stale = state
@@ -268,19 +299,21 @@ pub(crate) fn autodiscovered_servers() -> Vec<String> {
     }
     urls
 }
-
 /// One live walk (§6.1): subscribe the official broadcast list
 /// (`GET {OFFICIAL_CACHE_SERVER_URL}/api/peers`), keep the
 /// lookup-capable rows, verify the top entries with the health probe,
 /// answer the verified roots in list order.
 async fn discover_mesh_servers(pair: &HttpPair) -> Vec<String> {
     let url = format!("{OFFICIAL_CACHE_SERVER_URL}/api/peers");
-    let host = super::upstream_health::host_of_url(&url).to_string();
+    let host = crate::commands::upstream_health::host_of_url(&url).to_string();
     let sent = tokio::time::timeout(
         PEERS_TIMEOUT,
-        super::upstream_health::send_proxy_direct_chain(pair, &host, "cache-peers", |client| {
-            client.get(&url).timeout(PEERS_TIMEOUT)
-        }),
+        crate::commands::upstream_health::send_proxy_direct_chain(
+            pair,
+            &host,
+            "cache-peers",
+            |client| client.get(&url).timeout(PEERS_TIMEOUT),
+        ),
     )
     .await;
     let resp = match sent {
@@ -368,6 +401,12 @@ async fn discover_mesh_servers(pair: &HttpPair) -> Vec<String> {
 /// to the user's config; the transport hook appends the cached list on
 /// its own while `stats_peer_autodiscover` is on). A fresh 6 h cache
 /// answers without a network walk.
+///
+/// NOT consent-gated either — the user pressed "discover" — but its
+/// result is INERT without consent: the transport hook's tail
+/// ([`autodiscovered_servers`]) answers empty until the match-sharing
+/// consent stands, so a previewed list joins a lookup ladder only after
+/// the user has consented (and while it is still fresh).
 #[tauri::command]
 pub async fn stats_cache_autodiscover() -> CommandResult<Vec<String>> {
     {
@@ -518,7 +557,9 @@ pub(crate) fn json_body_snippet(body: &[u8]) -> String {
 /// The §6.2 hook `upstream_health::send_with_fallback` calls BEFORE its
 /// proxy→direct chain. Inspects the request the caller's `build` closure
 /// produces (method + full URL + a buffered POST body); when the URL is
-/// an allowlisted stats URL (§3.2) and the mesh is on, walks the ordered
+/// an allowlisted stats URL (§3.2), the mesh is on AND the user's
+/// match-sharing consent stands (the plan comes from the consent-gated
+/// `upstream_health::stats_cache_lookup_target`), walks the ordered
 /// server list. `Some(response)` = a cache server answered 2xx with a
 /// JSON-looking body and the response returns as-if-upstream (the node
 /// passes the original content-type through, §3.4); `None` = not the
@@ -532,14 +573,14 @@ pub(crate) async fn send_via_cache_mesh(
 ) -> Option<reqwest::Response> {
     // Cheap pre-gate on the host param (no I/O, no request build): only
     // stats-family traffic ever reaches the inspection below.
-    if !super::upstream_health::is_stats_host(host) {
+    if !crate::commands::upstream_health::is_stats_host(host) {
         return None;
     }
     // Build the request ONCE against the direct twin purely to inspect it
     // — the real chain re-runs `build` itself (the replayable rule).
     let inspect = build(pair.direct()).build().ok()?;
     let url = inspect.url().to_string();
-    let (servers, encoded_url) = super::upstream_health::stats_cache_lookup_target(&url)?;
+    let (servers, encoded_url) = crate::commands::upstream_health::stats_cache_lookup_target(&url)?;
     let method = inspect.method().clone();
     // §3.1 mirrors GET|POST only; a streaming body (unreadable bytes) or
     // one past the 8 KiB forward cap skips the mesh.
@@ -611,25 +652,30 @@ pub(crate) async fn lookup_via_servers(
 ) -> Option<reqwest::Response> {
     for server in plan.servers {
         let fetch_url = format!("{server}/api/lookup/fetch?url={}", plan.encoded_url);
-        let server_host = super::upstream_health::host_of_url(server).to_string();
+        let server_host = crate::commands::upstream_health::host_of_url(server).to_string();
         let attempt = tokio::time::timeout(
             LOOKUP_BUDGET,
-            super::upstream_health::send_proxy_direct_chain(pair, &server_host, label, |client| {
-                let request = if *plan.method == reqwest::Method::POST {
-                    client.post(&fetch_url)
-                } else {
-                    client.get(&fetch_url)
-                };
-                let request = match plan.body {
-                    Some(bytes) => request.body(bytes.to_vec()),
-                    None => request,
-                };
-                let request = match plan.content_type {
-                    Some(value) => request.header(reqwest::header::CONTENT_TYPE, value.clone()),
-                    None => request,
-                };
-                request.timeout(LOOKUP_BUDGET)
-            }),
+            crate::commands::upstream_health::send_proxy_direct_chain(
+                pair,
+                &server_host,
+                label,
+                |client| {
+                    let request = if *plan.method == reqwest::Method::POST {
+                        client.post(&fetch_url)
+                    } else {
+                        client.get(&fetch_url)
+                    };
+                    let request = match plan.body {
+                        Some(bytes) => request.body(bytes.to_vec()),
+                        None => request,
+                    };
+                    let request = match plan.content_type {
+                        Some(value) => request.header(reqwest::header::CONTENT_TYPE, value.clone()),
+                        None => request,
+                    };
+                    request.timeout(LOOKUP_BUDGET)
+                },
+            ),
         )
         .await;
         match attempt {
@@ -1245,6 +1291,156 @@ mod tests {
         server.join().expect("stub served");
     }
 
+    /// The consent gate on the autodiscover tail: without the match-sharing
+    /// consent the tail answers EMPTY and arms nothing — not even a stale
+    /// (never-fetched) cache kicks the background `/api/peers` refresh, so a
+    /// declined client never dials the broadcast on its own. With consent the
+    /// cached tail is served and the stale cache arms the refresh (this test
+    /// runs without a tokio runtime, so nothing spawns — the attempt stamp is
+    /// the observable). The shared state is restored at the end.
+    #[test]
+    fn autodiscover_tail_stays_empty_and_silent_without_consent() {
+        // Shares the AUTODISCOVERED global with the production gate test.
+        let _serial = crate::commands::match_sharing::test_gate();
+        fn seed(urls: &[&str]) {
+            *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+                urls: urls.iter().map(|s| s.to_string()).collect(),
+                fetched_at: None,
+                attempt_at: None,
+            };
+        }
+        fn attempt_armed() -> bool {
+            AUTODISCOVERED
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .attempt_at
+                .is_some()
+        }
+
+        seed(&["https://mesh.example.org"]);
+        assert!(
+            autodiscovered_servers_for(false).is_empty(),
+            "no consent → the tail answers empty even with a cached list"
+        );
+        assert!(!attempt_armed(), "no consent → no background refresh armed");
+
+        assert_eq!(
+            autodiscovered_servers_for(true),
+            vec!["https://mesh.example.org".to_string()],
+            "with consent the cached tail is served"
+        );
+        assert!(
+            attempt_armed(),
+            "with consent the stale cache arms the refresh"
+        );
+        // Leave the shared state as the other tests found it.
+        seed(&[]);
+    }
+    #[test]
+    fn production_cache_gates_read_only_temp_consent() {
+        // ONE test_gate() for the whole test (the lock is not reentrant, so
+        // nothing in this test may take it again); the record dir is pointed
+        // at this test's temp dir for the whole run and restored on drop.
+        let _serial = crate::commands::match_sharing::test_gate();
+        let dir = std::env::temp_dir().join(format!(
+            "wowsp-test-stats-gate-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        struct Clean(std::path::PathBuf);
+        impl Drop for Clean {
+            fn drop(&mut self) {
+                *crate::commands::match_sharing::TEST_RECORD_DIR
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner()) = None;
+                crate::commands::match_sharing::reset_cache_for_test();
+                *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+                    urls: vec![],
+                    fetched_at: None,
+                    attempt_at: None,
+                };
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _clean = Clean(dir.clone());
+        *crate::commands::match_sharing::TEST_RECORD_DIR
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(dir.clone());
+        *AUTODISCOVERED.lock().unwrap_or_else(|p| p.into_inner()) = AutodiscoverState {
+            urls: vec!["https://mesh.example.org".into()],
+            fetched_at: None,
+            attempt_at: None,
+        };
+        let url = "https://vortex.wowsgame.cn/";
+        let write_config = |enabled: bool| {
+            let cfg = crate::commands::network::NetworkConfig {
+                stats_cache_enabled: enabled,
+                stats_peer_autodiscover: false,
+                ..crate::commands::network::NetworkConfig::default()
+            };
+            crate::commands::appdata::write_json_in(
+                &dir,
+                crate::commands::network::NETWORK_CONFIG_FILE,
+                crate::commands::network::canonical_toml(&cfg)
+                    .unwrap()
+                    .as_str(),
+            )
+            .unwrap();
+        };
+        // The production planner reads the config through `network::load_config()`
+        // (the REAL app-data dir). To stay hermetic it is driven through the
+        // by-directory core with the same gate value the production fn would
+        // compute — the gate itself is the REAL cache_allowed() below.
+        let plan = |enabled: bool| {
+            let config = crate::commands::network::load_config_from(&dir);
+            assert_eq!(config.stats_cache_enabled, enabled);
+            crate::commands::upstream_health::stats_cache_lookup_target_in(url, &config, &[], &[])
+        };
+        // No consent file at all.
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(autodiscovered_servers().is_empty());
+        assert!(
+            plan(true).is_none(),
+            "no consent → no plan, even with the mesh preference on"
+        );
+        write_config(true);
+        assert!(plan(true).is_none());
+        // A consent at the CURRENT version unlocks both gates.
+        crate::commands::appdata::write_json_in(
+            &dir,
+            crate::commands::match_sharing::MATCH_SHARING_FILE,
+            &format!(
+                r#"{{"consentVersion":{}}}"#,
+                wowsp_tauri_shared::MATCH_SHARING_CURRENT_VERSION
+            ),
+        )
+        .unwrap();
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(plan(true).is_some(), "consent + preference on → a plan");
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(
+            autodiscovered_servers()
+                .iter()
+                .any(|u| u == "https://mesh.example.org")
+        );
+        // Preference off still declines (the AND of the two).
+        write_config(false);
+        assert!(plan(false).is_none());
+        // A revoked consent locks both again.
+        crate::commands::appdata::write_json_in(
+            &dir,
+            crate::commands::match_sharing::MATCH_SHARING_FILE,
+            r#"{"consentVersion":null}"#,
+        )
+        .unwrap();
+        crate::commands::match_sharing::reset_cache_for_test();
+        write_config(true);
+        assert!(plan(true).is_none());
+        crate::commands::match_sharing::reset_cache_for_test();
+        assert!(autodiscovered_servers().is_empty());
+    }
     // ── the §6.2 body guard ──────────────────────────────────────────────────
 
     /// A mesh 2xx whose body is not JSON (an interception/block page) is

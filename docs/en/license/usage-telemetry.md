@@ -33,6 +33,16 @@ standard data-processing terms. Data is aggregated for feature-usage
 statistics only; it is never sold, shared with third parties for marketing,
 or used to build individual profiles.
 
+## Optional match-summary sharing (not telemetry)
+
+The cache-mesh acceleration is an opt-in exchange asked in the onboarding
+wizard: players who accept it share a minimal summary of each finished
+battle (roster, career and result figures, map and outcome — never the
+replay) while the mesh is used. It is a separate, versioned consent from
+this telemetry, is off until you grant it, and can be withdrawn in Settings.
+The exact field list, purpose limitation and storage are specified in the
+[match-sharing design](../designs/match-sharing.md).
+
 ## Disabling telemetry
 
 The desktop build restricts telemetry to the feature-usage signals above and

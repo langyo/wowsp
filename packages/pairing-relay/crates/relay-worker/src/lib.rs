@@ -24,6 +24,10 @@
 //!     (src/lookup.rs), `GET /api/blocks/<cid>[/raw]` and `GET
 //!     /ipfs/<cid>` the block store (src/blocks.rs), `GET /api/peers`
 //!     + `POST /api/peers/announce` the mesh registry (src/peers.rs).
+//!   - `POST /api/matches` — the opt-in match-summary intake (the
+//!     desktop's "share summaries for acceleration" feature; see
+//!     src/matches.rs): 404 + `capabilities.matches = false` on a node
+//!     without the `MATCHES_R2` binding.
 //!
 //! The PIN-pairing rooms (`/api/relay/*`, the Room + Directory Durable
 //! Objects) were retired with the pairing mode on 2026-11-13; the
@@ -36,6 +40,7 @@ pub mod feedback;
 pub mod gateway;
 pub mod lookup;
 pub mod lookup_rate;
+pub mod matches;
 pub mod peers;
 pub mod qqbot;
 pub mod replay;
@@ -133,6 +138,9 @@ async fn route(req: Request, env: Env) -> Result<Response> {
         Route::ReplaysAdminRename => replay::handle_admin_rename(req, env).await,
         Route::ReplaysAdminBackfill => replay::handle_admin_backfill(req, env).await,
 
+        // ── opt-in match-summary intake (see src/matches.rs) ─────────────
+        Route::MatchesSubmit => matches::handle_submit(req, env).await,
+
         // ── cache-mesh namespaces (docs/en/designs/cache-mesh.md) ───────
         Route::LookupFetch { url } => lookup::handle_fetch(req, env, url).await,
         Route::BlockGet { cid } => blocks::handle_block_get(req, env, cid).await,
@@ -191,6 +199,9 @@ fn manifest_capabilities(env: &Env) -> CapabilitiesDoc {
         lookup: mesh_on,
         peers: mesh_on,
         blocks: mesh_on,
+        // The intake's switch is its store binding (absent = off); the
+        // handler refuses with the same 404, so flag and surface agree.
+        matches: env.bucket(matches::MATCHES_R2).is_ok(),
     }
 }
 

@@ -10,6 +10,7 @@
  */
 import { accountOnlineApi } from "./modules/accountOnline";
 import { shellApi } from "./modules/shell";
+import { matchSharingApi } from "./modules/matchSharing";
 import { markersApi } from "./modules/markers";
 import { gameApi } from "./modules/game";
 import { replayApi } from "./modules/replay";
@@ -28,6 +29,7 @@ import { modIntegrityApi } from "./modules/modintegrity";
 
 export * from "./modules/accountOnline";
 export * from "./modules/shell";
+export * from "./modules/matchSharing";
 export * from "./modules/markers";
 export * from "./modules/game";
 export * from "./modules/replay";
@@ -48,6 +50,7 @@ export const api = {
   ...decisionApi,
   ...accountOnlineApi,
   ...shellApi,
+  ...matchSharingApi,
   ...markersApi,
   ...gameApi,
   ...replayApi,

@@ -28,5 +28,7 @@
   "selfhostTitle": "자체 호스팅",
   "selfhostBody": "클랜이나 개인이 WoWSP 캐시 서버를 자체 호스팅하면 멤버들의 전적 조회가 하나의 캐시를 공유합니다.",
   "selfhostPlatforms": "Docker로 VPS 또는 LAN 머신에 배포하거나, Vercel 엣지에 원클릭 배포할 수 있습니다.",
-  "selfhostLink": "자체 호스팅 가이드"
+  "selfhostLink": "자체 호스팅 가이드",
+  "matchSharingDisabledHint": "전투 요약 공유에 동의하지 않아 메시를 사용하지 않습니다.",
+  "matchSharingPreferredHint": "캐시 서버 설정은 저장되어 있습니다. 대전 요약 공유에 동의하는 동안에만 메시가 실제로 사용됩니다."
 }

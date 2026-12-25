@@ -70,6 +70,8 @@ describe("loadStatsPrefs", () => {
       postbattleRosterFull: false,
       postbattleAiScore: true,
       teamAvgEnabled: false,
+      // The live win-probability estimate is OPT-IN and ships off.
+      liveWinprobEnabled: false,
       overlayPlateEmphasis: "color",
       sealDisabled: {},
       sealLabels: {},
@@ -82,6 +84,26 @@ describe("loadStatsPrefs", () => {
       overlayBattleScope: "follow",
       overlayBackdropPct: 80,
     });
+  });
+
+  it("keeps the live win-probability estimate off unless the blob opted in", () => {
+    // An old blob (written before the estimate shipped) carries no key — the
+    // opt-in default is OFF, unlike the PR rating's "on" migration shape.
+    localStorage.setItem(STATS_PREFS_STORAGE_KEY, JSON.stringify({ prEnabled: true }));
+    expect(loadStatsPrefs().liveWinprobEnabled).toBe(false);
+
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, liveWinprobEnabled: true }),
+    );
+    expect(loadStatsPrefs().liveWinprobEnabled).toBe(true);
+
+    // Junk resets to the default like every other boolean knob.
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, liveWinprobEnabled: "yes" }),
+    );
+    expect(loadStatsPrefs().liveWinprobEnabled).toBe(false);
   });
 
   it("falls back to defaults on corrupt JSON — and heals it onto disk", () => {
@@ -486,6 +508,7 @@ describe("statsPrefs store", () => {
     store.setPostbattleRosterFull(true);
     store.setPostbattleAiScore(false);
     store.setTeamAvgEnabled(true);
+    store.setLiveWinprobEnabled(true);
     store.setOverlayPlateEmphasis("neutral");
     store.setOverlayColumns([
       { scope: "solo", metric: "winrate" },
@@ -510,6 +533,7 @@ describe("statsPrefs store", () => {
       postbattleRosterFull: true,
       postbattleAiScore: false,
       teamAvgEnabled: true,
+      liveWinprobEnabled: true,
       overlayPlateEmphasis: "neutral",
       sealDisabled: {},
       sealLabels: {},

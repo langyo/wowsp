@@ -69,6 +69,10 @@ pub struct AppState {
     /// Per-IP hourly budgets: /api/lookup/* (§3.5) and announce (§5.2).
     pub lookup_rate: RateLimiter,
     pub announce_rate: RateLimiter,
+    /// The opt-in match-summary intake's per-IP hourly budget
+    /// (`/api/matches`). A disabled node answers 404 before the limiter,
+    /// so the window is spent only where the route serves.
+    pub matches_rate: RateLimiter,
 }
 
 /// Cached copy of the peersUpstream list fetch.
@@ -147,6 +151,12 @@ impl AppState {
             3600,
             store.clone(),
         );
+        let matches_rate = RateLimiter::new(
+            "matches",
+            cfg.matches_rate_per_hour,
+            3600,
+            store.clone(),
+        );
 
         // Same-host-redirect-only policy for the allowlisted upstream
         // fetches (§3.2): cross-host hops refuse (reqwest error → 502).
@@ -181,6 +191,7 @@ impl AppState {
             upstream_peers: tokio::sync::Mutex::new(None),
             lookup_rate,
             announce_rate,
+            matches_rate,
         });
         state.seed_self_row();
         Ok(state)
@@ -210,6 +221,7 @@ impl AppState {
                 lookup: true,
                 peers: true,
                 blocks: true,
+                matches: self.cfg.matches_enabled,
             },
             role: self.cfg.role.clone(),
             node_id: self.node_id.clone(),

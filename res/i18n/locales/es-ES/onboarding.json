@@ -54,5 +54,11 @@
   "playersBound": "{n} jugador(es) local(es) añadido(s).",
   "playersBindFailed": "No se pudieron añadir automáticamente: {names}; añádelos luego en Ajustes → Cuentas.",
   "playerMeta": "{n} repeticiones · última {date}",
-  "playerMetaNoDate": "{n} repeticiones"
+  "playerMetaNoDate": "{n} repeticiones",
+  "titleDelta": "Nuevas opciones",
+  "stepSharing": "Compartir partidas",
+  "sharingDesc": "Elige si WoWSP puede compartir resúmenes de partida; puedes cambiarlo luego en Ajustes.",
+  "winprobStepDesc": "Decide si las batallas en directo muestran la estimación de probabilidad de victoria; puedes cambiarlo luego en Ajustes.",
+  "liveWinprobToggle": "Estimación de probabilidad de victoria en directo",
+  "liveWinprobToggleDesc": "Muestra durante una batalla en directo una ESTIMACIÓN de las opciones de victoria de tu equipo: la apertura se apoya en la fuerza en carrera de ambos equipos y el medio y final de partida en los barcos a flote, el casco restante y los puntos controlados. Es una estimación, no una predicción, y nunca una instrucción. Desactivado por defecto."
 }

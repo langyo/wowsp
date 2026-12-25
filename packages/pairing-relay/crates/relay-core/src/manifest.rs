@@ -35,6 +35,11 @@ pub struct CapabilitiesDoc {
     pub peers: bool,
     /// `/api/blocks/*` (+`/ipfs/*`) content store.
     pub blocks: bool,
+    /// `POST /api/matches` opt-in match-summary intake — true only on a
+    /// node that bound a store for it (the Worker's `MATCHES_R2` bucket,
+    /// the native server's `matches_enabled`); the dispatch gate refuses
+    /// route everywhere else, so the flag and the surface agree.
+    pub matches: bool,
 }
 
 /// The mesh identity of one deployment (§2 `node`). `id` is 32
@@ -145,7 +150,7 @@ mod tests {
         let json = serde_json::to_string(&m).unwrap();
         assert_eq!(
             json,
-            "{\"ok\":true,\"provider\":\"wowsp-gateway\",\"name\":\"WoWSP Gateway\",\"version\":\"0.5.0\",\"notice\":null,\"capabilities\":{\"gateway\":false,\"lookup\":false,\"peers\":false,\"blocks\":false},\"node\":{\"id\":\"\",\"role\":\"\",\"sync\":false,\"peersUpstream\":null}}"
+            "{\"ok\":true,\"provider\":\"wowsp-gateway\",\"name\":\"WoWSP Gateway\",\"version\":\"0.5.0\",\"notice\":null,\"capabilities\":{\"gateway\":false,\"lookup\":false,\"peers\":false,\"blocks\":false,\"matches\":false},\"node\":{\"id\":\"\",\"role\":\"\",\"sync\":false,\"peersUpstream\":null}}"
         );
     }
 
@@ -158,6 +163,7 @@ mod tests {
                 lookup: true,
                 peers: true,
                 blocks: true,
+                matches: true,
             },
             node: NodeDoc {
                 id: "8f14e45fceea167a5a36dedd4bea2543".into(),
@@ -169,7 +175,7 @@ mod tests {
         let json = serde_json::to_string(&m).unwrap();
         assert_eq!(
             json,
-            "{\"ok\":true,\"provider\":\"wowsp-gateway\",\"name\":\"WoWSP Gateway\",\"version\":\"0.5.0\",\"notice\":null,\"capabilities\":{\"gateway\":true,\"lookup\":true,\"peers\":true,\"blocks\":true},\"node\":{\"id\":\"8f14e45fceea167a5a36dedd4bea2543\",\"role\":\"official\",\"sync\":true,\"peersUpstream\":\"https://wowsp.langyo.xyz\"}}"
+            "{\"ok\":true,\"provider\":\"wowsp-gateway\",\"name\":\"WoWSP Gateway\",\"version\":\"0.5.0\",\"notice\":null,\"capabilities\":{\"gateway\":true,\"lookup\":true,\"peers\":true,\"blocks\":true,\"matches\":true},\"node\":{\"id\":\"8f14e45fceea167a5a36dedd4bea2543\",\"role\":\"official\",\"sync\":true,\"peersUpstream\":\"https://wowsp.langyo.xyz\"}}"
         );
         // Round-trips through the same type.
         let back: Manifest = serde_json::from_str(&json).unwrap();
@@ -196,6 +202,9 @@ mod tests {
         assert!(m.capabilities.lookup);
         assert!(!m.capabilities.gateway);
         assert!(!m.capabilities.blocks);
+        // The intake flag rides the same serde defaults: an older
+        // document (or a partial one) reads as "not served".
+        assert!(!m.capabilities.matches);
         assert!(!m.node.sync);
         assert_eq!(m.node.peers_upstream, None);
     }

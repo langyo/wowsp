@@ -28,5 +28,7 @@
   "selfhostTitle": "Auto-hébergement",
   "selfhostBody": "Une légion ou un joueur peut auto-héberger son serveur de cache WoWSP — les requêtes des membres partagent alors un même cache.",
   "selfhostPlatforms": "Déployable via Docker sur un VPS ou en réseau local, ou en un clic sur l'edge Vercel.",
-  "selfhostLink": "Guide d'auto-hébergement"
+  "selfhostLink": "Guide d'auto-hébergement",
+  "matchSharingDisabledHint": "Le partage des résumés n'est pas accepté — le maillage n'est pas utilisé.",
+  "matchSharingPreferredHint": "Votre préférence de serveurs de cache est enregistrée ; le maillage n'est utilisé que tant que le partage des résumés de bataille est accepté."
 }

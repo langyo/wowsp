@@ -54,6 +54,8 @@ pub const KEYS: &[(&str, &str)] = &[
         "wowsp.lookup_rate_per_hour",
         "WOWSP_SERVER_LOOKUP_RATE_PER_HOUR",
     ),
+    ("wowsp.matches_enabled", "WOWSP_SERVER_MATCHES_ENABLED"),
+    ("wowsp.matches_rate_per_hour", "WOWSP_SERVER_MATCHES_RATE_PER_HOUR"),
     ("wowsp.keepalive_interval_ms", "WOWSP_SERVER_KEEPALIVE_MS"),
     ("wowsp.node_id_file", "WOWSP_SERVER_NODE_ID_FILE"),
 ];
@@ -210,7 +212,9 @@ mod tests {
              trust_proxy = \"true\"\n\
              lookup_rate_per_hour = \"60\"\n\
              keepalive_interval_ms = \"45000\"\n\
-             node_id_file = \"node-id.txt\"\n",
+             node_id_file = \"node-id.txt\"\n\
+             matches_enabled = \"true\"\n\
+             matches_rate_per_hour = \"30\"\n",
         )
         .expect("write");
         let store = ConfigStore::builder()
@@ -233,6 +237,8 @@ mod tests {
             ("wowsp.lookup_rate_per_hour", "60"),
             ("wowsp.keepalive_interval_ms", "45000"),
             ("wowsp.node_id_file", "node-id.txt"),
+            ("wowsp.matches_enabled", "true"),
+            ("wowsp.matches_rate_per_hour", "30"),
         ] {
             assert_eq!(
                 store.plain(key).as_deref(),

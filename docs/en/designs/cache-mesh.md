@@ -378,6 +378,16 @@ Rust fields are the snake_case `stats_cache_*` trio.
   settings page discloses this in plain text; the toggle is one click
   away.
 
+- **Consent gate.** The mesh is USED only while the match-summary sharing
+  consent is at its current version (`commands/match_sharing.rs`, record
+  `match-sharing.json`; see [match-sharing.md](match-sharing.md)).
+  `statsCacheEnabled` keeps its meaning as the player's mesh preference —
+  the effective use is the AND of the two. Without consent
+  `stats_cache_lookup_target` answers `None` (lookups ride the proxy →
+  direct chain unchanged), the background peer autodiscover stays idle and
+  `autodiscovered_servers()` is empty; the user-driven `stats_cache_probe`
+  and `stats_cache_autodiscover` preview remain available.
+
 ### 6.2 Transport hook (`commands/upstream_health.rs`)
 
 For allowlisted stats URLs, before the existing proxy→direct chain:

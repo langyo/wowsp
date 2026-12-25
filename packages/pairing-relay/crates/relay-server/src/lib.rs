@@ -8,6 +8,8 @@
 //! - `/api/blocks/*` + `/ipfs/*` — the CID-keyed content store (blocks.rs);
 //! - `/api/peers/*` — the broadcast server list + announce handshake
 //!   (peers.rs) with lazy pull-through sync (sync.rs);
+//! - `POST /api/matches` — the opt-in match-summary intake (matches.rs,
+//!   SQLite table `matches`; off until `matches_enabled`);
 //! - `/api/health` — manifest + capabilities + node (http.rs).
 //!
 //! Storage is SQLite (store.rs) + in-memory state; configuration is
@@ -23,6 +25,7 @@ pub mod deployment;
 pub mod gateway;
 pub mod http;
 pub mod lookup;
+pub mod matches;
 pub mod peers;
 pub mod ratelimit;
 pub mod state;
@@ -52,6 +55,7 @@ pub async fn sweep_loop(app: Arc<AppState>) {
         app.store.sweep_snapshots(now);
         app.lookup_rate.sweep(now);
         app.announce_rate.sweep(now);
+        app.matches_rate.sweep(now);
         // Gateway auth state: minted-never-consumed tickets (120 s TTL)
         // and dead password-rate rows — relay-core's sweep drops them
         // (rows are memory-only natively, the returned keys are the DO

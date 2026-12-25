@@ -359,7 +359,14 @@ pub fn run() {
             // tails the in-progress replay container once per growth step and
             // broadcasts the compact per-side battle state on
             // wowsp://winprob-state to every window that renders the estimate.
+            // Spawned ONCE here and idle by default: the loop reads its
+            // session switch (live_winprob_set_enabled, default OFF) inside
+            // the loop, so nothing is statted, decoded or broadcast until
+            // the webui opts in — and enabling never spawns a second loop.
             commands::live_winprob::spawn(app.handle().clone());
+            // Opt-in post-battle summaries: one consent-gated 45 s poller, never
+            // started per window and idle when no current consent is recorded.
+            commands::match_summary::spawn();
             // The session hub's process poller (commands/session): the
             // Rust-side source of truth for "what is running / who is
             // playing", broadcast to every window as wowsp://session-changed.
@@ -739,6 +746,10 @@ pub fn run() {
             commands::arena_info::read_temp_arena_info,
             commands::arena_info::start_arena_watcher,
             commands::arena_info::stop_arena_watcher,
+            // The live win-probability source's session switch
+            // (commands/live_winprob.rs): the poll loop starts at setup and
+            // stays idle until the webui switches it on.
+            commands::live_winprob::live_winprob_set_enabled,
             commands::overlay::capture_game_window,
             // No overlay WINDOW on mobile at all — the whole feature assumes
             // a second always-on-top surface over a live game window.
@@ -844,6 +855,13 @@ pub fn run() {
             commands::gateway::gateway_selfhost_probe,
             #[cfg(desktop)]
             commands::gateway::gateway_selfhost_step,
+            // Match-summary sharing consent (commands/match_sharing.rs):
+            // the versioned opt-in record that gates the cache mesh below
+            // (the later summary upload re-checks it too). Cross-platform:
+            // appdata only.
+            commands::match_sharing::match_sharing_get,
+            commands::match_sharing::match_sharing_set_consent,
+            commands::match_summary::match_summary_nudge,
             // Stats-cache mesh client (docs/en/designs/cache-mesh.md §6):
             // the 缓存服务器 pane's per-server probe + community-node
             // autodiscover. All targets — the phone's Rust commands run

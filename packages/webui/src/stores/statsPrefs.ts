@@ -167,6 +167,18 @@ export interface StatsPrefs {
    *  hydro / smoke + the longest radar range) renders unconditionally and
    *  has no switch. */
   teamAvgEnabled: boolean;
+  /** The live win-probability ESTIMATE (the /live panel's center chip and
+   *  the hold-Tab overlay's chip) — OPT-IN, so it ships OFF and an old blob
+   *  without the key parses to off. The number is an estimate, never a
+   *  prediction or an instruction: the opening leans on both teams' career
+   *  strength, mid- and late-game on the ships alive, the hull remaining and
+   *  the capture points held (features/replay/winProb). Onboarding asks it
+   *  once as a versioned item (stores/onboardingItems); flipping the switch
+   *  in Settings re-answers it. Gates BOTH surfaces AND — through the
+   *  `live_winprob_set_enabled` command the main window and the overlay
+   *  push — the Rust live-state poller, so an opted-out install never tails
+   *  the in-progress container. */
+  liveWinprobEnabled: boolean;
   /** Whether the Tab overlay's row plates emphasize battle skill with their
    *  background, and HOW (see `OverlayPlateEmphasis`) — the in-game twin of
    *  `liveRosterPrTint`, as a two-option choice rather than a switch: a red
@@ -248,6 +260,9 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   postbattleRosterFull: false,
   postbattleAiScore: true,
   teamAvgEnabled: false,
+  // The live win-probability estimate is opt-in: it ships off (see
+  // `liveWinprobEnabled`).
+  liveWinprobEnabled: false,
   // The Tab overlay's plates emphasize battle skill in COLOR by default,
   // matching the live roster's row wash (`liveRosterPrTint`): both surfaces
   // grade the same rating with the same bands. The fixed-gray option sits one
@@ -536,6 +551,12 @@ function parsePrefs(raw: string | null): StatsPrefs | null {
         typeof j.teamAvgEnabled === "boolean"
           ? j.teamAvgEnabled
           : legacyTeamAvgEnabledOf(j.overlayTeamAvg),
+      // Opt-in: a blob written before the estimate shipped carries no key
+      // and parses to the shipped default — off.
+      liveWinprobEnabled:
+        typeof j.liveWinprobEnabled === "boolean"
+          ? j.liveWinprobEnabled
+          : DEFAULT_STATS_PREFS.liveWinprobEnabled,
       // Migration: the retired boolean switch seeds the two-option choice
       // (true = tier-colored plates, false = the fixed gray one); the healed
       // rewrite then drops the legacy key for good.
@@ -706,6 +727,17 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
+  /** The live win-probability estimate's opt-in switch (see
+   *  `liveWinprobEnabled`). The blob write rides the same
+   *  `wowsp://stats-prefs-changed` broadcast every other pref does — the
+   *  overlay re-reads it and drops its chip — and the Rust poller flag is
+   *  pushed by the windows that consume the pref (AppShell / overlay main),
+   *  not here: the store stays free of the API client. */
+  function setLiveWinprobEnabled(v: boolean) {
+    prefs.value.liveWinprobEnabled = v;
+    save();
+  }
+
   /** The Tab overlay's plate-skill emphasis (see `overlayPlateEmphasis`). */
   function setOverlayPlateEmphasis(v: OverlayPlateEmphasis) {
     if (!isOverlayPlateEmphasis(v) || v === prefs.value.overlayPlateEmphasis) {
@@ -778,6 +810,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     setPostbattleRosterFull,
     setPostbattleAiScore,
     setTeamAvgEnabled,
+    setLiveWinprobEnabled,
     setOverlayPlateEmphasis,
     setSealDisabled,
     setSealLabel,

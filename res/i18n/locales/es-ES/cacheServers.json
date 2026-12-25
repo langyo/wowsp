@@ -28,5 +28,7 @@
   "selfhostTitle": "Autoalojamiento",
   "selfhostBody": "Una legión o un jugador puede autoalojar su servidor de caché de WoWSP: las consultas de los miembros comparten la misma caché.",
   "selfhostPlatforms": "Se puede desplegar con Docker en un VPS o en la red local, o con un clic en el edge de Vercel.",
-  "selfhostLink": "Guía de autoalojamiento"
+  "selfhostLink": "Guía de autoalojamiento",
+  "matchSharingDisabledHint": "No se ha aceptado compartir resúmenes: la malla no está en uso.",
+  "matchSharingPreferredHint": "Tu preferencia de servidores de caché está guardada; la malla solo se usa mientras se acepte compartir resúmenes de batalla."
 }

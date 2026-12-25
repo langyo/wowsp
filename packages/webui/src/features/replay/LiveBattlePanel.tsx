@@ -434,6 +434,13 @@ export default defineComponent({
       stats: () => stats,
       elapsed: () => battleElapsed.value,
     });
+    // The estimate is OPT-IN (`liveWinprobEnabled`, off by default — see
+    // StatsPrefsControls): the state subscription below and the chip in the
+    // matrix header exist only while the pref is on. Off, no frame is ever
+    // accepted, so `current` stays null and nothing paints; flipping the
+    // pref mid-battle subscribes / unsubscribes in place — the next frame
+    // (one per container growth step) starts the curve over.
+    const winprobOn = computed(() => prefs.prefs.liveWinprobEnabled);
     // The battle state arrives from the Rust live-state source (which tails
     // the container once per growth step, independent of which tabs are
     // open). A listener at the panel level is fine here: the overlay window
@@ -443,16 +450,39 @@ export default defineComponent({
     // registered: without this latch the late handle would stay attached to a
     // dead component for the rest of the session.
     let winprobMounted = false;
-    onMounted(async () => {
-      winprobMounted = true;
+    // Subscription generation: a pref flip while a registration is in
+    // flight must win over the late handle (off → detach it; on again →
+    // the older of two in-flight registrations detaches itself).
+    let winprobSubSeq = 0;
+    async function subscribeWinprob() {
+      const seq = ++winprobSubSeq;
       const off = await api.listenWinprobState((f) => winprob.accept(f));
-      if (winprobMounted) winprobUnlisten = off ?? null;
-      else off?.();
+      if (seq !== winprobSubSeq || !winprobMounted || !winprobOn.value) {
+        off?.();
+        return;
+      }
+      winprobUnlisten = off ?? null;
+    }
+    function unsubscribeWinprob() {
+      winprobSubSeq += 1;
+      winprobUnlisten?.();
+      winprobUnlisten = null;
+      // Drop any frame already held: the chip must not linger on a pref
+      // the user just turned off.
+      winprob.accept(null);
+    }
+    onMounted(() => {
+      winprobMounted = true;
+      if (winprobOn.value) void subscribeWinprob();
     });
     onBeforeUnmount(() => {
       winprobMounted = false;
-      winprobUnlisten?.();
-      winprobUnlisten = null;
+      unsubscribeWinprob();
+    });
+    watch(winprobOn, (on) => {
+      if (!winprobMounted) return;
+      if (on) void subscribeWinprob();
+      else unsubscribeWinprob();
     });
 
     // ── Secondary seals (成分章 → the horizontal StampTag face) ──────────
@@ -2034,7 +2064,7 @@ export default defineComponent({
                   PvE is refused outright — an operation's opposition is
                   scripted, so an odds figure over it would be about
                   nothing. */}
-              {winprob.current.value != null ? (
+              {winprobOn.value && winprob.current.value != null ? (
                 <div class="live-battle__winprob">
                   <WinprobChip
                     value={winprob.current.value}
