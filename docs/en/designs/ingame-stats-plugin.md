@@ -795,7 +795,16 @@ plus the CN360 volunteer replays at matching builds).
 3. **Fallback chain**: telemetry missing/stale (heartbeat older than N s,
    `api[load] dh=False`, game updated and the mod broke) → silently fall
    back to the current inference pipeline. The overlay never depends on
-   the mod to function.
+    the mod to function.
+4. **Build-rotation auto-repair**: a client update strands the probe in
+   the old `bin/<build>` tree (the new one starts empty); a startup
+   watchdog (`commands/mod_hub/stale_migration.rs`) reinstalls it into
+   the build the client now loads within seconds of the game closing —
+   the Lesta client's `tempArenaInfo.json` carries no roster, so this is
+   what keeps live-battle recognition alive across updates. The probe
+   action ledger (`probe-repair.json`) carries the user's last word: an
+   uninstall (settings removal or Mod Hub unit uninstall) bans auto-repair
+   until the next manual install.
 
 ## Risks & maintenance
 
@@ -825,6 +834,7 @@ plus the CN360 volunteer replays at matching builds).
 | Config schema | `commands/overlay_config.rs` + `packages/webui/src/stores/overlayConfig.ts` | `roster` gains `"plugin"` (priority chain `plugin > inferred > ocr > off`) |
 | Overlay key gating | `overlay/placement.rs` (`tab_key_down`) | when the bridge is live, drive show/hide from `input.tabModeIn/Out` marks instead of `GetAsyncKeyState` polling |
 | Install / uninstall | `commands/mod_install.rs` + `packages/ingame-plugin/` (new subpackage) | template becomes the subpackage's `Main.py`; snapshot + rollback; game-closed guard; legacy probe cleanup |
+| Strand watchdog | `commands/mod_hub/stale_migration.rs` (new `spawn_probe_repair_watcher`) | reinstalls the stranded probe into the pin-aware target build; the `probe-repair.json` action ledger gates it |
 | Health check | `commands/ingame_bridge.rs` | parse `profile/python.log` for the mod's `probe … loaded` / `api[load] dh=True` self-check lines; expose status for the settings UI |
 | Stats rows (retired 2026-10-19) | existing `wg_api.rs` / `wg_api_cn.rs` | unchanged — the companion wrote `response.json` from the same batch lookup the overlay uses today |
 

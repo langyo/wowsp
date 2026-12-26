@@ -685,6 +685,21 @@ transplanting ghost rows; the old directory is emptied afterwards and
 ledger records re-pointed at the current version; guarded by the mod-hub
 gate and the game-running check).
 
+**Landed (probe strand watchdog)**: a stranded copy of the bundled in-game
+probe no longer waits for a banner click. A watchdog spawned at startup
+re-scans the detected installs every 5 s; when the build the client
+actually loads (the pin-aware target) lacks the probe while an older build
+still carries one, it reinstalls the probe into the current tree under the
+mod-hub gate with the game closed and safe mode off — a disabled stranded
+copy comes back disabled, and the carrier must be strictly older than the
+target so a staged pre-release twin never transplants onto a pinned-back
+tree. The per-install action ledger (`probe-repair.json` in the app data
+dir) carries the user's last word: manual install/uninstall, the hub unit
+uninstall of the bundled probe and a migration carry-over all write it, and
+an `uninstall` verdict outlives every rotation until the user installs
+again (a migration carry-over records `install`, so restoring the probe
+re-arms the watchdog instead of banning it).
+
 **Landed (stale glue-override visibility)**: the client reads its `gui/`
 glue files (`uss_settings.xml`, `fontconfig_scaleform.xml`,
 `battle_elements.xml`) as **whole-file shadows** — a mod that copies one

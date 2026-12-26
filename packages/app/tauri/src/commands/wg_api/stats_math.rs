@@ -305,7 +305,7 @@ fn ranked_career_of(splits: CareerSplits) -> CareerModeStats {
             (splits[1].0 > 0).then(|| wr_pair(splits[1])),
             (splits[2].0 > 0).then(|| wr_pair(splits[2])),
         ),
-        kd_ratio: (deaths > 0).then(|| frags as f32 / deaths as f32),
+        kd_ratio: (deaths > 0).then_some(frags as f32 / deaths as f32),
     }
 }
 
@@ -478,7 +478,7 @@ pub(super) fn global_career_of(
             ranked.avg_damage,
         ),
         pr,
-        kd_ratio: (kd_deaths > 0).then(|| frags as f32 / kd_deaths as f32),
+        kd_ratio: (kd_deaths > 0).then_some(frags as f32 / kd_deaths as f32),
     }
 }
 

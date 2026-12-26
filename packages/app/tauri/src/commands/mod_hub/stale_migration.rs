@@ -285,7 +285,7 @@ fn count_tree_files(root: &Path) -> u64 {
 
 /// What the stale tree carries of the in-game probe plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StrandedProbe {
+pub(crate) enum StrandedProbe {
     /// No probe files at all — nothing to carry over.
     Absent,
     /// Live entry file: the probe was enabled when the update stranded it.
@@ -294,7 +294,7 @@ enum StrandedProbe {
     Disabled,
 }
 
-fn stranded_probe(res_mods: &Path) -> StrandedProbe {
+pub(crate) fn stranded_probe(res_mods: &Path) -> StrandedProbe {
     let entry = ingame_plugin::probe_entry(res_mods);
     if entry.is_file() {
         return StrandedProbe::Live;
@@ -337,8 +337,10 @@ fn remove_probe_paths(res_mods: &Path) -> usize {
 /// once the migration is done (reinstalled, or already present and left
 /// untouched); an install failure is logged but not fatal — the mods are
 /// already moved (the sweep is not transactional) and the plugin's own
-/// surfaces (live view, settings) re-offer a plain install.
-fn reinstall_stranded_probe(game_root: &str, dst: &Path, state: StrandedProbe) -> bool {
+/// surfaces (live view, settings) re-offer a plain install. The strand
+/// watchdog and the purge rebuild reuse this verbatim (same outranks rule,
+/// same disabled-comes-back-disabled rule).
+pub(crate) fn reinstall_stranded_probe(game_root: &str, dst: &Path, state: StrandedProbe) -> bool {
     match stranded_probe(dst) {
         StrandedProbe::Live => {
             tracing::info!("current bin already carries a live probe — left untouched");
@@ -351,7 +353,7 @@ fn reinstall_stranded_probe(game_root: &str, dst: &Path, state: StrandedProbe) -
         StrandedProbe::Absent => {},
     }
     if let Err(e) = ingame_plugin::install_probe_files(game_root) {
-        tracing::warn!(error = %e, "in-game probe reinstall after migration failed");
+        tracing::warn!(error = %e, "in-game probe reinstall failed");
         return false;
     }
     if state == StrandedProbe::Disabled {
@@ -382,7 +384,14 @@ pub async fn mod_hub_migrate_stale_bin(
     let _gate = super::mod_catalog::mod_hub_gate().await;
     ensure_game_closed(&game_root)?;
     ensure_res_mods_active(&game_root)?;
-    Ok(migrate_stale_bin_core(&game_root, &from_version)?)
+    let report = migrate_stale_bin_core(&game_root, &from_version)?;
+    if report.probe_reinstalled {
+        // The user just carried the probe over explicitly — the ledger's
+        // last word must say Install, or every future rotation stays
+        // banned from auto-repair until another manual install.
+        record_probe_user_action(&game_root, ProbeUserAction::Install, false);
+    }
+    Ok(report)
 }
 
 /// Migration wizard step 1 — classify the stale tree (read-only) so the
@@ -413,12 +422,11 @@ pub async fn mod_hub_migration_execute(
     let _gate = super::mod_catalog::mod_hub_gate().await;
     ensure_game_closed(&game_root)?;
     ensure_res_mods_active(&game_root)?;
-    Ok(migration_execute_core(
-        &game_root,
-        &from_version,
-        &keep,
-        &ignore,
-    )?)
+    let report = migration_execute_core(&game_root, &from_version, &keep, &ignore)?;
+    if report.probe_reinstalled {
+        record_probe_user_action(&game_root, ProbeUserAction::Install, false);
+    }
+    Ok(report)
 }
 
 /// Migration core (split from the command so tests drive it without the
@@ -931,6 +939,390 @@ pub(crate) fn conflict_warnings(
         }
     }
     out
+}
+
+// ── Automatic probe strand repair (the new-build watchdog) ──────────────────
+
+/// The watchdog cadence. A pass is a handful of stats per install; the
+/// heavier gated path only runs once a strand is actually detected.
+const REPAIR_WATCH_TICK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// After a FAILED repair attempt a root cools down before the next try — a
+/// wedged tree (locked file, denied ACL) must not spin a warn line every
+/// tick for the rest of the session. Successful repairs need no cooldown:
+/// the strand disappears and the assessment goes quiet on its own.
+const REPAIR_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The user-action ledger under the app data dir: one entry per install
+/// carrying the user's LAST word about the probe, so the watchdog can tell
+/// a stranded copy apart from a deliberate removal that an older build
+/// still remembers.
+const PROBE_ACTION_LEDGER_FILE: &str = "probe-repair.json";
+
+/// One probe strand on an install: the build the client loads lacks the
+/// probe while an OLDER build still carries one — the shape every client
+/// update leaves behind (the new bin build tree starts with a fresh,
+/// probe-less res_mods; on Lesta every live-roster surface dies with it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProbeStrand {
+    /// The build the client itself records as live — the pin-aware target
+    /// `game_context::latest_bin_dir` resolves and the repair lands in.
+    pub target_build: u64,
+    /// The target build's res_mods tree — the repair destination.
+    pub target_res_mods: PathBuf,
+    /// The stranded copy's verdict: a DISABLED copy is restored disabled
+    /// (the migration's own rule — a repair must never re-enable a mod the
+    /// user turned off).
+    pub state: StrandedProbe,
+    /// The build whose stranded copy the repair restores from.
+    pub from_build: u64,
+}
+
+/// Detect a probe strand on one install (read-only, cheap). `None` when the
+/// target tree carries the probe, or when no OLDER build carries one.
+///
+/// The carrier must be strictly OLDER than the target: a NEWER tree with a
+/// probe is preload-mirror territory (a staged build the pin has not
+/// switched to yet), not a strand — transplanting its copy onto a
+/// pinned-back target would install the probe into a tree the user never
+/// had it in, and the pin's next advance serves the staged copy anyway.
+pub(crate) fn assess_probe_strand(root: &Path) -> Option<ProbeStrand> {
+    let dirs = super::super::game_context::numeric_bin_dirs(root);
+    if dirs.len() < 2 {
+        // A strand needs a stranded copy; with one build there is nothing
+        // older to restore from (a launcher that pruned the old tree
+        // entirely leaves no evidence either — the ledger's install verdict
+        // alone never drives a repair, or a manual cleanup would resurrect).
+        return None;
+    }
+    let (target_build, target_dir) = super::super::game_context::latest_bin_dir(root)?;
+    let target_res_mods = target_dir.join("res_mods");
+    if stranded_probe(&target_res_mods) != StrandedProbe::Absent {
+        return None;
+    }
+    let (from_build, carrier_dir) = dirs
+        .iter()
+        .rev()
+        .find(|(build, dir)| {
+            *build < target_build && stranded_probe(&dir.join("res_mods")) != StrandedProbe::Absent
+        })
+        .map(|(build, dir)| (*build, dir.clone()))?;
+    Some(ProbeStrand {
+        target_build,
+        target_res_mods,
+        state: stranded_probe(&carrier_dir.join("res_mods")),
+        from_build,
+    })
+}
+
+/// The user's last word about the probe on one install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProbeUserAction {
+    Install,
+    Uninstall,
+}
+
+/// One ledger entry.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ProbeUserActionRecord {
+    pub action: ProbeUserAction,
+    /// The install's pin-aware target build at the time of the action.
+    pub build: u64,
+    /// RFC 3339 stamp (diagnostics only).
+    pub at: String,
+    /// True when the WATCHDOG wrote the entry — its own repairs re-arm the
+    /// install verdict without a user in the loop, so the next rotation
+    /// heals too.
+    #[serde(default)]
+    pub auto: bool,
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct ProbeActionLedgerFile {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    installs: std::collections::BTreeMap<String, ProbeUserActionRecord>,
+}
+
+/// The ledger entry for one install — `None` when the file or the entry is
+/// absent, or the file is unreadable/corrupt. A torn or hand-mangled ledger
+/// never blocks the watchdog: the strand evidence on disk stays the real
+/// gate, and the entry only ever NARROWS what the watchdog may do.
+pub(crate) fn read_probe_user_action(
+    ledger_dir: &Path,
+    root: &str,
+) -> Option<ProbeUserActionRecord> {
+    let raw = fs::read_to_string(ledger_dir.join(PROBE_ACTION_LEDGER_FILE)).ok()?;
+    match serde_json::from_str::<ProbeActionLedgerFile>(&raw) {
+        Ok(ledger) => ledger
+            .installs
+            .get(&super::super::game_detect::install_path_key(root))
+            .cloned(),
+        Err(error) => {
+            tracing::debug!(%error, "probe action ledger unreadable — treated as absent");
+            None
+        },
+    }
+}
+
+/// Record one action (atomic replace; every READABLE previous file's other
+/// entries survive — a corrupt previous file starts a fresh ledger by
+/// design, since nothing in it can be trusted). Callers treat failures as
+/// non-fatal bookkeeping.
+pub(crate) fn write_probe_user_action(
+    ledger_dir: &Path,
+    root: &str,
+    action: ProbeUserAction,
+    build: u64,
+    auto: bool,
+) -> anyhow::Result<()> {
+    let path = ledger_dir.join(PROBE_ACTION_LEDGER_FILE);
+    let mut ledger = fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ProbeActionLedgerFile>(&raw).ok())
+        .unwrap_or_default();
+    ledger.version = 1;
+    ledger.installs.insert(
+        super::super::game_detect::install_path_key(root),
+        ProbeUserActionRecord {
+            action,
+            build,
+            at: crate::time_fmt::now_utc_rfc3339(),
+            auto,
+        },
+    );
+    let json = serde_json::to_string(&ledger)?;
+    crate::atomic_file::write(&path, &json).map_err(|e| anyhow!("write {}: {e}", path.display()))
+}
+
+/// Repair one strand: reinstall the embedded probe bytes into the target
+/// tree (the migration's carry-over path verbatim — a DISABLED strand comes
+/// back disabled), then re-arm the ledger's install verdict so the NEXT
+/// rotation heals too. Callers hold the mod-hub gate and have verified the
+/// game is closed and res_mods is active.
+pub(crate) fn repair_probe_strand_core(
+    root: &str,
+    strand: &ProbeStrand,
+    ledger_dir: &Path,
+) -> anyhow::Result<bool> {
+    let repaired = reinstall_stranded_probe(root, &strand.target_res_mods, strand.state);
+    if repaired {
+        if let Err(error) = write_probe_user_action(
+            ledger_dir,
+            root,
+            ProbeUserAction::Install,
+            strand.target_build,
+            true,
+        ) {
+            tracing::warn!(%error, "probe repair ledger update failed");
+        }
+        tracing::info!(
+            root = %root,
+            from_build = strand.from_build,
+            to_build = strand.target_build,
+            "in-game probe strand repaired after a client build switch"
+        );
+    }
+    Ok(repaired)
+}
+
+/// The gated repair the watchdog drives: takes the mod-hub gate (serializing
+/// with every user-facing mod operation), re-verifies the game-closed and
+/// safe-mode guards under it, re-reads the ledger verdict, and re-assesses
+/// the strand — all four can move while the gate was contended. The
+/// gate-side verdict re-read is the BINDING one: a user uninstall that
+/// queued ahead of the watchdog removes the live probe and writes its
+/// Uninstall verdict while we wait, and the freshly missing entry + the
+/// stranded older copy would otherwise read as a brand-new strand the
+/// repair instantly resurrects (overwriting the verdict with an auto
+/// Install — the user's last word erased by the same 5 s tick).
+pub(crate) async fn repair_probe_strand(root: &str, ledger_dir: &Path) -> anyhow::Result<bool> {
+    let _gate = super::mod_catalog::mod_hub_gate().await;
+    ensure_game_closed(root)?;
+    ensure_res_mods_active(root)?;
+    if read_probe_user_action(ledger_dir, root)
+        .is_some_and(|record| record.action == ProbeUserAction::Uninstall)
+    {
+        return Ok(false);
+    }
+    let Some(strand) = assess_probe_strand(Path::new(root)) else {
+        return Ok(false);
+    };
+    let repaired = repair_probe_strand_core(root, &strand, ledger_dir)?;
+    if !repaired && assess_probe_strand(Path::new(root)).is_some() {
+        // The reinstall swallows its own I/O errors and the strand still
+        // sits there — surface it as an error so the watchdog's cooldown
+        // keeps the warn line out of a hot loop on a wedged tree.
+        return Err(anyhow!("probe reinstall did not land; the strand persists"));
+    }
+    Ok(repaired)
+}
+
+/// One watchdog pass over the accepted install set. Read-only until a
+/// strand is actually detected.
+async fn watch_probe_strands_once(
+    cooldowns: &mut std::collections::HashMap<String, std::time::Instant>,
+) {
+    let Ok(ledger_dir) = crate::paths::data_dir() else {
+        // No resolvable data dir — nothing to consult or record; the next
+        // pass retries.
+        return;
+    };
+    let roots = probe_watch_roots();
+    watch_roots_once(&roots, &ledger_dir, cooldowns).await;
+}
+
+/// The testable body of a watchdog pass — roots and ledger injected (the
+/// production pass feeds the detected-install scan and the app data dir, so
+/// tests drive this against fixture roots and a temp ledger instead).
+pub(crate) async fn watch_roots_once(
+    roots: &[String],
+    ledger_dir: &Path,
+    cooldowns: &mut std::collections::HashMap<String, std::time::Instant>,
+) {
+    for root in roots {
+        let key = super::super::game_detect::install_path_key(root);
+        if cooldowns
+            .get(&key)
+            .is_some_and(|until| std::time::Instant::now() < *until)
+        {
+            continue;
+        }
+        // Root-scoped closed check first (a DIFFERENT client elsewhere must
+        // not block this tree — the same rule the mutating commands apply),
+        // then safe mode (writes would strand apart from the quarantined
+        // tree), then the user's last word (an uninstall verdict outlives
+        // every rotation until the user installs again).
+        if super::super::game_context::running_root_matching(root).is_some() {
+            continue;
+        }
+        if safe_mode_active(root) {
+            continue;
+        }
+        if read_probe_user_action(ledger_dir, root)
+            .is_some_and(|record| record.action == ProbeUserAction::Uninstall)
+        {
+            continue;
+        }
+        if assess_probe_strand(Path::new(root)).is_none() {
+            continue;
+        }
+        match repair_probe_strand(root, ledger_dir).await {
+            Ok(true) => {
+                cooldowns.remove(&key);
+            },
+            Ok(false) => {},
+            Err(error) => {
+                tracing::warn!(
+                    root = %root,
+                    %error,
+                    "probe strand auto-repair failed — cooling down"
+                );
+                cooldowns.insert(key, std::time::Instant::now() + REPAIR_RETRY_COOLDOWN);
+            },
+        }
+    }
+}
+
+/// The roots the watchdog watches — the same accepted set the mutating
+/// commands know: every detected install plus the persisted active pick.
+/// Deduped by the install identity key, so one folder reaching the scan
+/// under several spellings is watched once.
+fn probe_watch_roots() -> Vec<String> {
+    let mut roots: Vec<String> = super::super::game_context::cached_scan()
+        .into_iter()
+        .map(|install| install.path)
+        .collect();
+    if let Some(active) = super::super::game_context::persisted_active_path() {
+        roots.push(active);
+    }
+    roots.sort_by_key(|root| super::super::game_detect::install_path_key(root));
+    roots.dedup_by(|a, b| {
+        super::super::game_detect::install_path_key(a)
+            == super::super::game_detect::install_path_key(b)
+    });
+    roots
+}
+
+/// Record one action against the app data dir — the production seam for the
+/// user-facing commands (manual install/uninstall, hub unit uninstall,
+/// migration carry-over). Best-effort: failures log and never fail the
+/// command they ride.
+pub(crate) fn record_probe_user_action(root: &str, action: ProbeUserAction, auto: bool) {
+    let Ok(dir) = crate::paths::data_dir() else {
+        return;
+    };
+    record_probe_user_action_in(&dir, root, action, auto);
+}
+
+/// The injectable body of record_probe_user_action: the build stamp is the
+/// install's current pin-aware target; a failure logs and moves on.
+pub(crate) fn record_probe_user_action_in(
+    ledger_dir: &Path,
+    root: &str,
+    action: ProbeUserAction,
+    auto: bool,
+) {
+    let build = super::super::game_context::latest_bin_dir(Path::new(root))
+        .map(|(build, _)| build)
+        .unwrap_or(0);
+    if let Err(error) = write_probe_user_action(ledger_dir, root, action, build, auto) {
+        tracing::warn!(%error, "probe action ledger write failed");
+    }
+}
+
+/// The purge rebuild's probe carry-over (the command-side glue split out for
+/// tests): reinstall the stranded copy into the fresh tree and record the
+/// install verdict — a purge is a user-driven flow, so the verdict it
+/// writes is NOT auto-armed. `Ok(false)` answers both "no strand" and
+/// "the reinstall failed" (the latter logged by the reinstall itself); a
+/// missed carry-over heals via the strand watchdog within one tick.
+pub(crate) fn purge_probe_carry_over_core(root: &str, ledger_dir: &Path) -> anyhow::Result<bool> {
+    let Some(strand) = assess_probe_strand(Path::new(root)) else {
+        return Ok(false);
+    };
+    let carried = reinstall_stranded_probe(root, &strand.target_res_mods, strand.state);
+    if carried {
+        if let Err(error) = write_probe_user_action(
+            ledger_dir,
+            root,
+            ProbeUserAction::Install,
+            strand.target_build,
+            false,
+        ) {
+            tracing::warn!(%error, "purge probe carry-over ledger write failed");
+        }
+    }
+    Ok(carried)
+}
+
+/// Spawn the probe-strand watchdog: heals the bundled in-game probe onto a
+/// freshly rotated client build without a mod-hub visit. A client update
+/// swaps the bin build trees and the new res_mods starts empty — without
+/// this the probe (and with it the Lesta live-roster surfaces, which have
+/// no arena-file fallback) silently dies until the user happens to open the
+/// mod hub's stale-bin banner. The first pass runs immediately (the app
+/// usually starts AFTER the launcher already rotated the build) and then
+/// every REPAIR_WATCH_TICK. Mobile detects no installs, so the loop
+/// idles on an empty scan there.
+///
+/// The ledger only exists from this version on: an uninstall recorded
+/// before it (pre-ledger builds) left no marker, so a stranded older-build
+/// copy of a deliberately removed probe may be repaired once and show up
+/// in the log — removable again like any install.
+pub fn spawn_probe_repair_watcher() {
+    tauri::async_runtime::spawn(async move {
+        let mut ticker = tokio::time::interval(REPAIR_WATCH_TICK);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut cooldowns: std::collections::HashMap<String, std::time::Instant> =
+            std::collections::HashMap::new();
+        loop {
+            ticker.tick().await;
+            watch_probe_strands_once(&mut cooldowns).await;
+        }
+    });
 }
 #[cfg(test)]
 mod tree_version_tests {

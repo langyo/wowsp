@@ -1676,7 +1676,7 @@ where
                 team_id: acc.team_id,
                 is_recorder: acc.is_recorder,
                 whole_game: if n > 0 { acc.inst_sum / n as f32 } else { 0.0 },
-                whole_fire: (acc.fire_n > 0).then(|| acc.fire_sum / acc.fire_n as f32),
+                whole_fire: (acc.fire_n > 0).then_some(acc.fire_sum / acc.fire_n as f32),
                 whole_move: if n > 0 { acc.mv_sum / n as f32 } else { 0.0 },
                 contribution: (acc.contrib_shots > 0).then_some(acc.contrib_sum),
                 contribution_shots: (acc.contrib_shots > 0).then_some(acc.contrib_shots),

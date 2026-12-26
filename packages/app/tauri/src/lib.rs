@@ -351,6 +351,13 @@ pub fn run() {
             // authoritative sink/order source when the roster mode is
             // "plugin" (see docs/en/designs/ingame-stats-plugin.md).
             commands::ingame_plugin::spawn_telemetry_poller(app.handle().clone());
+            // The probe-strand watchdog (mod_hub/stale_migration): a client
+            // update rotates bin/<build> and strands the in-game probe in the
+            // old tree — on Lesta every live-roster surface dies silently with
+            // it. Reinstalls the probe into the build the client now loads
+            // whenever it is missing there but stranded in an older one, with
+            // the game closed and outside safe mode.
+            commands::mod_hub::spawn_probe_repair_watcher();
             // The live chat-translation source (commands/chat_translate/live):
             // tails the running client's in-progress temp replay and broadcasts
             // the chat overlay panel's wowsp://chat-translate snapshots.

@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::super::ingame_plugin;
 use super::*;
 
 fn touch(path: &Path) {
@@ -5279,4 +5280,631 @@ fn custom_import_refuses_a_folder_for_the_video_kind() {
     .to_string();
     assert!(err.contains("single video file"), "{err}");
     fs::remove_dir_all(&tmp).ok();
+}
+
+// ── probe strand watchdog (automatic new-build probe repair) ────────────────
+
+/// A two-build install with the pin on one of them and the probe stranded
+/// in a build of the caller's choosing.
+fn strand_fixture(tag: &str, pin_build: &str, probe_build: Option<&str>) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("wowsp_probe_strand_{tag}"));
+    let _ = fs::remove_dir_all(&root);
+    let game = root.join("game");
+    for build in ["100", "200"] {
+        fs::create_dir_all(game.join(format!("bin/{build}/idx"))).unwrap();
+        fs::create_dir_all(game.join(format!("bin/{build}/res_mods"))).unwrap();
+    }
+    fs::write(
+        game.join("preferences.xml"),
+        format!(
+            "<preferences><last_server_version>15,10,0,{pin_build}</last_server_version></preferences>"
+        ),
+    )
+    .unwrap();
+    if let Some(build) = probe_build {
+        let probe = game
+            .join(format!("bin/{build}/res_mods"))
+            .join(format!("PnFMods/{}", ingame_plugin::MOD_DIR));
+        fs::create_dir_all(&probe).unwrap();
+        fs::write(probe.join(ingame_plugin::MOD_ENTRY), b"probe").unwrap();
+    }
+    game
+}
+
+#[test]
+fn assess_detects_stranded_probe_after_build_rotation() {
+    let game = strand_fixture("rotated", "200", Some("100"));
+    let strand = stale_migration::assess_probe_strand(&game).expect("rotation strand");
+    assert_eq!(strand.target_build, 200);
+    assert_eq!(strand.from_build, 100);
+    assert_eq!(strand.state, stale_migration::StrandedProbe::Live);
+    let expected_tail = format!(
+        "bin{}200{}res_mods",
+        std::path::MAIN_SEPARATOR,
+        std::path::MAIN_SEPARATOR
+    );
+    assert!(strand.target_res_mods.ends_with(&expected_tail));
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn assess_is_quiet_when_the_target_tree_carries_the_probe() {
+    // Older carrier AND a live target copy: the target wins, nothing to do.
+    let game = strand_fixture("target_live", "200", Some("100"));
+    let probe = game
+        .join("bin/200/res_mods")
+        .join(format!("PnFMods/{}", ingame_plugin::MOD_DIR));
+    fs::create_dir_all(&probe).unwrap();
+    fs::write(probe.join(ingame_plugin::MOD_ENTRY), b"probe").unwrap();
+    assert!(stale_migration::assess_probe_strand(&game).is_none());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn assess_is_quiet_without_an_older_carrier() {
+    let game = strand_fixture("no_carrier", "200", None);
+    assert!(stale_migration::assess_probe_strand(&game).is_none());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn assess_ignores_a_newer_carrier_under_a_pinned_back_baseline() {
+    // The client loads bin/100 (never had the probe); a NEWER staged tree
+    // carries the probe — preload-mirror territory, not a strand.
+    let game = strand_fixture("pin_back", "100", Some("200"));
+    assert!(stale_migration::assess_probe_strand(&game).is_none());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn assess_reports_a_disabled_strand_so_the_verdict_survives() {
+    let game = strand_fixture("disabled", "200", Some("100"));
+    let dir = game
+        .join("bin/100/res_mods")
+        .join(format!("PnFMods/{}", ingame_plugin::MOD_DIR));
+    fs::rename(dir.join(ingame_plugin::MOD_ENTRY), dir.join("Main.py.bak")).unwrap();
+    let strand = stale_migration::assess_probe_strand(&game).expect("disabled strand");
+    assert_eq!(strand.state, stale_migration::StrandedProbe::Disabled);
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn repair_reinstalls_the_probe_into_the_rotated_tree_and_records_it() {
+    let game = strand_fixture("repair", "200", Some("100"));
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let strand = stale_migration::assess_probe_strand(&game).expect("strand");
+    let fixed =
+        stale_migration::repair_probe_strand_core(&game.to_string_lossy(), &strand, &ledger)
+            .unwrap();
+    assert!(fixed);
+    let target = game.join("bin/200/res_mods");
+    assert!(
+        target
+            .join(format!(
+                "PnFMods/{}/{}",
+                ingame_plugin::MOD_DIR,
+                ingame_plugin::MOD_ENTRY
+            ))
+            .is_file()
+    );
+    assert!(
+        target
+            .join("gui/unbound2/mods/WoWSPProbe.unbound")
+            .is_file()
+    );
+    assert!(target.join("PnFModsLoader.py").is_file());
+    // The repair re-arms the install verdict for the NEXT rotation.
+    let record = stale_migration::read_probe_user_action(&ledger, &game.to_string_lossy())
+        .expect("ledger record");
+    assert_eq!(record.action, stale_migration::ProbeUserAction::Install);
+    assert_eq!(record.build, 200);
+    assert!(record.auto);
+    // And the strand is gone.
+    assert!(stale_migration::assess_probe_strand(&game).is_none());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn repair_restores_a_disabled_strand_disabled() {
+    let game = strand_fixture("repair_disabled", "200", Some("100"));
+    let old = game
+        .join("bin/100/res_mods")
+        .join(format!("PnFMods/{}", ingame_plugin::MOD_DIR));
+    fs::rename(
+        old.join(ingame_plugin::MOD_ENTRY),
+        old.join(format!("{}.bak", ingame_plugin::MOD_ENTRY)),
+    )
+    .unwrap();
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let strand = stale_migration::assess_probe_strand(&game).expect("strand");
+    assert!(
+        stale_migration::repair_probe_strand_core(&game.to_string_lossy(), &strand, &ledger)
+            .unwrap()
+    );
+    // The target tree carries the probe as a DISABLED twin, never live.
+    assert_eq!(
+        stale_migration::stranded_probe(&game.join("bin/200/res_mods")),
+        stale_migration::StrandedProbe::Disabled
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn probe_action_ledger_roundtrip_and_corruption_tolerated() {
+    let dir = std::env::temp_dir().join("wowsp_probe_ledger_roundtrip");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let root = "D:\\Games\\WoWS";
+    stale_migration::write_probe_user_action(
+        &dir,
+        root,
+        stale_migration::ProbeUserAction::Install,
+        100,
+        false,
+    )
+    .unwrap();
+    let record = stale_migration::read_probe_user_action(&dir, root).expect("record");
+    assert_eq!(record.action, stale_migration::ProbeUserAction::Install);
+    assert_eq!(record.build, 100);
+    assert!(!record.auto);
+    // The last word wins: an uninstall verdict overwrites the install.
+    stale_migration::write_probe_user_action(
+        &dir,
+        root,
+        stale_migration::ProbeUserAction::Uninstall,
+        100,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        stale_migration::read_probe_user_action(&dir, root)
+            .unwrap()
+            .action,
+        stale_migration::ProbeUserAction::Uninstall
+    );
+    // A corrupt ledger reads as absent — the watchdog never blocks on it.
+    fs::write(dir.join("probe-repair.json"), b"{not json").unwrap();
+    assert!(stale_migration::read_probe_user_action(&dir, root).is_none());
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// A flexible multi-build install: arbitrary build dirs (all idx-carrying),
+/// a pin, and probes placed as (build, live) pairs — the newest-carrier and
+/// pin-target semantics need more than the two-build minimum.
+fn strand_fixture_multi(
+    tag: &str,
+    pin_build: &str,
+    builds: &[&str],
+    probes: &[(&str, bool)],
+) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("wowsp_probe_strand_{tag}"));
+    let _ = fs::remove_dir_all(&root);
+    let game = root.join("game");
+    for build in builds {
+        fs::create_dir_all(game.join(format!("bin/{build}/idx"))).unwrap();
+        fs::create_dir_all(game.join(format!("bin/{build}/res_mods"))).unwrap();
+    }
+    fs::write(
+        game.join("preferences.xml"),
+        format!(
+            "<preferences><last_server_version>15,10,0,{pin_build}</last_server_version></preferences>"
+        ),
+    )
+    .unwrap();
+    for (build, live) in probes {
+        let dir = game
+            .join(format!("bin/{build}/res_mods"))
+            .join(format!("PnFMods/{}", ingame_plugin::MOD_DIR));
+        fs::create_dir_all(&dir).unwrap();
+        let name = if *live {
+            ingame_plugin::MOD_ENTRY
+        } else {
+            "Main.py.bak"
+        };
+        fs::write(dir.join(name), b"probe").unwrap();
+    }
+    game
+}
+
+#[test]
+fn assess_targets_the_pinned_build_even_when_a_newer_tree_is_staged() {
+    // Steam-style pre-release: bin/300 is the newest staged tree, but the
+    // pin still names 200. The strand target must be the PINNED tree — a
+    // newest-tree target would install the probe into a build the client
+    // never loads (the exact silent death this feature exists to prevent).
+    let game = strand_fixture_multi(
+        "pin_target",
+        "200",
+        &["100", "200", "300"],
+        &[("100", true)],
+    );
+    let strand = stale_migration::assess_probe_strand(&game).expect("strand");
+    assert_eq!(strand.target_build, 200);
+    assert_eq!(strand.from_build, 100);
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn assess_restores_the_newest_older_verdict_not_the_oldest() {
+    // 100 holds a LIVE copy, 150 a DISABLED one (turned off later). The
+    // carrier search must take the NEWEST older verdict — restoring 100's
+    // live copy would re-enable a mod the user had turned off.
+    let game = strand_fixture_multi(
+        "newest_verdict",
+        "200",
+        &["100", "150", "200"],
+        &[("100", true), ("150", false)],
+    );
+    let strand = stale_migration::assess_probe_strand(&game).expect("strand");
+    assert_eq!(strand.from_build, 150);
+    assert_eq!(strand.state, stale_migration::StrandedProbe::Disabled);
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn probe_action_ledger_preserves_other_installs_entries() {
+    let dir = std::env::temp_dir().join("wowsp_probe_ledger_multi");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    stale_migration::write_probe_user_action(
+        &dir,
+        "D:\\A",
+        stale_migration::ProbeUserAction::Uninstall,
+        1,
+        false,
+    )
+    .unwrap();
+    stale_migration::write_probe_user_action(
+        &dir,
+        "D:\\B",
+        stale_migration::ProbeUserAction::Install,
+        2,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        stale_migration::read_probe_user_action(&dir, "D:\\A")
+            .unwrap()
+            .action,
+        stale_migration::ProbeUserAction::Uninstall,
+        "writing B must not reset A's verdict"
+    );
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn repair_failure_leaves_no_ledger_record() {
+    let game = strand_fixture("repair_fail", "200", Some("100"));
+    // A FILE at the destination's PnFMods path wedges the reinstall.
+    let wedge = game.join("bin/200/res_mods/PnFMods");
+    fs::create_dir_all(wedge.parent().unwrap()).unwrap();
+    fs::write(&wedge, b"not a dir").unwrap();
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let strand = stale_migration::assess_probe_strand(&game).expect("strand");
+    assert!(
+        !stale_migration::repair_probe_strand_core(&game.to_string_lossy(), &strand, &ledger)
+            .unwrap()
+    );
+    assert!(stale_migration::read_probe_user_action(&ledger, &game.to_string_lossy()).is_none());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn watchdog_pass_skips_a_root_the_user_uninstalled() {
+    let game = strand_fixture("watch_skip", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    stale_migration::write_probe_user_action(
+        &ledger,
+        &game.to_string_lossy(),
+        stale_migration::ProbeUserAction::Uninstall,
+        200,
+        false,
+    )
+    .unwrap();
+    let mut cooldowns = std::collections::HashMap::new();
+    stale_migration::watch_roots_once(
+        &[game.to_string_lossy().into_owned()],
+        &ledger,
+        &mut cooldowns,
+    )
+    .await;
+    assert!(
+        !game
+            .join(format!(
+                "bin/200/res_mods/PnFMods/{}",
+                ingame_plugin::MOD_DIR
+            ))
+            .is_dir(),
+        "the pass must not touch an uninstalled verdict"
+    );
+    assert!(cooldowns.is_empty());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn watchdog_failure_cooldowns_the_root_for_the_next_pass() {
+    let game = strand_fixture("watch_cooldown", "200", Some("100"));
+    // NOT registered as a known root: the gated repair refuses, and the
+    // root must cool down instead of retrying on every tick.
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let mut cooldowns = std::collections::HashMap::new();
+    stale_migration::watch_roots_once(
+        &[game.to_string_lossy().into_owned()],
+        &ledger,
+        &mut cooldowns,
+    )
+    .await;
+    let key = super::super::game_detect::install_path_key(&game.to_string_lossy());
+    assert!(
+        cooldowns.contains_key(&key),
+        "a failed repair must cool its root down"
+    );
+    assert!(
+        !game
+            .join(format!(
+                "bin/200/res_mods/PnFMods/{}",
+                ingame_plugin::MOD_DIR
+            ))
+            .exists()
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn watchdog_pass_repairs_a_registered_strand_end_to_end() {
+    let game = strand_fixture("watch_repair", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let mut cooldowns = std::collections::HashMap::new();
+    stale_migration::watch_roots_once(
+        &[game.to_string_lossy().into_owned()],
+        &ledger,
+        &mut cooldowns,
+    )
+    .await;
+    assert!(
+        game.join(format!(
+            "bin/200/res_mods/PnFMods/{}/{}",
+            ingame_plugin::MOD_DIR,
+            ingame_plugin::MOD_ENTRY
+        ))
+        .is_file()
+    );
+    let record = stale_migration::read_probe_user_action(&ledger, &game.to_string_lossy())
+        .expect("ledger record");
+    assert_eq!(record.action, stale_migration::ProbeUserAction::Install);
+    assert!(record.auto);
+    assert!(cooldowns.is_empty());
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn gated_repair_honors_a_ledger_uninstall_verdict() {
+    // The verdict is re-read UNDER the gate: a user uninstall that queued
+    // ahead of the watchdog removes the live probe and writes its verdict
+    // while we wait — the fresh absence plus the stranded older copy must
+    // not read as a brand-new strand the repair instantly resurrects.
+    let game = strand_fixture("gate_uninstall", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    stale_migration::write_probe_user_action(
+        &ledger,
+        &game.to_string_lossy(),
+        stale_migration::ProbeUserAction::Uninstall,
+        200,
+        false,
+    )
+    .unwrap();
+    let repaired = stale_migration::repair_probe_strand(&game.to_string_lossy(), &ledger)
+        .await
+        .unwrap();
+    assert!(!repaired);
+    assert!(
+        !game
+            .join(format!(
+                "bin/200/res_mods/PnFMods/{}/{}",
+                ingame_plugin::MOD_DIR,
+                ingame_plugin::MOD_ENTRY
+            ))
+            .exists()
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn gated_repair_repairs_when_the_verdict_allows() {
+    let game = strand_fixture("gate_install", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    stale_migration::write_probe_user_action(
+        &ledger,
+        &game.to_string_lossy(),
+        stale_migration::ProbeUserAction::Install,
+        200,
+        false,
+    )
+    .unwrap();
+    let repaired = stale_migration::repair_probe_strand(&game.to_string_lossy(), &ledger)
+        .await
+        .unwrap();
+    assert!(repaired);
+    assert!(
+        game.join(format!(
+            "bin/200/res_mods/PnFMods/{}/{}",
+            ingame_plugin::MOD_DIR,
+            ingame_plugin::MOD_ENTRY
+        ))
+        .is_file()
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn record_probe_user_action_stamps_the_pin_target_build() {
+    // Three builds with a STAGED newest tree: the stamp must come from the
+    // pin-aware target (200), not the newest dir on disk (300).
+    let game = strand_fixture_multi(
+        "ledger_stamp",
+        "200",
+        &["100", "200", "300"],
+        &[("100", true)],
+    );
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    stale_migration::record_probe_user_action_in(
+        &ledger,
+        &game.to_string_lossy(),
+        stale_migration::ProbeUserAction::Install,
+        false,
+    );
+    let record = stale_migration::read_probe_user_action(&ledger, &game.to_string_lossy())
+        .expect("ledger record");
+    assert_eq!(record.build, 200);
+    assert_eq!(record.action, stale_migration::ProbeUserAction::Install);
+    assert!(!record.auto);
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[test]
+fn purge_carry_over_reinstalls_and_records_a_user_install() {
+    let game = strand_fixture("purge_carry", "200", Some("100"));
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let carried =
+        stale_migration::purge_probe_carry_over_core(&game.to_string_lossy(), &ledger).unwrap();
+    assert!(carried);
+    assert!(
+        game.join(format!(
+            "bin/200/res_mods/PnFMods/{}/{}",
+            ingame_plugin::MOD_DIR,
+            ingame_plugin::MOD_ENTRY
+        ))
+        .is_file()
+    );
+    // The verdict polarity is the load-bearing bit: a purge that wrote
+    // Uninstall here would permanently ban the watchdog from every future
+    // rotation — the exact silent death this feature exists to prevent.
+    let record = stale_migration::read_probe_user_action(&ledger, &game.to_string_lossy())
+        .expect("ledger record");
+    assert_eq!(record.action, stale_migration::ProbeUserAction::Install);
+    assert_eq!(record.build, 200);
+    assert!(
+        !record.auto,
+        "a purge is a user-driven flow, not the watchdog"
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn gated_repair_rereads_the_verdict_under_the_gate() {
+    // The verdict re-read must sit AFTER the gate acquisition: a user
+    // uninstall that runs while the watchdog waits for the gate removes
+    // the live probe and writes its Uninstall verdict only once it holds
+    // the gate — the loop's pre-read saw nothing, so the gate-side read is
+    // the binding one. Holds the gate across the verdict write and asserts
+    // the repair walks away: moving the re-read before the gate flips this
+    // test into a resurrection.
+    let game = strand_fixture("gate_race", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let root = game.to_string_lossy().into_owned();
+    let holder_ledger = ledger.clone();
+    let holder_root = root.clone();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let holder = tokio::spawn(async move {
+        let _gate = super::super::mod_catalog::mod_hub_gate().await;
+        tx.send(()).unwrap();
+        // Keep the gate long enough for the main task to park on it.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        stale_migration::write_probe_user_action(
+            &holder_ledger,
+            &holder_root,
+            stale_migration::ProbeUserAction::Uninstall,
+            200,
+            false,
+        )
+        .unwrap();
+    });
+    rx.await.unwrap();
+    let repaired = stale_migration::repair_probe_strand(&root, &ledger)
+        .await
+        .unwrap();
+    holder.await.unwrap();
+    assert!(
+        !repaired,
+        "the gate-side verdict re-read must see the uninstall"
+    );
+    assert!(
+        !game
+            .join(format!(
+                "bin/200/res_mods/PnFMods/{}/{}",
+                ingame_plugin::MOD_DIR,
+                ingame_plugin::MOD_ENTRY
+            ))
+            .exists()
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn gated_repair_reports_an_error_when_the_strand_persists() {
+    // A wedged reinstall returns Ok(false) from the core — the gated layer
+    // must convert a STILL-STRANDED tree into Err so the watchdog's
+    // cooldown keeps the retry out of a hot loop. Deleting that conversion
+    // strands the loop in a warn-per-tick spin on wedged trees.
+    let game = strand_fixture("gate_wedge", "200", Some("100"));
+    test_allow_game_root(&game.to_string_lossy());
+    let wedge = game.join("bin/200/res_mods/PnFMods");
+    fs::create_dir_all(wedge.parent().unwrap()).unwrap();
+    fs::write(&wedge, b"not a dir").unwrap();
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let result = stale_migration::repair_probe_strand(&game.to_string_lossy(), &ledger).await;
+    assert!(
+        result.is_err(),
+        "a wedged reinstall with a live strand must surface as Err"
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
+}
+
+#[tokio::test]
+async fn watchdog_cooldown_survives_a_second_pass() {
+    // The cooldown is not just written, it is OBSERVED: the second pass
+    // must skip the cooled root — a retry would refresh the timestamp to a
+    // later instant, which this assertion forbids.
+    let game = strand_fixture("watch_cooldown2", "200", Some("100"));
+    // Not registered as a known root: the first pass fails and cools down.
+    let ledger = game.parent().unwrap().join("ledger");
+    fs::create_dir_all(&ledger).unwrap();
+    let mut cooldowns = std::collections::HashMap::new();
+    stale_migration::watch_roots_once(
+        &[game.to_string_lossy().into_owned()],
+        &ledger,
+        &mut cooldowns,
+    )
+    .await;
+    let key = super::super::game_detect::install_path_key(&game.to_string_lossy());
+    let stamped = *cooldowns.get(&key).expect("cooldown after failure");
+    stale_migration::watch_roots_once(
+        &[game.to_string_lossy().into_owned()],
+        &ledger,
+        &mut cooldowns,
+    )
+    .await;
+    assert_eq!(
+        cooldowns.get(&key),
+        Some(&stamped),
+        "a cooled root must be skipped without refreshing the stamp"
+    );
+    fs::remove_dir_all(game.parent().unwrap()).ok();
 }

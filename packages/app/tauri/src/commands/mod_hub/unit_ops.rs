@@ -105,6 +105,14 @@ fn bundled_plugin_entry() -> String {
     format!("PnFMods/{}/Main.py", super::super::ingame_plugin::MOD_DIR)
 }
 
+/// Whether this unit IS the bundled in-game probe — the hub's installed
+/// list shows it like any mod and uninstalls it through the same command,
+/// so the probe-action ledger must hear about it (the strand watchdog reads
+/// that ledger as a permanent repair ban).
+fn covers_bundled_plugin(unit: &InstalledMod) -> bool {
+    unit_covers(&unit.paths, &bundled_plugin_entry())
+}
+
 /// A synthetic record describing the bundled plugin for toggle sync (the
 /// manifest row it backfills/maintains).
 fn bundled_plugin_record() -> ModInstallRecord {
@@ -213,6 +221,13 @@ pub async fn mod_hub_uninstall_unit(
     let mut ledger = super::mod_catalog::load_ledger();
     let report = uninstall_unit_core(&game_root, &res_mods, &unit, &mut ledger.installs)?;
     super::mod_catalog::save_ledger(&ledger)?;
+    if covers_bundled_plugin(&unit) {
+        super::stale_migration::record_probe_user_action(
+            &game_root,
+            super::stale_migration::ProbeUserAction::Uninstall,
+            false,
+        );
+    }
     Ok(report)
 }
 
@@ -339,7 +354,7 @@ pub(crate) fn uninstall_unit_core(
     remove_manifest_entry(res_mods, &unit.name);
     // The bundled in-game plugin's unit carries no ledger record — drop its
     // wowsp.toml row here too or it would outlive its files.
-    if unit_covers(&unit.paths, &bundled_plugin_entry()) {
+    if covers_bundled_plugin(unit) {
         super::manifest::hub_apply(super::manifest::ManifestOp::RemoveManaged {
             res_mods: res_mods.to_path_buf(),
             id: BUNDLED_PLUGIN_ID.to_string(),

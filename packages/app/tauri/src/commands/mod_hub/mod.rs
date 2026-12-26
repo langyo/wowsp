@@ -827,7 +827,7 @@ pub(crate) mod purge;
 pub(crate) mod purge_backups;
 mod safe_mode;
 mod scan_installed;
-mod stale_migration;
+pub(crate) mod stale_migration;
 mod texture_analysis;
 mod unit_ops;
 
@@ -916,6 +916,7 @@ pub use scan_installed::{
     __cmd__mod_hub_scan_installed, __tauri_command_name_mod_hub_scan_installed,
     mod_hub_scan_installed,
 };
+pub use stale_migration::spawn_probe_repair_watcher;
 pub use stale_migration::{
     __cmd__mod_hub_migrate_stale_bin, __tauri_command_name_mod_hub_migrate_stale_bin,
     mod_hub_migrate_stale_bin,
