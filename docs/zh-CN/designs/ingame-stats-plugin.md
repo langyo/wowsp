@@ -603,6 +603,7 @@ Steam 客户端自带的 15.9.0 录像 + build 匹配的国服 360 志愿者录�
 | 配置 schema | `commands/overlay_config.rs` + `packages/webui/src/stores/overlayConfig.ts` | `roster` 新增 `"plugin"`（优先级 `plugin > inferred > ocr > off`） |
 | 覆盖层按键门控 | `overlay/placement.rs`（`tab_key_down`） | 桥存活时改用 `input.tabModeIn/Out` 标记驱动显示/隐藏，替代 `GetAsyncKeyState` 轮询 |
 | 安装/卸载 | `commands/mod_install.rs` + `packages/ingame-plugin/`（新子包） | 模板指向子包 `Main.py`；快照 + 回滚；游戏关闭守卫；旧探针清理 |
+| 滞留看门狗 | `commands/mod_hub/stale_migration.rs`（新增 `spawn_probe_repair_watcher`） | 把滞留探针重装进 pin 感知的目标构建；账本 `probe-repair.json` 把关 |
 | 健康检查 | `commands/ingame_bridge.rs` | 解析 `profile/python.log` 中的 `probe … loaded` / `api[load] dh=True` 自检行；供设置界面展示 |
 | 战绩行（2026-10-19 退役） | 现有 `wg_api.rs` / `wg_api_cn.rs` | 不变——伴生侧曾用覆盖层现有的批量查询写 `response.json` |
 
@@ -621,6 +622,12 @@ Steam 客户端自带的 15.9.0 录像 + build 匹配的国服 360 志愿者录�
 3. **回退链**：遥测缺失/过期（心跳超时 N 秒、`api[load] dh=False`、
    游戏更新后 mod 失效）→ 静默回退到现有推断管线。覆盖层的可用性
    永不依赖 mod。
+4. **构建轮换自动修复**：客户端更新会把探针滞留在旧 `bin/<build>` 树里（新树
+   从空开始）；启动看门狗（`commands/mod_hub/stale_migration.rs`）会在游戏关闭
+   后的几秒内把探针重装进客户端现在加载的构建——莱服客户端的
+   `tempArenaInfo.json` 不带名单，正是这一机制让实时对局识别跨版本存活。探针
+   意向账本（`probe-repair.json`）记录用户最后的表态：一次卸载（设置页卸载或
+   Mod Hub 单元卸载）将封禁自动修复，直到下一次手动安装。
 
 ## 风险与维护
 

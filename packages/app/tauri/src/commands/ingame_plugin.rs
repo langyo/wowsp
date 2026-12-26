@@ -14,6 +14,8 @@ use tauri::Emitter;
 
 use wowsp_tauri_shared::CommandResult;
 
+use super::mod_hub::stale_migration::ProbeUserAction;
+
 /// The plugin's resource thread on langyo/wowsp — the settings page builds
 /// `https://github.com/langyo/wowsp/discussions/<n>` from this.
 const DISCUSSION_NUMBER: u64 = 640;
@@ -302,7 +304,13 @@ pub async fn ingame_plugin_install(game_root: String) -> CommandResult<String> {
     let _gate = super::mod_catalog::mod_hub_gate().await;
     super::mod_hub::ensure_game_closed(&game_root)?;
     super::mod_hub::ensure_res_mods_active(&game_root)?;
-    Ok(install_probe_files(&game_root)?)
+    let installed = install_probe_files(&game_root)?;
+    super::mod_hub::stale_migration::record_probe_user_action(
+        &game_root,
+        ProbeUserAction::Install,
+        false,
+    );
+    Ok(installed)
 }
 
 /// Install core, split from the command so the mod hub's stale-bin
@@ -434,6 +442,11 @@ pub async fn ingame_plugin_uninstall(game_root: String) -> CommandResult<()> {
         res_mods: dir.clone(),
         id: "battle.ingame.stats".into(),
     });
+    super::mod_hub::stale_migration::record_probe_user_action(
+        &game_root,
+        ProbeUserAction::Uninstall,
+        false,
+    );
     tracing::info!(dir = %dir.display(), "ingame plugin uninstalled");
     Ok(())
 }

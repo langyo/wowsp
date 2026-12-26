@@ -412,6 +412,20 @@ pub async fn mod_hub_purge_reinstall(
         purge_backups::remove_marker(&backup);
     }
 
+    // The rebuild cannot restore the bundled probe (no ledger row), and a
+    // probe copy stranded in an older bin tree — the steady state this
+    // install carries once the strand watchdog has run — would have the
+    // watchdog resurrect it into the fresh tree seconds after this report.
+    // Carry it over HERE instead, so the tree the report describes is the
+    // tree that exists, and the ledger verdict says install (the purge
+    // just restored what the user had). A failed carry-over is fine: the
+    // strand watchdog retries it within one tick.
+    if !partial && let Ok(ledger_dir) = crate::paths::data_dir() {
+        // Failure logs inside the core; a missed carry-over heals via the
+        // strand watchdog within one tick.
+        let _ = super::stale_migration::purge_probe_carry_over_core(&game_root, &ledger_dir);
+    }
+
     let report = PurgeReinstallReport {
         removed_files,
         reinstalled,
