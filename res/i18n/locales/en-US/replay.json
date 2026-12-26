@@ -352,6 +352,20 @@
     "selfCompTitle": "Damage composition",
     "winprobHint": "Read live off the ships afloat, the hull left, the points held and each team’s career numbers. An estimate, never a verdict — the opening minutes lean on team strength alone."
   },
+  "kudos": {
+    "title": {
+      "good": "In form",
+      "great": "Strong game",
+      "stellar": "Highlight game"
+    },
+    "dim": {
+      "damage": "Damage",
+      "frags": "Ships sunk"
+    },
+    "avg": "your average {avg}",
+    "baselineHint": "Compared with your own career average on this ship in this mode, as it stood before the battle. Your record only.",
+    "achievements": "Achievements earned"
+  },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",
     "destroyedByPre": "Destroyed by ",

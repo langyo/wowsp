@@ -236,6 +236,16 @@ export interface ShipModeBreakdown {
   ranked: ShipModeStats | null;
 }
 
+/** One ship's career counters in a single battle type — the answer of
+ *  `lookupPlayerShipModeStats`. Mirrors
+ *  `wowsp_tauri_shared::ShipModeCareerRow`. */
+export interface ShipModeCareerRow {
+  shipId: number;
+  battles: number;
+  damageCaused: number;
+  frags: number;
+}
+
 /** Server-wide per-ship averages from the wows-numbers expected-values
  *  dataset. Mirrors `wowsp_tauri_shared::ShipServerStats`. */
 export interface ShipServerStats {
@@ -535,6 +545,16 @@ export const statsApi = {
       realm,
       prAlgo: prAlgo ?? null,
       sessionCache: sessionCache ?? null,
+    }),
+  /** One battle type's per-ship career counters (`mode` = the kudos modes
+   *  "pvp" / "ranked") — the lean read the post-battle kudos baseline uses:
+   *  one upstream document for random battles, three for ranked, with no
+   *  racer, cache or history write. Fresh on every call by design. */
+  lookupPlayerShipModeStats: (accountId: number, realm: string, mode: "pvp" | "ranked") =>
+    transport.invoke<ShipModeCareerRow[]>(RPC.lookup_player_ship_mode_stats, {
+      accountId,
+      realm,
+      mode,
     }),
   /** Per-ship history points — baselines for "recent N days" deltas. */
   readShipStatsHistory: (accountId: number, realm: string) =>

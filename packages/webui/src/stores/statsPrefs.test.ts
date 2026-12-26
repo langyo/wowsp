@@ -56,7 +56,9 @@ describe("loadStatsPrefs", () => {
     // weighted sort too). The
     // PR-tier row wash ships on, and so do both karma (业力) superscripts
     // — the roster lists' and the stats cards' switches ship ON: the
-    // figures ride answers the surfaces already pay for.
+    // figures ride answers the surfaces already pay for. The post-battle
+    // kudos card ships ON as well: it is local and compares the player
+    // with no one else.
     expect(DEFAULT_STATS_PREFS).toEqual({
       prEnabled: true,
       prAlgo: "winrate",
@@ -72,6 +74,7 @@ describe("loadStatsPrefs", () => {
       teamAvgEnabled: false,
       // The live win-probability estimate is OPT-IN and ships off.
       liveWinprobEnabled: false,
+      kudosEnabled: true,
       overlayPlateEmphasis: "color",
       sealDisabled: {},
       sealLabels: {},
@@ -84,6 +87,26 @@ describe("loadStatsPrefs", () => {
       overlayBattleScope: "follow",
       overlayBackdropPct: 80,
     });
+  });
+
+  it("keeps the post-battle kudos card on unless the blob opted out", () => {
+    // An old blob (written before the card shipped) carries no key — the
+    // card is local, so its default is ON where the opt-in estimate's is off.
+    localStorage.setItem(STATS_PREFS_STORAGE_KEY, JSON.stringify({ prEnabled: true }));
+    expect(loadStatsPrefs().kudosEnabled).toBe(true);
+
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, kudosEnabled: false }),
+    );
+    expect(loadStatsPrefs().kudosEnabled).toBe(false);
+
+    // Junk resets to the default like every other boolean knob.
+    localStorage.setItem(
+      STATS_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_STATS_PREFS, kudosEnabled: "no" }),
+    );
+    expect(loadStatsPrefs().kudosEnabled).toBe(true);
   });
 
   it("keeps the live win-probability estimate off unless the blob opted in", () => {
@@ -509,6 +532,7 @@ describe("statsPrefs store", () => {
     store.setPostbattleAiScore(false);
     store.setTeamAvgEnabled(true);
     store.setLiveWinprobEnabled(true);
+    store.setKudosEnabled(false);
     store.setOverlayPlateEmphasis("neutral");
     store.setOverlayColumns([
       { scope: "solo", metric: "winrate" },
@@ -534,6 +558,7 @@ describe("statsPrefs store", () => {
       postbattleAiScore: false,
       teamAvgEnabled: true,
       liveWinprobEnabled: true,
+      kudosEnabled: false,
       overlayPlateEmphasis: "neutral",
       sealDisabled: {},
       sealLabels: {},

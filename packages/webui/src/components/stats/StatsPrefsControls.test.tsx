@@ -1,14 +1,15 @@
 /** StatsPrefsControls: the Settings live win-probability switch is the
  *  user's explicit answer to the versioned onboarding item — flipping it
  *  writes the pref AND marks `liveWinprob` configured so the delta wizard
- *  stops re-asking. */
+ *  stops re-asking. The post-battle kudos row is the counter-example: a
+ *  plain pref that records no onboarding answer. */
 import { createPinia, setActivePinia } from "pinia";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { initLocaleMessages } from "@/i18n";
+import { initLocaleMessages, t } from "@/i18n";
 import { ONBOARDING_ITEMS_STORAGE_KEY } from "@/stores/onboardingItems";
-import { STATS_PREFS_STORAGE_KEY } from "@/stores/statsPrefs";
+import { STATS_PREFS_STORAGE_KEY, useStatsPrefsStore } from "@/stores/statsPrefs";
 import StatsPrefsControls from "./StatsPrefsControls";
 
 enableAutoUnmount(afterEach);
@@ -22,9 +23,9 @@ beforeEach(() => {
   setActivePinia(createPinia());
 });
 
-function mountControls(ns: "settings" | "onboarding") {
+function mountControls(ns: "settings" | "onboarding", rows: "all" | "liveWinprob" = "liveWinprob") {
   return mount(StatsPrefsControls, {
-    props: { ns, rows: "liveWinprob" },
+    props: { ns, rows },
     global: { plugins: [createPinia()] },
   });
 }
@@ -54,5 +55,43 @@ describe("StatsPrefsControls liveWinprob answer", () => {
     toggle.vm.$emit("update:modelValue", !current);
     await flushPromises();
     expect(JSON.parse(localStorage.getItem(ONBOARDING_ITEMS_STORAGE_KEY) ?? "{}")).toMatchObject({ liveWinprob: 1 });
+  });
+});
+
+describe("StatsPrefsControls kudos row", () => {
+  it("reads the settings copy in the full set and writes the pref alone", async () => {
+    const wrapper = mountControls("settings", "all");
+    await flushPromises();
+    const row = wrapper.find('[data-row="kudos"]');
+    expect(row.exists()).toBe(true);
+    expect(row.find(".stats-prefs__row-label").text()).toBe(t("settings.statsPrefs.kudosToggle"));
+
+    // The prefs blob is module-level state: start the case from a known value.
+    useStatsPrefsStore().setKudosEnabled(true);
+    await flushPromises();
+    const toggle = row.findComponent({ name: "HkSwitch" });
+    expect(toggle.props("modelValue")).toBe(true);
+
+    toggle.vm.$emit("update:modelValue", false);
+    await flushPromises();
+
+    expect(JSON.parse(localStorage.getItem(STATS_PREFS_STORAGE_KEY) ?? "{}").kudosEnabled).toBe(false);
+    // No onboarding item stands behind the card: nothing is recorded.
+    expect(localStorage.getItem(ONBOARDING_ITEMS_STORAGE_KEY)).toBeNull();
+  });
+
+  it("reads the wizard copy under the onboarding namespace", async () => {
+    const wrapper = mountControls("onboarding", "all");
+    await flushPromises();
+    const row = wrapper.find('[data-row="kudos"]');
+    expect(row.find(".stats-prefs__row-label").text()).toBe(t("onboarding.kudosToggle"));
+    expect(row.find(".stats-prefs__row-desc").text()).toBe(t("onboarding.kudosToggleDesc"));
+  });
+
+  it("stays out of the delta wizard's single-row set", async () => {
+    const wrapper = mountControls("onboarding", "liveWinprob");
+    await flushPromises();
+    expect(wrapper.find('[data-row="kudos"]').exists()).toBe(false);
+    expect(wrapper.find('[data-row="liveWinprob"]').exists()).toBe(true);
   });
 });

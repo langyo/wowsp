@@ -1,0 +1,214 @@
+/**
+ * Post-battle kudos (赛后鼓励) — the pure evaluation behind the /live page's
+ * bottom dock card (LiveBattleKudos). One finished battle's authoritative
+ * figures against the player's OWN pre-battle career on the same ship: the
+ * card names only the dimensions that cleared the player's usual level,
+ * prints both numbers side by side, and says nothing when nothing cleared.
+ * Positive-only by contract — an average or below-average battle yields
+ * null, never a criticism.
+ *
+ * The baseline is the player's own record on purpose: it is the comparison
+ * a player can check (the same per-ship career the ship-scoped roster
+ * columns read), and the one that cannot turn into pressure on anyone
+ * else — no other player, no opponent ranking, no target hint (see
+ * docs/en/designs/battle-kudos.md).
+ *
+ * Inputs, assembled by stores/battleKudos:
+ *  - `SelfStatsModel` at `phase === "final"` — the settled replay's
+ *    BattleResults figures (features/replay/liveSelfStats);
+ *  - a `KudosBaseline` frozen BEFORE the battle ended, off the player's
+ *    career counters on that ship in the battle's own battle type (one
+ *    `lookupPlayerShipModeStats` read — the backend picks the documents).
+ */
+import type { ShipModeCareerRow } from "@/api";
+import { foldAchievementNames } from "./achievementFold";
+import type { SelfStatsModel } from "./liveSelfStats";
+
+/** The battle types the card judges, named as `lookupPlayerShipModeStats`
+ *  takes them: random battles ("pvp") and ranked. Every other mode (co-op,
+ *  operations, brawls, events, training rooms) has no matching career
+ *  bucket to compare against and yields no card. */
+export type KudosMode = "pvp" | "ranked";
+
+/** Pre-battle career averages on one ship, in one mode bucket. */
+export interface KudosBaseline {
+  /** Career battles in the bucket (the sample the averages rest on). */
+  battles: number;
+  avgDamage: number;
+  avgFrags: number;
+}
+
+export type KudosDim = "damage" | "frags";
+
+/** The headline tiers, by the strongest above-average ratio: `good` from
+ *  the highlight threshold, `great` and `stellar` at their own marks. */
+export type KudosTier = "good" | "great" | "stellar";
+
+/** One dimension that cleared the player's usual level. */
+export interface KudosHighlight {
+  dim: KudosDim;
+  /** The battle's own figure. */
+  value: number;
+  /** The player's pre-battle average on this ship. */
+  avg: number;
+  /** `value / avg` — the tier's input and the printed ratio. */
+  ratio: number;
+}
+
+export interface KudosVerdict {
+  tier: KudosTier;
+  /** Damage first, frags second — fixed display order. */
+  highlights: KudosHighlight[];
+  /** The battle's notable achievements, folded by name in earn order. */
+  achievements: { name: string; count: number }[];
+}
+
+/** Career battles a baseline needs before it may back a claim: below this
+ *  the average is a handful of results, not a level. */
+export const KUDOS_MIN_BASELINE_BATTLES = 10;
+/** A dimension clears when the battle figure reaches this multiple of the
+ *  player's own average. */
+export const KUDOS_HIGHLIGHT_RATIO = 1.25;
+/** Frags additionally need this many whole ships over the average: the
+ *  ratio alone would call one kill on a 0.2-average ship a 5× game. */
+export const KUDOS_FRAG_EXCESS = 1;
+/** The `great` tier's ratio mark. */
+export const KUDOS_GREAT_RATIO = 1.5;
+/** The `stellar` tier's ratio mark. */
+export const KUDOS_STELLAR_RATIO = 2;
+
+/** Achievement grades that earn a line on the card: the game's combat
+ *  achievements (heroic) and its honorable mentions. Battle medals,
+ *  service badges and squad ribbons stay on the full self report. */
+export const KUDOS_ACHIEVEMENT_GRADES: ReadonlySet<string> = new Set([
+  "heroic",
+  "honorable",
+]);
+
+/** Notable-grade achievements that are no praise. The detonation medal
+ *  (爆破手) is issued TO the ship that blew up — on a card that only
+ *  exists to say "well played" it would read as congratulations for the
+ *  worst thing that happened all battle. */
+export const KUDOS_EXCLUDED_ACHIEVEMENTS: ReadonlySet<string> = new Set([
+  "PCH019_Detonated",
+]);
+
+export function isKudosMode(key: string): key is KudosMode {
+  return key === "pvp" || key === "ranked";
+}
+
+/** The player's pre-battle averages off one battle type's career row (the
+ *  backend already read it off the battle type's own documents), or null
+ *  when it is too thin or carries junk counters. */
+export function kudosBaselineOf(row: ShipModeCareerRow): KudosBaseline | null {
+  const { battles, damageCaused, frags } = row;
+  if (!Number.isFinite(battles) || battles < KUDOS_MIN_BASELINE_BATTLES) {
+    return null;
+  }
+  if (
+    !Number.isFinite(damageCaused) ||
+    damageCaused < 0 ||
+    !Number.isFinite(frags) ||
+    frags < 0
+  ) {
+    return null;
+  }
+  return {
+    battles,
+    avgDamage: damageCaused / battles,
+    avgFrags: frags / battles,
+  };
+}
+
+/** The headline tier of one ratio. */
+export function kudosTierOf(ratio: number): KudosTier {
+  if (ratio >= KUDOS_STELLAR_RATIO) return "stellar";
+  if (ratio >= KUDOS_GREAT_RATIO) return "great";
+  return "good";
+}
+
+/** The battle's notable achievements, duplicates folded into `name ×n` —
+ *  the self report's own fold, over the notable grades only, minus the
+ *  ones that are no praise. */
+export function kudosAchievementsOf(
+  model: SelfStatsModel,
+): { name: string; count: number }[] {
+  return foldAchievementNames(
+    (model.achievements ?? [])
+      .filter((a) => KUDOS_ACHIEVEMENT_GRADES.has(a.grade))
+      .filter((a) => !KUDOS_EXCLUDED_ACHIEVEMENTS.has(a.key ?? "")),
+  );
+}
+
+/** Judge one finished battle. Null — no card — unless the model carries
+ *  the server's settled figures AND at least one dimension cleared the
+ *  player's pre-battle average. */
+export function evaluateBattleKudos(
+  model: SelfStatsModel,
+  baseline: KudosBaseline,
+): KudosVerdict | null {
+  // A live estimate is not a result. Neither is a results payload whose own
+  // row failed to join: damage and frags then kept their live values.
+  if (!model.final?.selfSettled) return null;
+  const highlights: KudosHighlight[] = [];
+
+  if (baseline.avgDamage > 0 && Number.isFinite(model.damage) && model.damage > 0) {
+    const ratio = model.damage / baseline.avgDamage;
+    if (ratio >= KUDOS_HIGHLIGHT_RATIO) {
+      highlights.push({
+        dim: "damage",
+        value: model.damage,
+        avg: baseline.avgDamage,
+        ratio,
+      });
+    }
+  }
+
+  if (baseline.avgFrags > 0 && Number.isFinite(model.frags) && model.frags > 0) {
+    const ratio = model.frags / baseline.avgFrags;
+    // Battle frags are whole ships, so an exact one-ship margin (an average
+    // that is itself a whole number) subtracts exactly — no slack needed.
+    const excess = model.frags - baseline.avgFrags;
+    if (ratio >= KUDOS_HIGHLIGHT_RATIO && excess >= KUDOS_FRAG_EXCESS) {
+      highlights.push({
+        dim: "frags",
+        value: model.frags,
+        avg: baseline.avgFrags,
+        ratio,
+      });
+    }
+  }
+
+  if (highlights.length === 0) return null;
+  const best = Math.max(...highlights.map((h) => h.ratio));
+  return {
+    tier: kudosTierOf(best),
+    highlights,
+    achievements: kudosAchievementsOf(model),
+  };
+}
+
+/** The printed ratio ("1.8×"), floored to one decimal below ten and to a
+ *  whole number above it — the printed figure stays at or under the true
+ *  ratio, so rounding cannot round a game up. */
+export function kudosRatioLabel(ratio: number): string {
+  if (ratio >= 10) return `${Math.floor(ratio)}×`;
+  return `${(Math.floor(ratio * 10) / 10).toFixed(1)}×`;
+}
+
+/** One highlight's printed figures, localized: damage in whole points on
+ *  both sides, ships sunk as whole ships against a one-decimal average. */
+export function kudosFiguresOf(
+  h: KudosHighlight,
+  locale: string,
+): { value: string; avg: string } {
+  const whole = (n: number) => Math.round(n).toLocaleString(locale);
+  const avg =
+    h.dim === "frags"
+      ? h.avg.toLocaleString(locale, {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        })
+      : whole(h.avg);
+  return { value: whole(h.value), avg };
+}

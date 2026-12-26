@@ -352,6 +352,20 @@
     "selfCompTitle": "Damage composition",
     "winprobHint": "Live geschätzt aus verbleibenden Schiffen, Rest-Rumpfpunkten, gehaltenen Zonen und den Karrieredaten beider Teams. Eine Schätzung, kein Urteil — in den ersten Minuten zählt nur die Teamstärke."
   },
+  "kudos": {
+    "title": {
+      "good": "In Form",
+      "great": "Starke Partie",
+      "stellar": "Highlight-Partie"
+    },
+    "dim": {
+      "damage": "Schaden",
+      "frags": "Versenkte Schiffe"
+    },
+    "avg": "dein Durchschnitt {avg}",
+    "baselineHint": "Verglichen mit deinem eigenen Karrieredurchschnitt auf diesem Schiff in diesem Modus, Stand vor der Schlacht. Nur dein eigener Rekord.",
+    "achievements": "Errungenschaften"
+  },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",
     "destroyedByPre": "Destroyed by ",

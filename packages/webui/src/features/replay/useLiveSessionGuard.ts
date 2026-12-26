@@ -30,6 +30,7 @@
 import { watch } from "vue";
 
 import type { PlayingAccount } from "@/api";
+import { useBattleKudosStore } from "@/stores/battleKudos";
 import { useGameStatusStore } from "@/stores/gameStatus";
 import { useLiveBuildsStore } from "@/stores/liveBuilds";
 import { useLiveSelfStore } from "@/stores/liveSelf";
@@ -49,12 +50,16 @@ export function useLiveSessionGuard() {
   const overlay = useOverlayStore();
   const liveSelf = useLiveSelfStore();
   const liveBuilds = useLiveBuildsStore();
+  const kudos = useBattleKudosStore();
   const session = useSessionStore();
 
+  /** The kudos card names the previous session's player as "you" — its
+   *  verdict goes with the content it was computed from. */
   function clearLiveContent() {
     overlay.clearArenaInfo();
     liveSelf.reset();
     liveBuilds.reset();
+    kudos.reset();
   }
 
   /** PID of the client session that wrote the roster currently on screen

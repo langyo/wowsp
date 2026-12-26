@@ -128,6 +128,10 @@ export interface SelfAchievement {
   name: string;
   /** Grade family from the name bundle ("heroic" / "honorable" / …). */
   grade: string;
+  /** The name bundle's stable key (`PCH023_Warrior`) — what a consumer
+   *  matches an achievement BY, names being localized. Absent for an id
+   *  the bundle does not know. */
+  key?: string;
 }
 
 /** Authoritative end-state extras — present once BattleResults decodes. */
@@ -142,6 +146,12 @@ export interface SelfFinalStats {
   killerIsBot?: boolean;
   /** Ships I sank, by the server's killer ids (names + ships). */
   myKills: { name: string; shipId: number | null; bot: boolean }[];
+  /** The results carried a row for the recorder: `damage` and `frags` are
+   *  then the server's settled figures. False when every join missed and
+   *  the two kept their live values (the damage stream's running total,
+   *  the death-proximity frag estimate) — a consumer that judges figures
+   *  as final reads this first. */
+  selfSettled: boolean;
 }
 
 export interface SelfStatsModel {
@@ -861,6 +871,7 @@ function mergeFinal(
       shipId: p.shipId,
       bot: looksLikeBotName(p.name),
     })),
+    selfSettled: self != null,
   };
 }
 
@@ -883,6 +894,7 @@ function achievementsOf(
           bundle?.key ??
           `#${a.achievementId}`,
         grade: bundle?.type ?? "",
+        key: bundle?.key,
       };
     });
 }

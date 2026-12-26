@@ -10,6 +10,7 @@ import { shipNameFromOfflineDb, shipOfflineEntry } from "@/features/holographic/
 import type { ShipIconVariant } from "@/features/holographic/shipIcons";
 import { t } from "@/i18n";
 import { damageColor } from "@/utils/winrate";
+import { foldAchievementNames } from "./achievementFold";
 import { rowCompEntries, type FamilyDamage } from "./damageComp";
 import type { SelfCombatRow, SelfStatsModel } from "./liveSelfStats";
 import type { SelfShotColumn, SelfShotModel, SelfShotRow, SelfShotStat } from "./liveSelfShot";
@@ -83,19 +84,12 @@ export function selfRowViewOf(row: SelfCombatRow, lang: string, maskOf: MaskOf):
   };
 }
 
-/** Fold duplicate achievements into name ×n chips — ALL duplicates, not
- *  just consecutive ones (an A · B · A earn order must still read A ×2 · B),
- *  first-earn order preserved. */
+/** Fold duplicate achievements into name ×n chips — the one shared fold
+ *  (achievementFold) over the model's earn order. */
 export function foldAchievementsOf(
   m: SelfStatsModel | null,
 ): { name: string; count: number }[] {
-  const byName = new Map<string, { name: string; count: number }>();
-  for (const a of m?.achievements ?? []) {
-    const hit = byName.get(a.name);
-    if (hit) hit.count += 1;
-    else byName.set(a.name, { name: a.name, count: 1 });
-  }
-  return [...byName.values()];
+  return foldAchievementNames(m?.achievements ?? []);
 }
 
 /** One summary tile of the stats row. */

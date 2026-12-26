@@ -23,6 +23,7 @@
 - [缓存网格](./designs/cache-mesh.md)
 - [缓存网格信任体系](./designs/cache-mesh-trust.md)
 - [对局摘要共享](./designs/match-sharing.md)
+- [赛后鼓励](./designs/battle-kudos.md)
 - [游戏内战绩插件](./designs/ingame-stats-plugin.md)
 - [AI 模型分发](./designs/ai-models.md)
 

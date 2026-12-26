@@ -5,13 +5,15 @@
 
 use anyhow::{Result, anyhow};
 
-use wowsp_tauri_shared::{CommandResult, PlayerShipStats};
+use wowsp_tauri_shared::{CommandResult, PlayerShipStats, ShipModeCareerRow};
 
 use super::appdata::{read_appdata_json, write_appdata_json};
 use super::history::append_ship_history;
 use super::now_ts;
-use super::raw::{RawShipStats, load_ship_name_map};
-use super::stream::{PartialContext, fetch_ship_stats};
+use super::raw::{RawShipStats, ShipModeCareer, load_ship_name_map, ship_mode_career_rows};
+use super::stream::{
+    PartialContext, fetch_ship_mode_documents_for, fetch_ship_stats, merge_vortex_mode_maps_strict,
+};
 use super::trends::ExpectedValues;
 use super::wg_api::{ExpectedPrRow, PrAlgo};
 
@@ -365,4 +367,55 @@ pub(crate) async fn fetch_expected_pr_rows(
             wins: s.wins,
         })
         .collect())
+}
+
+/// Per-ship career counters of ONE battle type for one account — the lean
+/// read behind the post-battle kudos baseline (`mode` is the webui's kudos
+/// mode: "pvp" for random battles, "ranked"). The full command above
+/// answers a question several times this size — seven more mode documents,
+/// the official-API racer, PR, ship names — and writes three caches; a card
+/// that compares one battle with the player's own average on one ship
+/// needs the `pvp` document for random battles and the three `rank_*` ones
+/// for ranked, so that is all this asks upstream for. Nothing is cached in
+/// either direction: the caller wants the career as the battle began and
+/// pays one small read per battle for it. The decisions live in
+/// [`ship_mode_career_from`]; this is the transport plus a delegation.
+#[tauri::command]
+pub async fn lookup_player_ship_mode_stats(
+    account_id: i64,
+    realm: String,
+    mode: String,
+) -> CommandResult<Vec<ShipModeCareerRow>> {
+    // The mode is checked before anything is resolved for the wire: a
+    // request the read has no documents for is refused on its own terms.
+    ShipModeCareer::from_param(&mode)?;
+    let host = super::wg_realm::vortex_host(&realm)?;
+    Ok(ship_mode_career_from(account_id, &mode, |documents| {
+        fetch_ship_mode_documents_for(account_id, host, documents)
+    })
+    .await?)
+}
+
+/// Everything but the wire of the lean read, with the transport handed in:
+/// the battle type picks its documents, every one of them has to come back,
+/// and the rows come out of that same battle type's bucket — decided in
+/// ONE place, so a baseline can never be projected off documents another
+/// battle type asked for. `fetch` answers one `(document, result)` slot
+/// per requested document.
+pub(super) async fn ship_mode_career_from<F, Fut>(
+    account_id: i64,
+    mode: &str,
+    fetch: F,
+) -> Result<Vec<ShipModeCareerRow>>
+where
+    F: FnOnce(&'static [&'static str]) -> Fut,
+    Fut: std::future::Future<Output = Vec<(&'static str, Result<serde_json::Value>)>>,
+{
+    let career = ShipModeCareer::from_param(mode)?;
+    let documents = career.documents();
+    let results = fetch(documents).await;
+    Ok(ship_mode_career_rows(
+        &merge_vortex_mode_maps_strict(account_id, documents, results)?,
+        career,
+    ))
 }

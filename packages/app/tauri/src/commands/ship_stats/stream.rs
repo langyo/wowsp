@@ -406,13 +406,15 @@ pub(super) async fn fetch_ship_stats(
 ///
 /// `pvp` is the only mode the row itself needs — callers that only
 /// aggregate account totals (the expected-PR rows) skip the other seven
-/// requests via `mode_splits = false`. A `pvp` transport failure fails the
-/// whole fetch (the caller's cache fallback then kicks in); a split
-/// failure only narrows that mode's breakdown, the same tolerance the WG
-/// path applied to absent fields. A hidden profile answers ok with no
-/// statistics map at all — the empty list that yields is the "hidden"
-/// marker, not an error.
-const SHIP_MODE_CORE: &str = "pvp";
+/// requests via `mode_splits = false`, and the lean
+/// `lookup_player_ship_mode_stats` names its one or three documents
+/// outright (see `lookup::ship_mode_career_from`). A `pvp` transport
+/// failure fails the whole fetch (the caller's cache fallback then kicks
+/// in); a split failure only narrows that mode's breakdown, the same
+/// tolerance the WG path applied to absent fields. A hidden profile answers
+/// ok with no statistics map at all — the empty list that yields is the
+/// "hidden" marker, not an error.
+pub(super) const SHIP_MODE_CORE: &str = "pvp";
 const SHIP_MODE_SPLITS: [&str; 7] = [
     "pvp_solo",
     "pvp_div2",
@@ -422,6 +424,11 @@ const SHIP_MODE_SPLITS: [&str; 7] = [
     "rank_div2",
     "rank_div3",
 ];
+/// The three documents the ranked bucket combines — three of
+/// [`SHIP_MODE_SPLITS`], named here as a set of their own: the whole
+/// document list the lean `lookup_player_ship_mode_stats` reads for a
+/// ranked baseline.
+pub(super) const SHIP_MODE_RANKED: [&str; 3] = ["rank_solo", "rank_div2", "rank_div3"];
 /// Parallel per-mode requests — all eight fly at once. The frontend paces
 /// whole ACCOUNTS (three lanes per window across its query pipelines, one
 /// pipeline message per player, with cross-window single-flight dedupe in
@@ -450,14 +457,70 @@ async fn fetch_ship_stats_vortex(
     } else {
         vec![SHIP_MODE_CORE]
     };
+    let results = fetch_ship_mode_documents(clients, host, account_id, &modes, ctx).await;
+    merge_vortex_mode_maps(account_id, results)
+}
+
+/// The transport half of the lean read behind
+/// `lookup_player_ship_mode_stats`: the account's `documents` off one
+/// vortex host and nothing else — no official-API racer (its
+/// `last_battle_time` stamps are the full fetch's concern), no partial-row
+/// events. Each document settles into its own slot, a failed one as an
+/// `Err` slot; which of them the read tolerates is its caller's merge
+/// policy (see `lookup::ship_mode_career_from`).
+pub(super) async fn fetch_ship_mode_documents_for(
+    account_id: i64,
+    host: &'static str,
+    documents: &'static [&'static str],
+) -> Vec<(&'static str, Result<serde_json::Value>)> {
+    match super::wg_api_cn::vortex_stream_pair() {
+        Ok(clients) => fetch_ship_mode_documents(clients, host, account_id, documents, None).await,
+        Err(e) => refused_documents(e, documents),
+    }
+}
+
+/// What a transport that could not even start answers with: one `Err` slot
+/// per requested document, so the required-document merge reports the
+/// failure under a document's name instead of reading an empty answer as a
+/// hidden profile. The failure itself sits in the first slot; the others
+/// carry a copy rebuilt from its message (an anyhow error does not clone).
+pub(super) fn refused_documents(
+    failure: anyhow::Error,
+    documents: &[&'static str],
+) -> Vec<(&'static str, Result<serde_json::Value>)> {
+    let message = failure.to_string();
+    let mut failure = Some(failure);
+    documents
+        .iter()
+        .map(|mode| {
+            (
+                *mode,
+                Err(failure.take().unwrap_or_else(|| anyhow!("{message}"))),
+            )
+        })
+        .collect()
+}
+
+/// The transport half of the vortex fetch: one request per document in
+/// `modes`, all in flight at once, each settled into its own slot — a
+/// failed document is an `Err` slot, and which of them the caller tolerates
+/// is its merge policy's call.
+async fn fetch_ship_mode_documents(
+    clients: crate::commands::network::HttpPair,
+    host: &'static str,
+    account_id: i64,
+    modes: &[&'static str],
+    ctx: Option<&PartialContext>,
+) -> Vec<(&'static str, Result<serde_json::Value>)> {
     // Built with a plain loop instead of a `.map(|mode| …)` closure: the
     // tauri command boundary type-checks this future at higher rank, where
     // a closure over a `&str` trips rustc's "closure is not general
     // enough". Each task owns its pair clone; the collected future then
-    // holds no borrows of this scope at all.
+    // holds no borrows of this scope's document list at all.
     let mut tasks = Vec::with_capacity(modes.len());
     for mode in modes {
         let clients = clients.clone();
+        let mode: &'static str = mode;
         tasks.push(async move {
             (
                 mode,
@@ -465,11 +528,10 @@ async fn fetch_ship_stats_vortex(
             )
         });
     }
-    let results: Vec<(&str, Result<serde_json::Value>)> = stream::iter(tasks)
+    stream::iter(tasks)
         .buffered(SHIP_MODE_CONCURRENCY)
         .collect()
-        .await;
-    merge_vortex_mode_maps(account_id, results)
+        .await
 }
 
 /// Fetch one cluster's per-mode ships document and validate its envelope.
@@ -742,4 +804,30 @@ pub(super) fn merge_vortex_mode_maps(
         .into_iter()
         .filter_map(|(id, node)| RawShipStats::from_vortex(id, &serde_json::Value::Object(node)))
         .collect())
+}
+
+/// The merge for a read whose document set IS the request (the lean mode
+/// read). The policy above skips a failed split because the full fetch
+/// still answers from its other seven documents; here a skipped document
+/// would silently shrink the one bucket the caller asked for — a ranked
+/// career counted from `rank_solo` alone reads too few battles under a
+/// lopsided average — so the read requires every document in `requested`
+/// and fails otherwise, the caller going without. A document that answered
+/// with an error and one that is missing from the answer altogether fail
+/// alike, under the document's name: an answer with fewer slots than the
+/// request is never a hidden profile. The anyhow error does not clone, so
+/// a failure is rebuilt from its Display under the document's name.
+pub(super) fn merge_vortex_mode_maps_strict(
+    account_id: i64,
+    requested: &[&str],
+    results: Vec<(&str, Result<serde_json::Value>)>,
+) -> Result<Vec<RawShipStats>> {
+    for mode in requested {
+        match results.iter().find(|(name, _)| name == mode) {
+            Some((_, Ok(_))) => {},
+            Some((_, Err(e))) => return Err(anyhow!("{mode} document: {e}")),
+            None => return Err(anyhow!("{mode} document: missing from the answer")),
+        }
+    }
+    merge_vortex_mode_maps(account_id, results)
 }

@@ -2188,7 +2188,8 @@ fn stats_snapshot_renames_game_version_and_avg_damage() {
 
 // ── encyclopedia + per-ship stats + trends (client.ts: GameVersionInfo /
 //    ShipImages / PlayerShipStats / ShipModeStats / ShipServerStats /
-//    ShipCareerTotals / ShipStatsHistoryPoint / Trend* / PatchNote) ────────
+//    ShipCareerTotals / ShipModeCareerRow / ShipStatsHistoryPoint /
+//    Trend* / PatchNote) ──────────────────────────────────────────────────
 
 #[test]
 fn game_version_info_renames_game_version_and_ships_total() {
@@ -2315,6 +2316,28 @@ fn ship_career_totals_and_history_point_rename_totals() {
         ships: Vec::new(),
     });
     assert_exact_keys(&v, &["timestamp", "ships"]);
+}
+
+/// The lean mode read's answer (`lookup_player_ship_mode_stats` — the
+/// post-battle kudos baseline; api/modules/stats.ts: ShipModeCareerRow).
+/// The webui looks its one ship up by `shipId` and reads `damageCaused` /
+/// `frags`, so a snake_case wire would answer every battle with "no row".
+#[test]
+fn ship_mode_career_row_renames_ship_id_and_damage_caused() {
+    let v = round_trips(ShipModeCareerRow {
+        ship_id: 4_279_574_672_i64,
+        battles: 241,
+        damage_caused: 8_765_432,
+        frags: 242,
+    });
+    assert_exact_keys(&v, &["shipId", "battles", "damageCaused", "frags"]);
+    assert_eq!(v["shipId"], 4_279_574_672_i64);
+    assert_eq!(v["damageCaused"], 8_765_432);
+    // The snake_case spelling is not this wire: under it the two renamed
+    // fields are missing altogether, not merely misnamed.
+    let snake = serde_json::json!({ "ship_id": 1, "battles": 2, "damage_caused": 3, "frags": 4 });
+    serde_json::from_value::<ShipModeCareerRow>(snake)
+        .expect_err("snake_case keys leave the camelCase fields unfilled");
 }
 
 #[test]

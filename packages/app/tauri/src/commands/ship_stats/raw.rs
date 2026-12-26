@@ -3,9 +3,10 @@
 //! the encyclopedia ship-name map. Split from the former single-file
 //! `commands/ship_stats.rs`.
 
+use anyhow::{Result, anyhow};
 use std::fs;
 
-use wowsp_tauri_shared::{PlayerShipStats, ShipModeBreakdown, ShipModeStats};
+use wowsp_tauri_shared::{PlayerShipStats, ShipModeBreakdown, ShipModeCareerRow, ShipModeStats};
 
 use super::appdata::appdata_dir_path;
 
@@ -270,6 +271,64 @@ impl From<&RawShipStats> for PlayerShipStats {
             modes: r.modes.clone(),
         }
     }
+}
+
+/// The battle types the lean mode read serves — the webui's kudos modes
+/// (`KudosMode`, features/replay/battleKudos). Each names the vortex
+/// documents its counters live in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShipModeCareer {
+    /// Random battles: the per-ship row's own totals, all on the `pvp`
+    /// document.
+    Pvp,
+    /// Ranked: the three `rank_*` documents combined into the ranked
+    /// bucket.
+    Ranked,
+}
+
+impl ShipModeCareer {
+    /// The command's `mode` parameter.
+    pub(super) fn from_param(mode: &str) -> Result<Self> {
+        match mode {
+            "pvp" => Ok(Self::Pvp),
+            "ranked" => Ok(Self::Ranked),
+            other => Err(anyhow!("unknown ship stats mode `{other}`")),
+        }
+    }
+
+    /// The vortex documents this mode's counters are read from.
+    pub(super) fn documents(self) -> &'static [&'static str] {
+        match self {
+            Self::Pvp => &[super::stream::SHIP_MODE_CORE],
+            Self::Ranked => &super::stream::SHIP_MODE_RANKED,
+        }
+    }
+}
+
+/// Project merged rows onto one battle type's career counters — the answer
+/// shape of the lean mode read. A ship without battles in that type drops
+/// out: the caller looks its one ship up by id and reads nothing else.
+pub(super) fn ship_mode_career_rows(
+    raw: &[RawShipStats],
+    career: ShipModeCareer,
+) -> Vec<ShipModeCareerRow> {
+    raw.iter()
+        .filter_map(|r| {
+            let (battles, damage_caused, frags) = match career {
+                ShipModeCareer::Pvp => (r.battles, r.damage_caused, r.frags),
+                ShipModeCareer::Ranked => match r.modes.as_ref().and_then(|m| m.ranked.as_ref()) {
+                    Some(m) => (m.battles, m.damage_caused, m.frags),
+                    None => return None,
+                },
+            };
+            (battles > 0).then_some(ShipModeCareerRow {
+                ship_id: r.ship_id,
+                battles,
+                damage_caused,
+                frags,
+            })
+        })
+        .collect()
 }
 
 /// Build a { ship_id → name } map from the encyclopedia cache (best-effort:

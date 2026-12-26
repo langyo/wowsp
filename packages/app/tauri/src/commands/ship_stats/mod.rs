@@ -41,7 +41,9 @@ pub use history::{
     read_ship_stats_history, snapshot_player_stats,
 };
 pub use lookup::{
-    __cmd__lookup_player_ship_stats, __tauri_command_name_lookup_player_ship_stats,
+    __cmd__lookup_player_ship_mode_stats, __cmd__lookup_player_ship_stats,
+    __tauri_command_name_lookup_player_ship_mode_stats,
+    __tauri_command_name_lookup_player_ship_stats, lookup_player_ship_mode_stats,
     lookup_player_ship_stats,
 };
 

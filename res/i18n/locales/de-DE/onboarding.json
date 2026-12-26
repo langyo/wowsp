@@ -60,5 +60,7 @@
   "sharingDesc": "Wähle, ob WoWSP Gefechtszusammenfassungen teilen darf — später änderbar in den Einstellungen.",
   "winprobStepDesc": "Lege fest, ob Live-Gefechte die Schätzung der Siegwahrscheinlichkeit anzeigen — später änderbar in den Einstellungen.",
   "liveWinprobToggle": "Live-Schätzung der Siegwahrscheinlichkeit",
-  "liveWinprobToggleDesc": "Zeigt während eines Live-Gefechts eine SCHÄTZUNG der Siegchancen deines Teams: zu Beginn stützt sie sich auf die Karrierestärke beider Teams, im mittleren und späten Verlauf auf die verbliebenen Schiffe, den Rest-Rumpf und die gehaltenen Zonen. Eine Schätzung — keine Vorhersage und nie eine Anweisung. Standardmäßig aus."
+  "liveWinprobToggleDesc": "Zeigt während eines Live-Gefechts eine SCHÄTZUNG der Siegchancen deines Teams: zu Beginn stützt sie sich auf die Karrierestärke beider Teams, im mittleren und späten Verlauf auf die verbliebenen Schiffe, den Rest-Rumpf und die gehaltenen Zonen. Eine Schätzung — keine Vorhersage und nie eine Anweisung. Standardmäßig aus.",
+  "kudosToggle": "Lob nach der Schlacht",
+  "kudosToggleDesc": "Nach einer Schlacht zeigt die Live-Seite unten eine Karte, die benennt, was du übertroffen hast, wenn dein Schaden oder deine versenkten Schiffe deinen eigenen Karrieredurchschnitt auf diesem Schiff klar übersteigen. Nur dein eigener Rekord, und eine durchschnittliche Partie wird nicht bewertet. Standardmäßig aktiviert."
 }

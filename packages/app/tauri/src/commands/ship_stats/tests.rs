@@ -10,7 +10,9 @@ use super::scanner::*;
 use super::stream::*;
 use super::trends::ExpectedValues;
 use super::wg_api::PrAlgo;
-use wowsp_tauri_shared::{PlayerShipStats, ShipStatsHistoryPoint, StatsSnapshot};
+use wowsp_tauri_shared::{
+    PlayerShipStats, ShipModeCareerRow, ShipStatsHistoryPoint, StatsSnapshot,
+};
 
 struct HistoryFixture(std::path::PathBuf);
 
@@ -551,6 +553,296 @@ fn merge_vortex_mode_maps_skips_noise_and_combines_ranked_splits() {
     assert_eq!(ranked.battles, 20, "rank_solo + rank_div2 merged");
     assert_eq!(ranked.wins, 11);
     assert_eq!(ranked.damage_caused, 500000);
+}
+
+/// The lean mode read asks upstream for the battle type's own documents
+/// and nothing else: one for random battles, the three ranked ones for
+/// ranked — the request count the kudos card's cost claim rests on. A mode
+/// the command has no documents for is refused, not guessed at.
+#[test]
+fn ship_mode_career_names_its_documents() {
+    assert_eq!(
+        ShipModeCareer::from_param("pvp").unwrap(),
+        ShipModeCareer::Pvp
+    );
+    assert_eq!(
+        ShipModeCareer::from_param("ranked").unwrap(),
+        ShipModeCareer::Ranked
+    );
+    assert_eq!(ShipModeCareer::Pvp.documents(), &["pvp"]);
+    assert_eq!(
+        ShipModeCareer::Ranked.documents(),
+        &["rank_solo", "rank_div2", "rank_div3"]
+    );
+    for junk in ["", "PVP", "cooperative", "pve"] {
+        let err = ShipModeCareer::from_param(junk).expect_err("unknown mode rejected");
+        assert!(
+            err.to_string().contains("unknown ship stats mode"),
+            "{junk}"
+        );
+    }
+}
+
+/// The lean read's projection: one battle type's counters per ship, ships
+/// without battles in that type left out — the pvp career never borrows the
+/// ranked bucket, and the ranked bucket reads the combined splits.
+#[test]
+fn ship_mode_career_rows_project_one_battle_type() {
+    let sailed = RawShipStats::from_vortex(
+        42,
+        &serde_json::json!({
+            "pvp": { "battles_count": 100, "wins": 55, "damage_dealt": 2500000,
+                     "frags": 80, "survived": 30 },
+            "rank_solo": { "battles_count": 12, "wins": 6, "damage_dealt": 300000,
+                           "frags": 20, "survived": 5 }
+        }),
+    )
+    .expect("a ship with battles in both types");
+    let ranked_only = RawShipStats::from_vortex(
+        43,
+        &serde_json::json!({
+            "rank_solo": { "battles_count": 7, "wins": 5, "damage_dealt": 140000, "frags": 9 }
+        }),
+    )
+    .expect("a ranked-only ship keeps its row");
+    let rows = vec![sailed, ranked_only];
+
+    assert_eq!(
+        ship_mode_career_rows(&rows, ShipModeCareer::Pvp),
+        vec![ShipModeCareerRow {
+            ship_id: 42,
+            battles: 100,
+            damage_caused: 2500000,
+            frags: 80,
+        }],
+        "the ranked-only ship has no pvp career to compare against"
+    );
+    assert_eq!(
+        ship_mode_career_rows(&rows, ShipModeCareer::Ranked),
+        vec![
+            ShipModeCareerRow {
+                ship_id: 42,
+                battles: 12,
+                damage_caused: 300000,
+                frags: 20,
+            },
+            ShipModeCareerRow {
+                ship_id: 43,
+                battles: 7,
+                damage_caused: 140000,
+                frags: 9,
+            },
+        ]
+    );
+    assert!(
+        ship_mode_career_rows(&[], ShipModeCareer::Ranked).is_empty(),
+        "a hidden profile's empty answer projects to no rows"
+    );
+}
+
+/// The lean read as ONE unit, the transport replaced. A transport that
+/// answers each requested document with ten battles / 100 000 damage / ten
+/// ships sunk under that document's own name makes the document list
+/// observable in the rows' sums: the battle type picks its documents and
+/// the rows come out of that same type's bucket.
+#[tokio::test]
+async fn ship_mode_career_from_reads_the_battle_types_own_documents_strictly() {
+    // The transport's slot: one document, its parsed body or its failure.
+    type Slot = (
+        &'static str,
+        std::result::Result<serde_json::Value, anyhow::Error>,
+    );
+    let answer = |mode: &'static str| {
+        serde_json::json!({
+            "status": "ok",
+            "data": { "7": { "statistics": {
+                "42": { (mode): {
+                    "battles_count": 10, "wins": 5, "damage_dealt": 100000, "frags": 10
+                } }
+            } } }
+        })
+    };
+    let transport = |documents: &'static [&'static str]| {
+        let slots: Vec<Slot> = documents
+            .iter()
+            .map(|mode| (*mode, Ok(answer(mode))))
+            .collect();
+        std::future::ready(slots)
+    };
+
+    let ranked = ship_mode_career_from(7, "ranked", transport)
+        .await
+        .expect("ranked read");
+    assert_eq!(
+        ranked,
+        vec![ShipModeCareerRow {
+            ship_id: 42,
+            battles: 30,
+            damage_caused: 300000,
+            frags: 30,
+        }],
+        "ranked asks for its three documents and sums them into its bucket"
+    );
+    let pvp = ship_mode_career_from(7, "pvp", transport)
+        .await
+        .expect("pvp read");
+    assert_eq!(
+        pvp,
+        vec![ShipModeCareerRow {
+            ship_id: 42,
+            battles: 10,
+            damage_caused: 100000,
+            frags: 10,
+        }],
+        "random battles ask for the one pvp document"
+    );
+
+    // One failed document fails the whole read under that document's name:
+    // a ranked career counted from two of its three splits is no career.
+    let partial = |documents: &'static [&'static str]| {
+        let slots: Vec<Slot> = documents
+            .iter()
+            .map(|mode| {
+                let result = if *mode == "rank_div2" {
+                    Err(anyhow!("vortex ships: HTTP 503"))
+                } else {
+                    Ok(answer(mode))
+                };
+                (*mode, result)
+            })
+            .collect();
+        std::future::ready(slots)
+    };
+    let failed = ship_mode_career_from(7, "ranked", partial)
+        .await
+        .expect_err("a failed ranked document fails the read");
+    assert!(
+        failed.to_string().contains("rank_div2 document"),
+        "the failure names its document: {failed}"
+    );
+
+    // A transport that brings back fewer slots than were asked for is a
+    // failed read too — never a hidden profile's empty answer. An empty
+    // answer fails under the first missing document's name; another battle
+    // type's document in place of the requested ones stands in for none.
+    let empty = |_documents: &'static [&'static str]| std::future::ready(Vec::new());
+    let dropped = ship_mode_career_from(7, "ranked", empty)
+        .await
+        .expect_err("an empty answer fails a ranked read");
+    assert!(
+        dropped.to_string().contains("rank_solo document"),
+        "the failure names the missing document: {dropped}"
+    );
+    let wrong_set = |_documents: &'static [&'static str]| -> std::future::Ready<Vec<Slot>> {
+        std::future::ready(vec![("pvp", Ok(answer("pvp")))])
+    };
+    let wrong = ship_mode_career_from(7, "ranked", wrong_set)
+        .await
+        .expect_err("the pvp document answers none of a ranked read's documents");
+    assert!(
+        wrong.to_string().contains("missing from the answer"),
+        "{wrong}"
+    );
+
+    // A mode the read has no documents for is refused before any transport
+    // runs — the transport here panics if it is ever asked.
+    let never = |_documents: &'static [&'static str]| -> std::future::Ready<Vec<Slot>> {
+        panic!("an unknown mode reached the transport")
+    };
+    let refused = ship_mode_career_from(7, "pve", never)
+        .await
+        .expect_err("unknown mode refused");
+    assert!(
+        refused.to_string().contains("unknown ship stats mode"),
+        "{refused}"
+    );
+}
+
+/// The lean read needs every document it asked for. The lenient merge skips
+/// a failed split because the full fetch still answers from its other
+/// documents; here a skipped one would silently shrink the one bucket the
+/// caller asked for, so a document that failed and one that is missing
+/// from the answer alike fail the read under the document's name — and an
+/// all-ok set merges exactly like the lenient one.
+#[test]
+fn merge_vortex_mode_maps_strict_fails_on_any_document() {
+    let rank_solo = serde_json::json!({
+        "status": "ok",
+        "data": { "7": { "statistics": {
+            "42": { "rank_solo": { "battles_count": 12, "wins": 6, "damage_dealt": 300000 } }
+        } } }
+    });
+    let ranked: [&str; 3] = ["rank_solo", "rank_div2", "rank_div3"];
+    let failed = merge_vortex_mode_maps_strict(
+        7,
+        &ranked,
+        vec![
+            ("rank_solo", Ok(rank_solo.clone())),
+            (
+                "rank_div2",
+                Err::<serde_json::Value, _>(anyhow!("vortex ships: HTTP 503")),
+            ),
+            (
+                "rank_div3",
+                Err::<serde_json::Value, _>(anyhow!("vortex ships: HTTP 500")),
+            ),
+        ],
+    )
+    .expect_err("a failed ranked document fails the read");
+    assert!(
+        failed.to_string().contains("rank_div2 document"),
+        "the failure names its document: {failed}"
+    );
+    // A requested document that never arrived fails like a failed one.
+    let missing =
+        merge_vortex_mode_maps_strict(7, &ranked, vec![("rank_solo", Ok(rank_solo.clone()))])
+            .expect_err("a requested document missing from the answer fails the read");
+    assert!(
+        missing.to_string().contains("rank_div2 document: missing"),
+        "{missing}"
+    );
+    // The lenient policy answers from the one good document — the answer
+    // the strict read just refused.
+    assert_eq!(
+        merge_vortex_mode_maps(7, vec![("rank_solo", Ok(rank_solo.clone()))])
+            .expect("lenient merge tolerates the missing splits")
+            .len(),
+        1
+    );
+    let strict =
+        merge_vortex_mode_maps_strict(7, &["rank_solo"], vec![("rank_solo", Ok(rank_solo))])
+            .expect("every requested document answered");
+    assert_eq!(strict.len(), 1);
+    assert_eq!(
+        strict[0]
+            .modes
+            .as_ref()
+            .expect("breakdown present")
+            .ranked
+            .as_ref()
+            .expect("ranked bucket")
+            .battles,
+        12
+    );
+}
+
+/// A transport that could not start answers with one failure slot per
+/// requested document, the failure itself in the first — so the merge
+/// reports a client failure by document instead of reading an empty answer
+/// as a hidden profile.
+#[test]
+fn refused_documents_answers_one_failure_slot_per_requested_document() {
+    let slots = refused_documents(
+        anyhow!("tls init failed"),
+        &["rank_solo", "rank_div2", "rank_div3"],
+    );
+    let names: Vec<&str> = slots.iter().map(|(mode, _)| *mode).collect();
+    assert_eq!(names, ["rank_solo", "rank_div2", "rank_div3"]);
+    for (mode, result) in slots {
+        let err = result.expect_err("every slot is a failure");
+        assert!(err.to_string().contains("tls init failed"), "{mode}: {err}");
+    }
+    assert!(refused_documents(anyhow!("nothing asked"), &[]).is_empty());
 }
 
 fn mk_stats(ship_id: i64, battles: i64) -> PlayerShipStats {

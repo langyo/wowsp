@@ -240,6 +240,7 @@ export type {
   UpgradePrice,
   ShipModeStats,
   ShipModeBreakdown,
+  ShipModeCareerRow,
   ShipServerStats,
   ExpectedPrEntry,
   ShipCareerTotals,

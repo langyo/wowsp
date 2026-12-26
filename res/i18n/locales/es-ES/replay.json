@@ -352,6 +352,20 @@
     "selfCompTitle": "Composición del daño",
     "winprobHint": "Estimada en vivo a partir de los barcos a flote, el casco restante, los puntos controlados y las estadísticas de ambos equipos. Una estimación, no un veredicto: en los primeros minutos solo cuenta la fuerza de cada equipo."
   },
+  "kudos": {
+    "title": {
+      "good": "En forma",
+      "great": "Gran partida",
+      "stellar": "Partida memorable"
+    },
+    "dim": {
+      "damage": "Daño",
+      "frags": "Barcos hundidos"
+    },
+    "avg": "tu media {avg}",
+    "baselineHint": "Comparado con tu propia media de carrera en este barco y en este modo, tal como estaba antes de la batalla. Solo tu historial.",
+    "achievements": "Logros obtenidos"
+  },
   "postbattle": {
     "loadingGlobal": "Cargando las estadísticas globales de {name}",
     "destroyedByPre": "Destruído por ",

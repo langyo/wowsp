@@ -10,21 +10,21 @@ import "./StatsPrefsControls.scss";
 /**
  * The water-table preference controls (PR rating master switch →
  * algorithm / team-winrate weighting / stamps / localized tier wording, the
- * OPT-IN live win-probability estimate, the karma switches), reading and
- * writing the shared statsPrefs store. One component, two hosts: the
- * onboarding wizard's preferences step and the settings modal's 战绩
- * section render the identical control set through the `ns` prop — the two
- * surfaces carry their own (differently worded) i18n copies whose keys are
- * kept in sync (onboarding.json top level ↔ settings.json `statsPrefs`
- * sub-object). The hold-Tab overlay's content switches live in their own
- * group on the settings' 游戏内水表 section (see OverlayContentControls),
- * not here.
+ * OPT-IN live win-probability estimate, the post-battle kudos card, the
+ * karma switches), reading and writing the shared statsPrefs store. One
+ * component, two hosts: the onboarding wizard's preferences step and the
+ * settings modal's 战绩 section render the identical control set through
+ * the `ns` prop — the two surfaces carry their own (differently worded)
+ * i18n copies whose keys are kept in sync (onboarding.json top level ↔
+ * settings.json `statsPrefs` sub-object). The hold-Tab overlay's content
+ * switches live in their own group on the settings' 游戏内水表 section (see
+ * OverlayContentControls), not here.
  *
  * Layout mirrors the settings modal's row pattern: label + description on
  * the left, control on the right; the four sub-controls only exist while
  * the master switch is on. The estimate's row sits after that PR cluster
- * and before the karma rows — it is its own opt-in feature, neither a PR
- * sub-setting nor identity metadata.
+ * and before the kudos and karma rows — it is its own opt-in feature,
+ * neither a PR sub-setting nor identity metadata.
  *
  * `rows="liveWinprob"` renders ONLY the estimate's row: the DELTA wizard's
  * preferences step, which asks that one versioned item and nothing else.
@@ -162,6 +162,20 @@ export default defineComponent({
               sub-setting (it stands with the rating off) and not identity
               metadata either. */}
           {winprobRow()}
+
+          {/* The post-battle kudos card — local and self-referential, so it
+              ships on and asks for no onboarding answer: a plain pref row
+              (see `kudosEnabled`). */}
+          <div class="stats-prefs__row" data-row="kudos">
+            <span class="stats-prefs__row-text">
+              <span class="stats-prefs__row-label">{tr("kudosToggle")}</span>
+              <span class="stats-prefs__row-desc">{tr("kudosToggleDesc")}</span>
+            </span>
+            <HkSwitch
+              modelValue={prefs.prefs.kudosEnabled}
+              onUpdate:modelValue={(v: boolean) => prefs.setKudosEnabled(v)}
+            />
+          </div>
 
           {/* Karma (业力 — the WG net like/report count) switches sit OUTSIDE
               the PR master's cluster: karma is identity metadata, not a rating,
