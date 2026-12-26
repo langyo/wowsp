@@ -303,9 +303,15 @@ export default defineComponent({
     /** Panel body: mount it while the game runs or a roster exists. With
      *  neither there is nothing live to watch — show the placeholder. A
      *  finished battle keeps its roster in the store (battleEnded), so the
-     *  panel stays up with the "ended" badge instead of blanking. */
+     *  panel stays up with the "ended" badge instead of blanking.
+     *  The Lesta arena is metadata-only (zero vehicles), so its lingering
+     *  empty shape after the game exits must not count as a roster: an
+     *  offline panel pinned by it would hide the idle guide's install
+     *  actions forever (the 2026-12-26 RU field report). */
     const battleLive = computed(
-      () => gameStatus.process.running || overlay.arenaInfo != null,
+      () =>
+        gameStatus.process.running ||
+        (overlay.arenaInfo != null && overlay.arenaInfo.vehicles.length > 0),
     );
 
     /** The two /live bodies share one mount point: the roster panel (全员
