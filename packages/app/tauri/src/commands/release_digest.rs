@@ -16,7 +16,9 @@
 //!    neither the KV store nor the worker can forge one.
 //!
 //! Both legs run concurrently; a channel that answers alone decides, and
-//! two answering channels must agree (a disagreement is terminal). A
+//! two answering channels must agree (a disagreement is terminal — one
+//! carve-out: a lagging relay push replaying an already-accepted seq
+//! loses to GitHub's current digest, see `lookup_official_sha256`). A
 //! digest that WAS obtained is always binding, and a channel that answers
 //! but cannot name the asset's digest is an `Err`. Whether NO reachable
 //! channel also blocks is the caller's choice: [`fetch_official_sha256`]
@@ -644,13 +646,29 @@ pub fn ensure_seq_advances(prev: Option<u64>, next: u64) -> Result<()> {
     Ok(())
 }
 
+/// Pure core of the replay-lag verdict: with GitHub answering a digest
+/// that differs from the relay doc's, the relay doc is a publish this
+/// client has already trusted once exactly when its seq sits at/below
+/// the accepted high-water mark (an equal seq is the same publish
+/// re-pushed, a lower one an older one) — a lagging relay push replaying
+/// it cannot forge anything the pinned signatures did not already
+/// vouch for. A never-accepted doc (no mark, or a higher seq) is not
+/// explainable by lag and keeps the strict refusal.
+fn relay_doc_is_accepted_replay(prev: Option<u64>, doc_seq: u64) -> bool {
+    prev.is_some_and(|accepted| doc_seq <= accepted)
+}
+
 /// Combine the two official channels. Both answering must mean the same
 /// value — a disagreement means one channel is lying, and the lookup is
 /// refused rather than guessed at (this also covers the seconds-wide
 /// publish race where the relay doc lags GitHub's retag: refusing until
 /// the relay catches up is the price of the cross-check). One channel
 /// answering is enough; neither answering leaves only the error to
-/// report. `render` names a value in the refusal message.
+/// report. `render` names a value in the refusal message. Callers that
+/// can classify a disagreement as a previously-accepted publish replayed
+/// by a lagging relay push resolve it BEFORE calling this (see
+/// [`lookup_official_sha256`]; the strict cross-check here stays the
+/// backstop for every disagreement a replay cannot explain).
 pub fn choose_official<T: PartialEq>(
     relay: Result<T>,
     github: Result<T>,
@@ -712,7 +730,11 @@ pub enum OfficialDigest {
 /// cross-check; only when BOTH quick legs fail is GitHub's full retry
 /// budget spent before reporting [`OfficialDigest::Unavailable`]. A
 /// release that answers but carries no digest for the asset is an `Err`,
-/// never `Unavailable`.
+/// never `Unavailable`. A disagreement where the relay doc replays an
+/// already-accepted publish (its seq at/below the channel's accepted
+/// mark) is resolved in GitHub's favor — the lagging relay push cannot
+/// pin the catalog hostage (ops remedy: re-run
+/// `scripts/publish_digests.py` so the relay catches up).
 pub async fn lookup_official_sha256(
     pair: &HttpPair,
     channel: &str,
@@ -754,7 +776,33 @@ pub async fn lookup_official_sha256(
             if github_side.is_err() {
                 ensure_seq_advances(prev, doc.seq)?;
             }
-            let sha = choose_official(Ok(relay_sha), github_side, |sha| format!("{}…", &sha[..8]))?;
+            // A relay doc whose seq sits at/below the accepted high-water
+            // mark is a publish this client already trusted once, replayed
+            // by a lagging relay push (GitHub retagged the rolling tag in
+            // place; the digest publish lands after — the 2026-12-26
+            // mod-hub republish). With GitHub answering, its CURRENT
+            // digest is the binding one: the index bytes still hash-verify
+            // against it, so the replay cannot downgrade anything — while
+            // refusing would hold the catalog hostage to the push lag. A
+            // never-accepted doc that disagrees keeps the strict refusal.
+            let sha = if relay_doc_is_accepted_replay(prev, doc.seq)
+                && github_side
+                    .as_ref()
+                    .is_ok_and(|github_sha| github_sha != &relay_sha)
+            {
+                let github_sha = github_side.expect("replay-lag verdict implies a GitHub digest");
+                tracing::warn!(
+                    channel,
+                    relay_sha = %format!("{}…", &relay_sha[..8]),
+                    github_sha = %format!("{}…", &github_sha[..8]),
+                    doc_seq = doc.seq,
+                    accepted_seq = ?prev,
+                    "relay digest doc is a previously-accepted publish — the lagging relay push loses to GitHub's current digest",
+                );
+                github_sha
+            } else {
+                choose_official(Ok(relay_sha), github_side, |sha| format!("{}…", &sha[..8]))?
+            };
             if doc.seq > prev.unwrap_or(0) {
                 remember_relay_seq(channel, doc.seq).await;
             }
@@ -980,6 +1028,21 @@ mod tests {
         assert!(is_sha256_hex(&sha256_hex(b"")));
         assert!(!is_sha256_hex("abc"));
         assert!(!is_sha256_hex(&"g".repeat(64)));
+    }
+
+    #[test]
+    fn accepted_replay_covers_the_mark_and_below_only() {
+        // No accepted mark yet: any doc is a first acquaintance, never a
+        // replay — the strict refusal stays.
+        assert!(!relay_doc_is_accepted_replay(None, 25));
+        // The accepted publish itself (equal seq) and anything older are
+        // replays of publishes this client already trusted once.
+        assert!(relay_doc_is_accepted_replay(Some(25), 25));
+        assert!(relay_doc_is_accepted_replay(Some(25), 24));
+        assert!(relay_doc_is_accepted_replay(Some(25), 1));
+        // A higher seq is a publish this client has never seen — a
+        // disagreement there keeps the strict cross-check.
+        assert!(!relay_doc_is_accepted_replay(Some(25), 26));
     }
 
     #[test]
