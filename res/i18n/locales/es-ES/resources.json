@@ -36,6 +36,7 @@
   "catalogSearch": "Buscar mods…",
   "catalogEmpty": "El catálogo está vacío — pulsa «Actualizar» para obtener la lista en línea.",
   "catalogError": "No se pudo cargar el catálogo en línea: {error}",
+  "catalogErrorShort": "No se pudo cargar el catálogo en línea — los detalles están a la derecha.",
   "catalogMeta": "catálogo {source} · actualizado el {time}",
   "searchMod": "Buscar mods",
   "searching": "Buscando",

@@ -36,6 +36,7 @@
   "catalogSearch": "搜索模组…",
   "catalogEmpty": "目录为空——点击「刷新」拉取在线列表。",
   "catalogError": "在线目录加载失败：{error}",
+  "catalogErrorShort": "在线目录加载失败——详情见右侧。",
   "catalogMeta": "目录 {source} · 更新于 {time}",
   "searchMod": "搜索模组",
   "searching": "搜索中",

@@ -36,6 +36,7 @@
   "catalogSearch": "Mod を検索…",
   "catalogEmpty": "カタログは空です。「更新」を押すとオンラインの一覧を取得します。",
   "catalogError": "オンラインカタログの読み込みに失敗しました：{error}",
+  "catalogErrorShort": "オンラインカタログの読み込みに失敗しました。詳細は右側に表示されます。",
   "catalogMeta": "カタログ {source} · {time} 更新",
   "searchMod": "Mod を検索",
   "searching": "検索中",

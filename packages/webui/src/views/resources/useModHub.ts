@@ -482,13 +482,19 @@ export function useModHub() {
   async function loadCatalog(force: boolean) {
     if (catalogLoading.value) return;
     catalogLoading.value = true;
-    catalogError.value = "";
+    // The last failure STAYS on screen while a retry flies. Clearing it up
+    // front flipped every failure-aware surface back to its healthy shape for
+    // the whole round-trip — with the 30 s poll that made the catalog error
+    // card blink away every tick and re-expose the "pick a mod" half it
+    // replaces (2026-12-26 field report).
     try {
       const index = await api.modCatalogRefresh(force);
       catalog.value = index.mods;
       catalogSource.value = index.sourceVersion;
       catalogFetched.value = index.fetchedAt;
       invalidateCatalogStaged();
+      // Only a SUCCESS retires the failure (see the note on the attempt).
+      catalogError.value = "";
     } catch (e) {
       catalogError.value = e instanceof Error ? e.message : String(e);
     } finally {
@@ -515,6 +521,10 @@ export function useModHub() {
             catalogSource.value = index.sourceVersion;
             catalogFetched.value = index.fetchedAt;
             invalidateCatalogStaged();
+            // A success is a success: the background swap retires a stale
+            // failure too, or the card would outlive the outage until the
+            // next poll (up to 30 s) for no reason.
+            catalogError.value = "";
           })
           .catch(() => {});
       })) ?? null;

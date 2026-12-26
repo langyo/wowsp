@@ -190,6 +190,45 @@
     min-height: 0;
     display: flex;
   }
+
+  /* Narrow form's failure seat: a single column has no wide half to host the
+     page-level card, and the phone's detail sheet unmounts while closed — the
+     roster's own head keeps the card there (the pre-split behavior; a single
+     column has no list to squeeze). */
+  &__side-error {
+    flex-shrink: 0;
+    padding: 0 0.75rem 0.5rem;
+  }
+
+  /* The catalog fetch failure's seat in the wide half. The card keeps the
+     detail region's own inset — hikari's detail body already pads it, and the
+     pane card beside it sits at exactly that inset (2026-12-26 field report:
+     the full card squeezed the 320px roster instead of reading as page state). */
+  &__main-error {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+
+  /* A pane that owns the half keeps its body; the failure rides a banner above
+     it (the ShipsView page-flow seat), so a picked row never buries an outage. */
+  &__main-stack {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  &__main-error-banner {
+    flex-shrink: 0;
+    padding: 0.75rem 0 0;
+  }
+
+  &__main-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
 }
 
 // ── Category filter chips (AppTag interactive faces; container owns the

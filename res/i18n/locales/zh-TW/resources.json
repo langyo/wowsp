@@ -36,6 +36,7 @@
   "catalogSearch": "搜尋模組…",
   "catalogEmpty": "目錄為空——點擊「重新整理」以拉取線上列表。",
   "catalogError": "線上目錄載入失敗：{error}",
+  "catalogErrorShort": "線上目錄載入失敗——詳情見右側。",
   "catalogMeta": "目錄 {source} · 更新於 {time}",
   "searchMod": "搜尋模組",
   "searching": "搜尋中",

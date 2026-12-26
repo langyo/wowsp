@@ -86,8 +86,12 @@ import { kindLabel, localized } from "./resources/display";
  * source + tool row, chips) above the scrolling row list; the right pane
  * shows what the selected row is and carries every action for it. On desktop
  * nothing is hidden behind a modal and the pane keeps an empty state until
- * something is picked; on a phone the component raises the pane as the
- * family sheet instead, and closing it drops the selection.
+ * something is picked — except for a failed online-catalog fetch, a
+ * page-level state that takes that empty half itself (the roster column keeps
+ * a one-line why; a picked pane gets the same card as a banner above it). On
+ * a phone the component raises the pane as the family sheet instead, and
+ * closing it drops the selection; the failure card then seats in the single
+ * column, where the sheet-less form cannot show it.
  *
  * Online catalog: curated tool-type mods from `mod-index.json` (built from
  * GitHub Discussions by scripts/mod_hub_publish.py); install downloads the
@@ -284,11 +288,20 @@ export default defineComponent({
     );
 
     /** What an empty online list means depends on WHY it is empty: mid-fetch
-     *  is not the same as "nothing matched", and a failed fetch is already
-     *  talking through the error banner above the list. */
+     *  is not the same as "nothing matched", and a failed fetch already speaks
+     *  through the page-level error card (the wide half, or the roster's own
+     *  seat on the narrow form) — so on the desktop the list itself only
+     *  carries a short why. */
     const catalogEmptyNote = () => {
       if (hub.catalogLoading.value) return loadingNote(t("resources.refreshing"));
-      if (hub.catalogError.value) return null;
+      // A failed fetch is a PAGE-level state: the wide detail half carries the
+      // full error card (or its banner over a picked pane), so the 320px roster
+      // column only names the failure here — and only on the desktop: the
+      // narrow form seats that same card IN this column, where a second line
+      // pointing "to the details" would contradict the card right above it.
+      if (hub.catalogError.value) {
+        return phoneLayout.value ? null : emptyNote(t("resources.catalogErrorShort"));
+      }
       // Applicability-filtered like every list pipeline: a catalog whose
       // entries are all inapplicable to the active client reads as
       // "nothing matched", not as a missing catalog.
@@ -353,6 +366,19 @@ export default defineComponent({
       // alone (no wrapper element of its own).
       const sideColumn = (
         <>
+          {/* Narrow form only: the phone's detail half lives in a sheet that
+              unmounts while closed, so a card seated there would be
+              unreachable — and a single column has no list to squeeze (the
+              base behavior kept the card here on every layout). Desktop
+              keeps the roster clean and the card in the wide half below. */}
+          {phoneLayout.value && hub.source.value === "online" && hub.catalogError.value && (
+            <div class="resources-view__side-error">
+              <ErrorCard
+                error={hub.catalogError.value}
+                description={t("resources.catalogError", { error: hub.catalogError.value })}
+              />
+            </div>
+          )}
           <div class="resources-view__side-head">
             <div class="resources-view__side-head-row">
               <h2 class="resources-view__side-title">{t("resources.title")}</h2>
@@ -790,13 +816,6 @@ export default defineComponent({
               </HkIconButton>
             </div>
 
-            {hub.source.value === "online" && hub.catalogError.value && (
-              <ErrorCard
-                error={hub.catalogError.value}
-                description={t("resources.catalogError", { error: hub.catalogError.value })}
-              />
-            )}
-
             {/* Sub-division chips, scoped to the active big category.
                 Multi-select toggles: no chips picked = show everything,
                 each clicked chip narrows to its bucket (union). The
@@ -944,8 +963,44 @@ export default defineComponent({
       // The component's detail region is chrome-less and scrolls
       // internally; `paneKey` still remounts the pane on a selection
       // change (its rows and scroll offset belong to the old row).
+      //
+      // A catalog fetch failure is a PAGE-level state: with nothing selected
+      // and no delisted deep link it takes the wide half (the roster column
+      // keeps its short note) and the host opens that half for it, so a dead
+      // online catalog never reads as "pick something from the left". Whatever
+      // else owns the half — a picked row's pane, the delisted notice — keeps
+      // its body and takes the card as a banner above it instead. The narrow
+      // form seats the card in its single column (the sheet is unmounted while
+      // closed, so nothing there would be reachable).
+      const catalogFailed = hub.source.value === "online" && !!hub.catalogError.value;
+      const catalogFailurePane =
+        catalogFailed && hub.selection.value == null && hub.delistedHit.value == null;
+      const catalogErrorCard = () => (
+        <ErrorCard
+          error={hub.catalogError.value}
+          description={t("resources.catalogError", { error: hub.catalogError.value })}
+        />
+      );
       const detailColumn = (
-        <section class="resources-view__main" key={paneKey}>{renderPane(ctx)}</section>
+        <section class="resources-view__main" key={paneKey}>
+          {catalogFailurePane ? (
+            <div class="resources-view__main-error">{catalogErrorCard()}</div>
+          ) : (
+            // The pane keeps ONE stable wrapper whether or not the banner is
+            // up: toggling the banner must not swap the subtree under it (a
+            // remount would drop the pane's scroll offset and preview state,
+            // exactly what the paneKey rule above exists to avoid). The
+            // banner is desktop-only: the narrow form already seats the same
+            // card in its single column, so a second copy inside the sheet
+            // would squeeze the pane body it covers.
+            <div class="resources-view__main-stack">
+              {catalogFailed && !phoneLayout.value ? (
+                <div class="resources-view__main-error-banner">{catalogErrorCard()}</div>
+              ) : null}
+              <div class="resources-view__main-pane">{renderPane(ctx)}</div>
+            </div>
+          )}
+        </section>
       );
 
       // The phone gets the component's window form (its narrow split is
@@ -953,7 +1008,8 @@ export default defineComponent({
       // sheet applies); a desktop pane keeps no close affordance, and an
       // empty pane is the component's own empty state (same sentence the
       // retired pick hint carried). A delisted deep link takes the pane
-      // over without a selection, so it opens the detail too.
+      // over without a selection, and so does the desktop's catalog-failure
+      // card — both open the detail too.
       return (
         <div class="resources-view">
           {/* ── Master/detail in the replay page's secondary-sidebar
@@ -962,7 +1018,11 @@ export default defineComponent({
               detail region — and the slots above ship their content. ── */}
           <HkMasterDetail
             detailOpen={
-              (hub.selection.value != null || hub.delistedHit.value != null) &&
+              (hub.selection.value != null ||
+                hub.delistedHit.value != null ||
+                // Desktop only: the failure card seats in the wide half, and
+                // forcing the phone sheet open would cover the roster.
+                (!phoneLayout.value && catalogFailed)) &&
               !(phoneLayout.value && paneDismissed.value)
             }
             detailTitle={t("resources.title")}
