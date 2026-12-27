@@ -36,6 +36,7 @@
   "catalogSearch": "Search mods…",
   "catalogEmpty": "Catalog is empty — press Refresh to fetch the online list.",
   "catalogError": "Failed to load the online catalog: {error}",
+  "catalogErrorShort": "Catalog failed to load — the details are on the right.",
   "catalogMeta": "catalog {source} · updated {time}",
   "searchMod": "Search mods",
   "searching": "Searching",

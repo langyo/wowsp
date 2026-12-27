@@ -43,8 +43,15 @@ const mocks = vi.hoisted(() => ({
     calls: [] as { intervalMs: number; run: () => unknown; visible?: () => boolean }[],
     tick: () => undefined as unknown,
   },
+  /* The route query: a per-test seed for the `?mod=<id>` deep link. A plain
+     object — the hub's IMMEDIATE watch reads it at mount, which is the only
+     read these tests need (none change it after mounting). Reset per test. */
+  routeQuery: {} as Record<string, unknown>,
 }));
-vi.mock("vue-router", () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("vue-router", () => ({
+  useRoute: () => ({ query: mocks.routeQuery }),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 vi.mock("@/api", () => ({ api: {
   modHubScanInstalled: mocks.scan, modHubForeignUnits: mocks.foreign, modHubStaleVersions: mocks.stale,
   modHubTreeVersion: mocks.treeVersion,
@@ -319,6 +326,7 @@ beforeEach(() => {
   mocks.syncOn = true;
   mocks.mobile = false;
   mocks.gameProcesses = [];
+  mocks.routeQuery = {};
   mocks.config = reactive({ activeInstall: { path: "C:/TestGameA" }, installs: [] });
   mocks.scan.mockResolvedValue([mod("Mod A")]);
   mocks.foreign.mockResolvedValue([]);
@@ -359,6 +367,253 @@ beforeEach(() => {
     written: 0, removed: 0, unchanged: 0, blockedForeign: 0, warnings: [], generation: 1,
   });
   mocks.layerPaths.mockResolvedValue([]);
+});
+
+describe("catalog failure placement", () => {
+  /* The online catalog's fetch failure is a PAGE-level state: on the desktop
+     its card seats in the wide detail half (over the otherwise-empty half, or
+     as a banner above a picked pane), while the 320px roster column keeps only
+     the desktop short why; the narrow single column seats the card itself
+     (2026-12-26 report — the full card squeezed the list and the detail half
+     read as "pick something"). */
+  it("seats the catalog error card in the detail half, not the roster column", async () => {
+    mocks.catalog.mockRejectedValue(
+      new Error("catalog index cannot be verified: the official digest channels disagree"),
+    );
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+
+    const host = view.findComponent({ name: "HkMasterDetail" });
+    // Nothing is selected, yet the wide half opens ON the failure.
+    expect(host.props("detailOpen")).toBe(true);
+    expect(view.find(".hk-master-detail-empty").exists()).toBe(false);
+
+    // The card lives in the detail half and carries the raw backend text.
+    const detail = view.find(".hk-master-detail-detail");
+    const card = detail.findComponent({ name: "ErrorCard" });
+    expect(card.exists()).toBe(true);
+    expect(String(card.props("error"))).toContain("digest channels disagree");
+    expect(detail.find(".resources-view__main-error").exists()).toBe(true);
+
+    // The roster column keeps its short note and never the card.
+    const list = view.find(".hk-master-detail-list");
+    expect(list.findComponent({ name: "ErrorCard" }).exists()).toBe(false);
+    expect(list.text()).toContain("resources.catalogErrorShort");
+    view.unmount();
+  });
+
+  it("never mounts the card outside the online source", async () => {
+    mocks.catalog.mockRejectedValueOnce(new Error("catalog index cannot be verified"));
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    // No rows to pick (a first-ever failure) — switch to the installed source,
+    // which renders rows from the scan, and prove the failure card stands down
+    // outside the online source.
+    view.findAllComponents({ name: "HkTabs" }).find((tabs) => tabs.props("modelValue") === "online")!
+      .vm.$emit("update:modelValue", "installed");
+    await flushPromises();
+    expect(view.find(".resources-view__main-error").exists()).toBe(false);
+    expect(view.find(".resources-view__main-error-banner").exists()).toBe(false);
+    await view.findAll(".mod-row")[0].trigger("click");
+    await flushPromises();
+    expect(view.find(".mod-detail__name").text()).toContain("Mod A");
+    view.unmount();
+  });
+
+  it("pins the picked-pane guard: a cached row keeps its pane when the refresh fails", async () => {
+    // The reachable shape behind the guard: the catalog loaded once (rows stay
+    // cached on failure), a row is picked, and the next refresh rejects — the
+    // pane keeps its body and the banner carries the outage, never the
+    // empty-half card.
+    mocks.catalog.mockResolvedValue({
+      mods: [{ id: "mod-a", version: "2", category: "text", nameEn: "Mod A", packages: [] }],
+      sourceVersion: "test",
+      fetchedAt: "",
+    });
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    await view.findAll(".mod-row")[0].trigger("click");
+    await flushPromises();
+    expect(view.find(".resources-view__main-error").exists()).toBe(false);
+    // Identity, not text: a remount would render the same name on a NEW
+    // element while dropping the pane's scroll offset and preview state.
+    const paneEl = view.find(".resources-view__main-pane").element;
+
+    mocks.catalog.mockRejectedValue(new Error("catalog index cannot be verified"));
+    void mocks.poller.calls[0].run();
+    await flushPromises();
+
+    // The pane still owns the half — the SAME element, not a remount — and the
+    // failure rides the banner above it.
+    expect(view.find(".resources-view__main-pane").element).toBe(paneEl);
+    expect(view.find(".resources-view__main-error").exists()).toBe(false);
+    expect(view.find(".resources-view__main-error-banner").exists()).toBe(true);
+    // A picked pane means the roster is not empty — no second short note.
+    expect(view.find(".hk-master-detail-list").text()).not.toContain("resources.catalogErrorShort");
+
+    // Recovery retires the banner the same way: in place, pane untouched.
+    mocks.catalog.mockResolvedValue({
+      mods: [{ id: "mod-a", version: "2", category: "text", nameEn: "Mod A", packages: [] }],
+      sourceVersion: "test",
+      fetchedAt: "",
+    });
+    void mocks.poller.calls[0].run();
+    await flushPromises();
+    expect(view.find(".resources-view__main-error-banner").exists()).toBe(false);
+    expect(view.find(".resources-view__main-pane").element).toBe(paneEl);
+    view.unmount();
+  });
+
+  it("seats the card in the roster on the narrow form and drops the pointing note", async () => {
+    mocks.mobile = true;
+    mocks.catalog.mockRejectedValue(new Error("catalog index cannot be verified"));
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    // Nothing to pick, so the detail sheet must NOT be forced open over the list…
+    expect(view.findComponent({ name: "HkMasterDetail" }).props("detailOpen")).toBe(false);
+    // …and the page-level card seats in the single column instead (the base
+    // behavior) with its raw text intact.
+    const list = view.find(".hk-master-detail-list");
+    const card = list.findComponent({ name: "ErrorCard" });
+    expect(card.exists()).toBe(true);
+    expect(String(card.props("error"))).toContain("cannot be verified");
+    expect(view.find(".resources-view__side-error").exists()).toBe(true);
+    // The card IS the detail here — a second line pointing "to the details"
+    // would contradict what sits right above it (and there is no "right" side).
+    expect(list.text()).not.toContain("resources.catalogErrorShort");
+    view.unmount();
+  });
+
+  it("never repeats the card inside the phone sheet", async () => {
+    // The roster already seats the card on the narrow form; a second copy above
+    // a picked pane would squeeze the body of the sheet it covers.
+    mocks.mobile = true;
+    mocks.catalog.mockResolvedValue({
+      mods: [{ id: "mod-a", version: "2", category: "text", nameEn: "Mod A", packages: [] }],
+      sourceVersion: "test",
+      fetchedAt: "",
+    });
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    await view.findAll(".mod-row")[0].trigger("click");
+    await flushPromises();
+
+    mocks.catalog.mockRejectedValue(new Error("catalog index cannot be verified"));
+    void mocks.poller.calls[0].run();
+    await flushPromises();
+    // Exactly one card: the roster's. The open sheet keeps a bare pane.
+    expect(view.findAllComponents({ name: "ErrorCard" })).toHaveLength(1);
+    expect(view.find(".resources-view__side-error").exists()).toBe(true);
+    expect(view.find(".resources-view__main-error-banner").exists()).toBe(false);
+    expect(view.find(".mod-detail__name").text()).toContain("Mod A");
+    view.unmount();
+  });
+
+  it("keeps the roster card exclusive to the online source on the narrow form", async () => {
+    // A stale online failure must not follow the user into the installed
+    // source, where the catalog is not what is being looked at.
+    mocks.mobile = true;
+    mocks.catalog.mockRejectedValue(new Error("catalog index cannot be verified"));
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    expect(view.find(".resources-view__side-error").exists()).toBe(true);
+
+    view.findAllComponents({ name: "HkTabs" }).find((tabs) => tabs.props("modelValue") === "online")!
+      .vm.$emit("update:modelValue", "installed");
+    await flushPromises();
+    expect(view.find(".resources-view__side-error").exists()).toBe(false);
+    expect(view.findComponent({ name: "ErrorCard" }).exists()).toBe(false);
+    view.unmount();
+  });
+
+  it("keeps a delisted deep link's notice under the banner, never replaced by the card", async () => {
+    // Both claim the otherwise-empty half: the withdrawn-mod notice is the
+    // user's actual destination (nothing to install), so it OWNS the half like
+    // any pane — and the fetch failure then rides the banner above it, exactly
+    // as it does over a picked row. The full-width card must never take the
+    // half over: it would replace the explanation the deep link came for.
+    mocks.catalog.mockResolvedValue({
+      mods: [{ id: "gone", version: "1", category: "text", nameEn: "Gone Mod", delisted: true, packages: [] }],
+      sourceVersion: "test",
+      fetchedAt: "",
+    });
+    mocks.routeQuery = { mod: "gone" };
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    expect(view.text()).toContain("resources.delistedTitle");
+
+    mocks.catalog.mockRejectedValue(new Error("catalog index cannot be verified"));
+    void mocks.poller.calls[0].run();
+    await flushPromises();
+    // The notice keeps the half; the failure is the banner above it — never
+    // the full-width card, which would swap the explanation for the error.
+    expect(view.text()).toContain("resources.delistedTitle");
+    expect(view.find(".resources-view__main-error").exists()).toBe(false);
+    const banner = view.find(".resources-view__main-error-banner");
+    expect(banner.exists()).toBe(true);
+    // The card is a shallow stub: its raw text rides the error prop.
+    expect(String(banner.findComponent({ name: "ErrorCard" }).props("error"))).toContain(
+      "cannot be verified",
+    );
+    view.unmount();
+  });
+
+  it("keeps the failure on screen while a retry is in flight", async () => {
+    // The 30 s poll re-runs the fetch; a cleared-up-front error flipped every
+    // failure-aware surface back to its healthy shape for the round-trip (the
+    // card blinked away and the "pick a mod" half reappeared).
+    mocks.catalog.mockRejectedValueOnce(new Error("catalog index cannot be verified"));
+    const view = shallowMount(ResourcesView, {
+      global: {
+        stubs: { HkMasterDetail: false, HkScrollContainer: false, LoadingNote: false, AppTag: false, HkTag: false },
+      },
+    });
+    await flushPromises();
+    expect(view.find(".resources-view__main-error").exists()).toBe(true);
+
+    const retry = deferred<{ mods: unknown[]; sourceVersion: string; fetchedAt: string }>();
+    mocks.catalog.mockReturnValueOnce(retry.promise);
+    const lane = mocks.poller.calls[0];
+    expect(lane, "the view registers one visibility-aware lane").toBeTruthy();
+    void lane.run();
+    await flushPromises();
+    // Mid-flight: the card still owns the half (no empty-state flash).
+    expect(view.find(".resources-view__main-error").exists()).toBe(true);
+    expect(view.find(".hk-master-detail-empty").exists()).toBe(false);
+    retry.resolve({ mods: [], sourceVersion: "test", fetchedAt: "" });
+    await flushPromises();
+    // A successful retry retires it.
+    expect(view.find(".resources-view__main-error").exists()).toBe(false);
+    view.unmount();
+  });
 });
 
 describe("mod inventory root ownership", () => {
