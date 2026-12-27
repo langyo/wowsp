@@ -728,6 +728,23 @@ function shipIdOfName(name: string): number | null {
   return null;
 }
 
+/** The roster's account ids for one batch chunk, index-aligned with
+ *  `names` (null slot = unknown). The probe's roster records carry every
+ *  player's real account id in `vehicles[].id`, and ONE account/info
+ *  request resolves a whole chunk of them — versus one account/list per
+ *  nickname, which bursts past Lesta's 10 requests/second per-IP budget
+ *  and leaves the rejected chunks blank for the rest of the battle. A slot
+ *  stays null when the roster has no usable id (a walk-sourced frame
+ *  writes 0, bots carry negative placeholders); a chunk that knows NONE
+ *  answers null, so the RPC keeps its name-only shape. */
+function rosterAccountIds(names: string[]): (number | null)[] | null {
+  const ids = names.map((name) => {
+    const id = arena?.vehicles.find((v) => v.name === name)?.id ?? 0;
+    return id > 0 ? id : null;
+  });
+  return ids.some((id) => id != null) ? ids : null;
+}
+
 /** One player's display numbers for ONE column scope: the account
  *  careers for "global" and "solo" (the career carries the solo split),
  *  the per-ship aggregate otherwise — the same utils/shipStatsScope
@@ -2343,6 +2360,10 @@ async function runBatch() {
       try {
         const results = (await tauri.core.invoke("lookup_players_stats_batch", {
           names: chunk.names,
+          // This chunk's account ids (see rosterAccountIds): the backend
+          // resolves them in one account/info sweep instead of one
+          // account/list per nickname. Null = none known for the chunk.
+          ids: rosterAccountIds(chunk.names),
           realm: chunk.realm,
           // camelCase key (Tauri v2 ArgumentCase::Camel) — the snake_case
           // spelling that used to live here was silently dropped, so chip PRs

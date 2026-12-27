@@ -26,7 +26,8 @@
 use anyhow::anyhow;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -212,6 +213,203 @@ pub(crate) fn mark_host_direct_preferred(host: &str) {
     prefer_direct(host)
 }
 
+// ── WG/Lesta request pacing ──────────────────────────────────────────────
+//
+// Lesta documents a per-IP cap of 10 requests/second on api.korabli.su for
+// standalone clients, and the WG clusters are rate-limited the same way. The
+// live-roster batch is the app's densest consumer: one `account/list` search
+// per nickname, the main window AND the in-game overlay each firing their own
+// sub-batches (separate JS contexts, separate caches), plus the 3 s/30 s
+// retries. The 2026-12-27 RU battles logged 84/90/138 searches each, peaks of
+// 24-28 per second, and 9× `account/list: REQUEST_LIMIT_EXCEEDED` — whole
+// 6-name chunks rejected, every player in them "no data" for the battle.
+//
+// The limiter below is a per-host send-slot gate on the ONE choke point every
+// stats-family request rides ([`send_proxy_direct_chain`]), so every call site
+// — wg_api, ship_stats, clans, ranked, encyclopedia, the CN vortex — inherits
+// it without changes, and a request never pays the gate twice (the gate sits
+// BELOW the helpers those call sites use, not inside each of them).
+
+/// Lesta's documented cap for standalone clients is 10 requests/second per IP
+/// (api.korabli.su / vortex.korabli.su). A 125 ms spacing is 8/s — the
+/// documented budget with headroom, because the app is not the only client a
+/// shared/NATed IP may have running.
+const LESTA_INTERVAL_MS: u64 = 125;
+
+/// Spacing kept between two requests to a WG-operated host. WG's per-IP limit
+/// is the same shape as Lesta's; 100 ms (10/s) keeps the app exactly at the
+/// documented budget, and the roster batch's own 4-in-flight cap keeps a
+/// 24-player roster inside a few seconds.
+const WG_INTERVAL_MS: u64 = 100;
+
+/// Field-triage override for the pacing rate: WHOLE requests per second,
+/// applied to every paced host. Unparsable or zero values are ignored (the
+/// built-in intervals stand) — a typo must never switch the limiter off
+/// mid-battle.
+const REQUESTS_PER_SECOND_ENV: &str = "WOWSP_WG_REQUESTS_PER_SECOND";
+
+/// Bare, lowercase host used as the pacing key (an optional `:port` is
+/// dropped, matching [`is_stats_host`]).
+fn pacing_key(host: &str) -> String {
+    let bare = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host);
+    bare.to_ascii_lowercase()
+}
+
+/// The pacing BUCKET a host belongs to — the unit the documented per-IP cap
+/// is spent in, which is NOT the host. Lesta documents 10 requests/second per
+/// IP for standalone clients, and its api + vortex hosts sit behind the same
+/// IP: a battle that drives both (the roster search plus the ship-scoped
+/// columns) would otherwise spend up to twice the cap. WG's cap is per
+/// application id per IP, and the app holds one id per family, so the WG hosts
+/// share one bucket the same way. Keying the ledger by host was the bug.
+///
+/// One consequence worth stating: honoring the cap with ONE application id per
+/// family means every request in that family queues behind the others, so an
+/// interactive player-card lookup issued during a roster burst waits its turn
+/// (head-of-line blocking). That is inherent to the per-IP budget, not a
+/// defect — the alternative is exceeding the cap and losing whole chunks — and
+/// the wait is bounded by the bucket's spacing (125 ms / 100 ms per queued
+/// request), not by the burst's total length.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum PacingBucket {
+    /// Lesta's RU cluster: api.korabli.su + vortex.korabli.su, one budget.
+    LestaRu,
+    /// Every WG-operated host (eu/na/asia api + vortex, the CN vortex and
+    /// clans hosts), one budget under this app id.
+    Wg,
+}
+
+/// The paced host set, DERIVED from the realm tables instead of hand-listed a
+/// third time: every `api_host`/`vortex_host` over the WG realms plus the CN
+/// vortex and clans hosts. A host `wg_realm` starts dialing therefore joins
+/// the limiter automatically — it cannot ride un-paced by accident, which a
+/// hardcoded copy could only guarantee through review. Built once
+/// ([`PACED_HOSTS`]) — this is on every request's path.
+fn paced_hosts() -> Vec<(&'static str, PacingBucket)> {
+    let mut hosts: Vec<(&'static str, PacingBucket)> = Vec::new();
+    let mut push = |host: &'static str, bucket: PacingBucket| {
+        if !hosts.iter().any(|(known, _)| *known == host) {
+            hosts.push((host, bucket));
+        }
+    };
+    for realm in ["ru", "eu", "na", "asia"] {
+        let bucket = if realm == "ru" {
+            PacingBucket::LestaRu
+        } else {
+            PacingBucket::Wg
+        };
+        for host in [
+            super::wg_realm::api_host(realm),
+            super::wg_realm::vortex_host(realm),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            push(host, bucket);
+        }
+    }
+    // The CN cluster never joined the WG developer program: only its vortex
+    // and clans hosts exist for it (see wg_realm's module docs).
+    if let Ok(host) = super::wg_realm::vortex_host("cn") {
+        push(host, PacingBucket::Wg);
+    }
+    push(super::wg_realm::cn_clans_host(), PacingBucket::Wg);
+    hosts
+}
+
+/// The derived table, resolved once: `pacing_bucket` runs for every
+/// stats-family request, and rebuilding a Vec per dial would allocate on the
+/// hot path for data that never changes.
+static PACED_HOSTS: LazyLock<Vec<(&'static str, PacingBucket)>> = LazyLock::new(paced_hosts);
+
+/// The bucket `host` is paced in — `None` for every host the limiter must NOT
+/// touch (loopback dev mirrors, GitHub, wows-numbers, the content family).
+/// Pure — unit-tested.
+fn pacing_bucket(host: &str) -> Option<PacingBucket> {
+    let key = pacing_key(host);
+    PACED_HOSTS
+        .iter()
+        .find(|(known, _)| *known == key)
+        .map(|(_, bucket)| *bucket)
+}
+
+/// The spacing to keep between two requests inside `bucket`: the Lesta pair
+/// keeps [`LESTA_INTERVAL_MS`], the WG bucket [`WG_INTERVAL_MS`], and a
+/// positive `requests_per_second` override replaces both. `div_ceil` keeps an
+/// override from ever EXCEEDING the requested rate (7/s must not become
+/// 142 ms ≈ 7.04/s).
+fn interval_for_bucket(bucket: PacingBucket, requests_per_second: Option<u32>) -> Duration {
+    if let Some(rps) = requests_per_second.filter(|n| *n > 0) {
+        // Never a zero-length interval (a >1000 rps override would be one).
+        return Duration::from_millis(1000u64.div_ceil(u64::from(rps)).max(1));
+    }
+    Duration::from_millis(match bucket {
+        PacingBucket::LestaRu => LESTA_INTERVAL_MS,
+        PacingBucket::Wg => WG_INTERVAL_MS,
+    })
+}
+
+/// The `WOWSP_WG_REQUESTS_PER_SECOND` override as a whole positive figure.
+/// Read per request (the value exists for field triage, so it wins without a
+/// restart); anything unparsable or zero reads as "no override".
+fn requests_per_second_override() -> Option<u32> {
+    std::env::var(REQUESTS_PER_SECOND_ENV)
+        .ok()?
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)
+}
+
+/// bucket → the instant its next request may be sent. Each reservation pushes
+/// the slot one interval forward, so concurrent callers queue at a constant
+/// spacing instead of colliding on the same instant.
+static NEXT_PACED_SLOT: LazyLock<std::sync::Mutex<BTreeMap<PacingBucket, Instant>>> =
+    LazyLock::new(|| std::sync::Mutex::new(BTreeMap::new()));
+
+/// Reserve `bucket`'s next send slot and answer how long the caller must wait
+/// before dialing. The lock only covers the map arithmetic and is released
+/// BEFORE the sleep — no `std::sync::Mutex` is ever held across an `.await`.
+/// Pure over the ledger — unit-tested.
+fn reserve_paced_slot(
+    ledger: &std::sync::Mutex<BTreeMap<PacingBucket, Instant>>,
+    bucket: PacingBucket,
+    interval: Duration,
+    now: Instant,
+) -> Duration {
+    let mut slots = ledger.lock().unwrap_or_else(|p| p.into_inner());
+    let slot = slots.entry(bucket).or_insert(now);
+    let start = (*slot).max(now);
+    *slot = start + interval;
+    start.saturating_duration_since(now)
+}
+
+/// Gated sends since process start — the pacing gate's WIRING WITNESS. The
+/// gate sits below every stats helper (recorded_get & friends), so a wiring
+/// mistake at that seam would silently unwire the whole per-IP fix while every
+/// behavioral pacing test stayed green; `the_chain_passes_its_paced_gate_before_dialing`
+/// pins it hermetically by watching this counter.
+pub(crate) static PACED_SENDS: AtomicU64 = AtomicU64::new(0);
+
+/// Wait for `host`'s bucket's next send slot — the pacing gate
+/// [`send_proxy_direct_chain`] runs before it dials. A no-op for every unpaced
+/// host (loopback, GitHub, wows-numbers), so the cache-mesh fetches and the
+/// content downloads are untouched.
+pub(crate) async fn pace_before_dial(host: &str) {
+    // ONE table lookup feeds both the ledger key and the interval: resolving
+    // the bucket twice would scan the derived table twice per dial for the
+    // same answer.
+    let Some(bucket) = pacing_bucket(host) else {
+        return;
+    };
+    let interval = interval_for_bucket(bucket, requests_per_second_override());
+    PACED_SENDS.fetch_add(1, Ordering::SeqCst);
+    let wait = reserve_paced_slot(&NEXT_PACED_SLOT, bucket, interval, Instant::now());
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+}
+
 /// One request attempt over one client. The point is the per-attempt log
 /// line: every connection the app makes leaves one here (host, endpoint
 /// label, which path rode, how long it took, how it ended), so a support
@@ -317,12 +515,18 @@ pub(crate) async fn send_with_fallback(
 /// [`send_with_fallback`], split out so the cache-server fetches
 /// themselves can ride it WITHOUT re-entering the mesh hook — a server
 /// root that happens to be a stats host must not recurse).
+///
+/// PACING: the WG/Lesta per-IP rate limit is honoured right here — one
+/// [`pace_before_dial`] reservation per logical request, before either path
+/// is dialed (a proxy→direct fallback is still ONE request's worth of
+/// budget). Unpaced hosts skip the gate entirely.
 pub(crate) async fn send_proxy_direct_chain(
     pair: &super::network::HttpPair,
     host: &str,
     label: &str,
     build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
 ) -> anyhow::Result<reqwest::Response> {
+    pace_before_dial(host).await;
     let can_proxy = pair.has_proxy() && !is_loopback_host(host);
     if can_proxy && !direct_preferred_at(host, now_millis()) {
         match attempt_send(build(pair.proxied()), host, label, "proxy").await {
@@ -1357,6 +1561,280 @@ mod tests {
         assert!(
             !direct_preferred_at("127.0.0.1", now_millis()),
             "no mark is written for a loopback host"
+        );
+    }
+
+    // ── WG/Lesta pacing ─────────────────────────────────────────────────
+
+    /// Test-local spelling of "the spacing for this host": production resolves
+    /// the bucket ONCE per dial ([pace_before_dial]) and derives the interval
+    /// from it, so the two pieces are composed here instead.
+    fn pacing_interval_for(host: &str, requests_per_second: Option<u32>) -> Option<Duration> {
+        pacing_bucket(host).map(|bucket| interval_for_bucket(bucket, requests_per_second))
+    }
+
+    /// The limiter covers exactly the WG-family hosts, at the documented
+    /// rates: Lesta's clusters at 8/s, the WG-operated ones at 10/s.
+    #[test]
+    fn pacing_interval_covers_the_wg_family_only() {
+        for host in ["api.korabli.su", "vortex.korabli.su"] {
+            assert_eq!(
+                pacing_interval_for(host, None),
+                Some(Duration::from_millis(125)),
+                "{host} is a Lesta host"
+            );
+        }
+        for host in [
+            "api.worldofwarships.eu",
+            "api.worldofwarships.com",
+            "api.worldofwarships.asia",
+            "vortex.worldofwarships.eu",
+            "vortex.worldofwarships.com",
+            "vortex.worldofwarships.asia",
+            "vortex.wowsgame.cn",
+            "clans.wowsgame.cn",
+        ] {
+            assert_eq!(
+                pacing_interval_for(host, None),
+                Some(Duration::from_millis(100)),
+                "{host} is a WG-operated host"
+            );
+        }
+        // Case and an explicit port never dodge the limiter.
+        assert!(pacing_interval_for("API.Korabli.SU", None).is_some());
+        assert!(pacing_interval_for("api.korabli.su:443", None).is_some());
+        // Everything else keeps its own transport policy: wows-numbers, the
+        // mirrors/CDN family and loopback dev targets are never paced.
+        for host in [
+            "api.wows-numbers.com",
+            "github.com",
+            "api.github.com",
+            "127.0.0.1:8787",
+            "localhost",
+            "",
+        ] {
+            assert!(
+                pacing_interval_for(host, None).is_none(),
+                "{host} must NOT be paced"
+            );
+            assert!(
+                pacing_interval_for(host, Some(2)).is_none(),
+                "the override applies to paced hosts only — {host}"
+            );
+        }
+    }
+
+    /// WOWSP_WG_REQUESTS_PER_SECOND retunes every paced host; a zero or
+    /// absurd figure never removes the limiter and never yields a
+    /// zero-length sleep.
+    #[test]
+    fn pacing_override_retunes_paced_hosts_without_disabling_them() {
+        assert_eq!(
+            pacing_interval_for("api.korabli.su", Some(20)),
+            Some(Duration::from_millis(50))
+        );
+        assert_eq!(
+            pacing_interval_for("api.worldofwarships.eu", Some(4)),
+            Some(Duration::from_millis(250))
+        );
+        // 0 is not "unlimited": it falls back to the built-in interval.
+        assert_eq!(
+            pacing_interval_for("api.korabli.su", Some(0)),
+            Some(Duration::from_millis(125))
+        );
+        // A rate above 1000/s truncates to a 1 ms floor, never a zero wait.
+        assert_eq!(
+            pacing_interval_for("api.korabli.su", Some(100_000)),
+            Some(Duration::from_millis(1))
+        );
+        // Rounding UP keeps an override under the requested rate: 7/s is
+        // 143 ms (6.99/s), never 142 ms (7.04/s — above the caller's cap).
+        assert_eq!(
+            pacing_interval_for("api.korabli.su", Some(7)),
+            Some(Duration::from_millis(143))
+        );
+        assert_eq!(
+            pacing_interval_for("api.worldofwarships.eu", Some(7)),
+            Some(Duration::from_millis(143))
+        );
+    }
+
+    /// Consecutive reservations inside ONE bucket spread out by one interval
+    /// each, the other bucket stays independent, and a caller arriving after
+    /// the reserved horizon waits nothing. Pure over the ledger — no sleeping,
+    /// no globals, no wall clock (A8: a timing assertion here was fragile).
+    #[test]
+    fn pacing_reservations_queue_at_one_interval_spacing() {
+        let ledger = std::sync::Mutex::new(BTreeMap::new());
+        let interval = Duration::from_millis(100);
+        let now = Instant::now();
+        assert_eq!(
+            reserve_paced_slot(&ledger, PacingBucket::LestaRu, interval, now),
+            Duration::ZERO,
+            "the first send goes out at once"
+        );
+        assert_eq!(
+            reserve_paced_slot(&ledger, PacingBucket::LestaRu, interval, now),
+            interval,
+            "the second waits one interval"
+        );
+        assert_eq!(
+            reserve_paced_slot(&ledger, PacingBucket::LestaRu, interval, now),
+            interval * 2,
+            "a concurrent burst queues instead of colliding"
+        );
+        assert_eq!(
+            reserve_paced_slot(&ledger, PacingBucket::Wg, interval, now),
+            Duration::ZERO,
+            "the other bucket has its own slot"
+        );
+        assert_eq!(
+            reserve_paced_slot(&ledger, PacingBucket::LestaRu, interval, now + interval * 9),
+            Duration::ZERO,
+            "an idle bucket owes no wait"
+        );
+    }
+
+    /// The documented cap is per IP, not per host: Lesta's api + vortex pair
+    /// share ONE bucket (a battle drives both), while every WG-operated host
+    /// shares the other. Keying the ledger by host would let a Ru battle spend
+    /// up to twice the cap.
+    #[test]
+    fn pacing_buckets_group_the_lesta_pair_and_the_wg_hosts() {
+        assert_eq!(pacing_bucket("api.korabli.su"), Some(PacingBucket::LestaRu));
+        assert_eq!(
+            pacing_bucket("vortex.korabli.su"),
+            Some(PacingBucket::LestaRu)
+        );
+        for host in [
+            "api.worldofwarships.eu",
+            "api.worldofwarships.com",
+            "api.worldofwarships.asia",
+            "vortex.worldofwarships.eu",
+            "vortex.worldofwarships.com",
+            "vortex.worldofwarships.asia",
+            "vortex.wowsgame.cn",
+            "clans.wowsgame.cn",
+        ] {
+            assert_eq!(pacing_bucket(host), Some(PacingBucket::Wg), "{host}");
+        }
+        // The unpaced set stays unpaced (kills the mutant that deletes the
+        // "not a WG host" early return: every host would then get a bucket).
+        for host in [
+            "api.wows-numbers.com",
+            "github.com",
+            "api.github.com",
+            "127.0.0.1:8787",
+            "localhost",
+            "",
+        ] {
+            assert_eq!(pacing_bucket(host), None, "{host} must NOT be paced");
+        }
+        // The two Lesta hosts are the SAME bucket, so one interval apart:
+        assert_eq!(
+            pacing_interval_for("api.korabli.su", None),
+            pacing_interval_for("vortex.korabli.su", None)
+        );
+    }
+
+    /// The paced set is DERIVED from `wg_realm`, so every host the realm
+    /// tables can dial is paced — a new realm host cannot ride un-paced by
+    /// accident. (The only hosts `wg_realm` exposes are the four WG realms'
+    /// api+vortex pair, the CN vortex and the CN clans host: there is no
+    /// realm host that must stay unpaced, so the negative side is covered by
+    /// the foreign-host cases above.)
+    #[test]
+    fn paced_hosts_cover_every_realm_host() {
+        for realm in ["ru", "eu", "na", "asia"] {
+            for host in [
+                super::super::wg_realm::api_host(realm).expect("api host"),
+                super::super::wg_realm::vortex_host(realm).expect("vortex host"),
+            ] {
+                assert!(
+                    pacing_interval_for(host, None).is_some(),
+                    "{realm}'s {host} must be paced"
+                );
+            }
+        }
+        assert!(
+            pacing_interval_for(
+                super::super::wg_realm::vortex_host("cn").expect("cn vortex"),
+                None
+            )
+            .is_some(),
+            "the CN vortex host must be paced"
+        );
+        assert!(
+            pacing_interval_for(super::super::wg_realm::cn_clans_host(), None).is_some(),
+            "the CN clans host must be paced"
+        );
+        // The derived table carries no duplicates and names no non-realm host.
+        let derived = paced_hosts();
+        let mut names: Vec<&str> = derived.iter().map(|(host, _)| *host).collect();
+        let total = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), total, "duplicate paced host");
+        assert_eq!(total, 10, "4 realms x (api+vortex) + cn vortex + cn clans");
+        assert_eq!(
+            derived
+                .iter()
+                .filter(|(_, bucket)| *bucket == PacingBucket::LestaRu)
+                .count(),
+            2,
+            "only the RU pair is in Lesta's bucket"
+        );
+    }
+
+    /// m1 guard (mutation review): DELETE the single
+    /// `pace_before_dial(host).await;` at the top of
+    /// [`send_proxy_direct_chain`] and this goes red — otherwise the whole
+    /// per-IP fix is silently unwired while every behavioral pacing test stays
+    /// green.
+    ///
+    /// The `build` closure is the last thing that runs before a socket would
+    /// be dialed, so it is the exact seam to observe: it bumps its own counter
+    /// and then PANICS with a sentinel. The panic IS the assertion instrument —
+    /// it keeps the request unbuildable (nothing is ever sent, no DNS, no
+    /// socket) while still proving the chain reached the dial step, and
+    /// `catch_unwind` keeps the sentinel from failing the run. What is checked
+    /// is the ORDER: the pace counter must have advanced exactly once before
+    /// build ran; drop the gate line and it stays put while build still runs.
+    #[tokio::test]
+    async fn the_chain_passes_its_paced_gate_before_dialing() {
+        use futures::FutureExt;
+        let host = "clans.wowsgame.cn";
+        let paced_before = PACED_SENDS.load(Ordering::SeqCst);
+        let dials = std::sync::Arc::new(AtomicU64::new(0));
+        let seen = std::sync::Arc::clone(&dials);
+        let pair = crate::commands::network::HttpPair::from_clients(
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("client"),
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("client"),
+            false,
+        );
+        let outcome = std::panic::AssertUnwindSafe(send_proxy_direct_chain(
+            &pair,
+            host,
+            "probe",
+            move |_| -> reqwest::RequestBuilder {
+                seen.fetch_add(1, Ordering::SeqCst);
+                panic!("dial reached — the pacing gate must run first");
+            },
+        ))
+        .catch_unwind()
+        .await;
+        assert!(outcome.is_err(), "the build closure must run (and panic)");
+        assert_eq!(dials.load(Ordering::SeqCst), 1, "build ran exactly once");
+        assert_eq!(
+            PACED_SENDS.load(Ordering::SeqCst) - paced_before,
+            1,
+            "exactly one paced gate ran before the dial"
         );
     }
 }

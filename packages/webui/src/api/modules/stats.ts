@@ -490,12 +490,24 @@ export const statsApi = {
    *  realm in `PlayerStats.realm`). */
   lookupPlayersStatsBatch: (
     names: string[],
+    /** Each name's KNOWN account id, index-aligned with `names` (null =
+     *  unknown). The live roster's records already carry every player's
+     *  account id, so supplying it lets the backend answer a whole chunk
+     *  with ONE account/info sweep instead of one account/list per
+     *  nickname — the only shape that fits Lesta's 10 requests/second
+     *  per-IP budget (a nickname-only roster bursts past it and the
+     *  rejections blank entire chunks). Null (or a null slot) asks for
+     *  the nickname path. */
+    ids: (number | null)[] | null,
     realm: string,
     prAlgo?: PrAlgo,
     crossRealm?: boolean,
   ) =>
     transport.invoke<(PlayerStats | null)[]>(RPC.lookup_players_stats_batch, {
       names,
+      // Always present: the frozen wire contract carries the key either as
+      // the index-aligned array or as an explicit null (the name-only path).
+      ids: ids ?? null,
       realm,
       prAlgo: prAlgo ?? null,
       crossRealm: crossRealm ?? null,

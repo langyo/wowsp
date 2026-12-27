@@ -106,17 +106,43 @@ const STAT_CACHE_MAX = 2000;
  *  pipeline (stores/statsQuery.ts), so the live/replay bulk loads queue
  *  behind — and never race — the dashboard and lookup-page queries. A
  *  roster splits into several of these (ROSTER_QUERY_CHUNK names each,
- *  see runBatch); the backend's bounded fan-out stays Rust-side. */
+ *  see runBatch); the backend's bounded fan-out stays Rust-side. `ids`
+ *  rides the executor (the queue message stays the batch's pacing
+ *  record): it is the request's account-id array, derived at dispatch
+ *  from the live roster. */
 function enqueueRosterBatch(
   names: string[],
+  ids: (number | null)[] | null,
   realm: string,
   crossRealm: boolean,
 ): Promise<(PlayerStats | null)[]> {
   const prAlgo = prAlgoForRequest();
   return useStatsQueryStore().enqueue(
     { kind: "roster-batch", names, realm, crossRealm, prAlgo },
-    () => api.lookupPlayersStatsBatch(names, realm, prAlgo, crossRealm),
+    () => api.lookupPlayersStatsBatch(names, ids, realm, prAlgo, crossRealm),
   );
+}
+
+/** Index-aligned account ids for one roster sub-batch chunk, lifted off
+ *  the arena roster by EXACT nickname. The in-game probe's records (and
+ *  the WG-family arena file) already carry every player's real account id
+ *  in `vehicles[].id`, and ONE account/info request can resolve a whole
+ *  chunk of ids — versus one account/list request per nickname, which
+ *  bursts past Lesta's 10 requests/second per-IP budget and leaves the
+ *  rejected chunks blank for the rest of the battle. A slot stays null
+ *  when the roster carries no usable id (a walk-sourced frame writes 0,
+ *  bots carry negative placeholders); a chunk with NO known id answers
+ *  null, so the RPC keeps its name-only shape instead of shipping an
+ *  array of nulls. */
+function chunkAccountIds(
+  names: string[],
+  vehicles: readonly VehicleEntry[],
+): (number | null)[] | null {
+  const ids = names.map((name) => {
+    const id = vehicles.find((v) => v.name === name)?.id ?? 0;
+    return id > 0 ? id : null;
+  });
+  return ids.some((id) => id != null) ? ids : null;
 }
 
 /** Roster sub-batch width. Small enough that a landed chunk surfaces its
@@ -436,8 +462,9 @@ export function useRosterStats(options: UseRosterStatsOptions) {
 
   let battleGen = 0;
   const pendingNames = new Set<string>();
-  /** Names waiting for the backoff retry (kept apart from `pendingNames`
-   *  so the post-batch reschedule only ever picks up fresh names). */
+  /** The HARD ladder's staging set: names waiting for its backoff retry
+   *  (kept apart from `pendingNames` so the post-batch reschedule only
+   *  ever picks up fresh names). The soft ladder has its own set below. */
   const retryNames = new Set<string>();
   let batchTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -445,12 +472,26 @@ export function useRosterStats(options: UseRosterStatsOptions) {
   /** Batch retries left for the current battle (reset on battle change) —
    *  keeps a hard-down WG API from being probed all battle long. */
   let retriesLeft = 2;
-  /** Names whose last batch attempt FAILED (transport / WG limits) — they
-   *  ride the slow re-probe below until the network heals. Kept apart from
-   *  the retry burst so a hard-down API is still not probed at burst rate. */
+  /** Names whose last batch attempt FAILED (a rejected chunk) — they ride
+   *  the slow re-probe below until the network heals. Kept apart from the
+   *  retry burst so a hard-down API is still not probed at burst rate. A
+   *  SOFT miss (a null row, which may be a backend-degraded lookup) also
+   *  parks here for the wave bookkeeping — a landed answer clears it, and
+   *  it keeps the re-probe timer's keep-alive honest — but its re-asks
+   *  ride the separate soft budget below. */
   const failedNames = new Set<string>();
   let reprobeTimer: ReturnType<typeof setTimeout> | null = null;
   let reprobesLeft = 0;
+  /** The SOFT-miss ladder: its own, smaller budget (2 burst rounds at the
+   *  3 s cadence, then 3 re-probes at 30 s — max 5 re-asks per absent name
+   *  per battle). Fully independent counters, timers and staging set: a
+   *  merely-absent name must never spend the retries a genuine transport
+   *  failure needs later in the SAME battle, and vice versa. */
+  const softRetryNames = new Set<string>();
+  let softRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let softReprobeTimer: ReturnType<typeof setTimeout> | null = null;
+  let softRetriesLeft = 2;
+  let softReprobesLeft = 0;
   // Ship-scoped attachment queue (see the module-level pipeline above).
   // Keyed `${realm}:${accountId}` → the realm that player's stats resolved
   // on: account ids are unique per realm, not globally, so a cross-server
@@ -509,6 +550,21 @@ export function useRosterStats(options: UseRosterStatsOptions) {
     // Write into every roster slot carrying this name (one per battle).
     for (const v of options.arena()?.vehicles ?? []) {
       if (v.name === name && !AI_NAME.test(name)) stats.set(v.id, { ...st });
+    }
+  }
+
+  /** Paint a soft miss ("no data", spinner off) into the reactive slots
+   *  WITHOUT seeding `statCache`. A null batch row means EITHER "this name
+   *  does not exist on the realm" OR "the backend had to degrade this name"
+   *  (the Lesta per-name rate limiting) — indistinguishable on the wire, and
+   *  the backend deliberately does not memoize the degraded case. Caching
+   *  the null here would turn one throttled answer into permanent "no data"
+   *  for the whole process (the module cache outlives battles; only the
+   *  manual refresh wipes it), so the soft miss is painted only and rides
+   *  the batch retry ladder in runBatch. */
+  function paintNoData(name: string) {
+    for (const v of options.arena()?.vehicles ?? []) {
+      if (v.name === name && !AI_NAME.test(name)) stats.set(v.id, { ...emptyStat(false) });
     }
   }
 
@@ -710,6 +766,11 @@ export function useRosterStats(options: UseRosterStatsOptions) {
     }
     const landed: Array<{ name: string; row: PlayerStats | null }> = [];
     const failed: string[] = [];
+    // Names whose row came back NULL (not-found OR a backend-degraded
+    // lookup — see paintNoData). They are painted, never cached, and the
+    // ladder below re-asks them: a throttled name must not settle as
+    // permanent "no data".
+    const softMiss: string[] = [];
     // Set when any chunk's rejection says the region API REFUSED this
     // client (the CN 401/403 marker) — see the ladder below: a block is
     // not healed by retrying, so the burst/re-probe schedule is skipped.
@@ -722,11 +783,15 @@ export function useRosterStats(options: UseRosterStatsOptions) {
       // of the whole roster appearing in one block when a single
       // mega-batch resolves.
       const jobs: Promise<void>[] = [];
+      // The battle's roster is one snapshot for this whole wave; its rows
+      // are what turn each chunk into the backend's cheap id path.
+      const vehicles = options.arena()?.vehicles ?? [];
       for (const group of groups) {
         for (let i = 0; i < group.names.length; i += ROSTER_QUERY_CHUNK) {
           const chunkNames = group.names.slice(i, i + ROSTER_QUERY_CHUNK);
+          const chunkIds = chunkAccountIds(chunkNames, vehicles);
           jobs.push(
-            enqueueRosterBatch(chunkNames, group.realm, group.cross).then(
+            enqueueRosterBatch(chunkNames, chunkIds, group.realm, group.cross).then(
               (rows) => {
                 chunkNames.forEach((name, j) =>
                   landed.push({ name, row: rows[j] ?? null }),
@@ -734,11 +799,17 @@ export function useRosterStats(options: UseRosterStatsOptions) {
                 if (gen !== battleGen) return;
                 for (let j = 0; j < chunkNames.length; j += 1) {
                   const name = chunkNames[j];
-                  const st = rows[j]
-                    ? rosterStatOf(rows[j]!)
-                    : // Not found on this realm — resolve to "no data" so
-                      // the card doesn't spin forever.
-                      emptyStat(false);
+                  const row = rows[j] ?? null;
+                  if (!row) {
+                    // No row: settle the spinner as "—" WITHOUT caching the
+                    // verdict (paintNoData) and hand the name to the retry
+                    // ladder — the answer may be a degraded lookup, not a
+                    // verdict.
+                    paintNoData(name);
+                    softMiss.push(name);
+                    continue;
+                  }
+                  const st = rosterStatOf(row);
                   applyStat(name, st);
                   gateClanWinrate(name, st, gen);
                 }
@@ -765,11 +836,19 @@ export function useRosterStats(options: UseRosterStatsOptions) {
       // Success: landed failures from earlier rounds are answered now —
       // stop the slow re-probe once nothing is left waiting on it.
       for (const { name } of landed) failedNames.delete(name);
+      // Soft misses are still unanswered, so they park in `failedNames` too:
+      // one record has to serve both wave-bookkeeping duties — a landed
+      // answer clears the name, and a name still waiting keeps the
+      // re-probe timer alive. Their re-asks ride the separate soft budget
+      // below, never the hard ladder (that timer carries only the hard
+      // staging set), and they stay out of `statCache` the whole time —
+      // once the soft budget is spent the next battle retries from scratch.
+      for (const name of softMiss) failedNames.add(name);
       if (failedNames.size === 0 && reprobeTimer) {
         clearTimeout(reprobeTimer);
         reprobeTimer = null;
       }
-      if (failed.length > 0) {
+      if (failed.length > 0 || softMiss.length > 0) {
         // Transient (WG limits / network): settle the failed groups'
         // spinners, then retry them after a backoff pause — at most
         // `retriesLeft` times per battle (a hard-down API must not be
@@ -790,43 +869,82 @@ export function useRosterStats(options: UseRosterStatsOptions) {
         for (const name of failed) failedNames.add(name);
         // A refusal (CN 401/403) is settled here: spinners go off above,
         // the names stay in `failedNames` for the manual refresh to retry,
-        // and no automatic round fires. Issue #2016: the old ladder kept
-        // re-probing a host that had just blocked this client, which is
-        // how a two-battle scrape became a session-long ban.
+        // and NEITHER ladder schedules a round. Issue #2016: the old
+        // ladder kept re-probing a host that had just blocked this client,
+        // which is how a two-battle scrape became a session-long ban.
         if (refused) {
           return;
         }
-        if (retriesLeft > 0) {
-          retriesLeft -= 1;
-          for (const name of failed) retryNames.add(name);
-          if (!retryTimer) {
-            retryTimer = setTimeout(() => {
-              retryTimer = null;
-              if (gen !== battleGen) return;
-              for (const name of retryNames) pendingNames.add(name);
-              retryNames.clear();
-              if (!batchTimer && !inFlight && pendingNames.size > 0) {
-                batchTimer = setTimeout(runBatch, 100);
-              }
-            }, 3000);
+        // ── Hard-failure ladder (unchanged budget: 2 bursts, 10 re-probes)
+        if (failed.length > 0) {
+          if (retriesLeft > 0) {
+            retriesLeft -= 1;
+            for (const name of failed) retryNames.add(name);
+            if (!retryTimer) {
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                if (gen !== battleGen) return;
+                for (const name of retryNames) pendingNames.add(name);
+                retryNames.clear();
+                if (!batchTimer && !inFlight && pendingNames.size > 0) {
+                  batchTimer = setTimeout(runBatch, 100);
+                }
+              }, 3000);
+            }
+          } else {
+            // Burst retries exhausted (an outage longer than ~9 s): park the
+            // failures on a SLOW re-probe — once per 30 s, a bounded number of
+            // times per battle — so stats appear the moment the network heals
+            // instead of staying dead for the whole battle.
+            for (const name of failed) retryNames.add(name);
+            if (reprobesLeft > 0 && !reprobeTimer) {
+              reprobeTimer = setTimeout(() => {
+                reprobeTimer = null;
+                if (gen !== battleGen) return;
+                reprobesLeft -= 1;
+                for (const name of retryNames) pendingNames.add(name);
+                retryNames.clear();
+                if (!batchTimer && !inFlight && pendingNames.size > 0) {
+                  batchTimer = setTimeout(runBatch, 100);
+                }
+              }, 30_000);
+            }
           }
-        } else {
-          // Burst retries exhausted (an outage longer than ~9 s): park the
-          // failures on a SLOW re-probe — once per 30 s, a bounded number of
-          // times per battle — so stats appear the moment the network heals
-          // instead of staying dead for the whole battle.
-          for (const name of failed) retryNames.add(name);
-          if (reprobesLeft > 0 && !reprobeTimer) {
-            reprobeTimer = setTimeout(() => {
-              reprobeTimer = null;
-              if (gen !== battleGen) return;
-              reprobesLeft -= 1;
-              for (const name of retryNames) pendingNames.add(name);
-              retryNames.clear();
-              if (!batchTimer && !inFlight && pendingNames.size > 0) {
-                batchTimer = setTimeout(runBatch, 100);
-              }
-            }, 30_000);
+        }
+        // ── Soft-miss ladder (own, SMALLER budget: 2 bursts then 3
+        // re-probes — max 5 re-asks per absent name per battle). They are
+        // already painted, so no spinner settling; the separate counters
+        // keep a merely-absent name from eating the hard budget a real
+        // transport failure needs later in this same battle.
+        if (softMiss.length > 0) {
+          if (softRetriesLeft > 0) {
+            softRetriesLeft -= 1;
+            for (const name of softMiss) softRetryNames.add(name);
+            if (!softRetryTimer) {
+              softRetryTimer = setTimeout(() => {
+                softRetryTimer = null;
+                if (gen !== battleGen) return;
+                for (const name of softRetryNames) pendingNames.add(name);
+                softRetryNames.clear();
+                if (!batchTimer && !inFlight && pendingNames.size > 0) {
+                  batchTimer = setTimeout(runBatch, 100);
+                }
+              }, 3000);
+            }
+          } else {
+            for (const name of softMiss) softRetryNames.add(name);
+            if (softReprobesLeft > 0 && !softReprobeTimer) {
+              softReprobeTimer = setTimeout(() => {
+                softReprobeTimer = null;
+                if (gen !== battleGen) return;
+                softReprobesLeft -= 1;
+                for (const name of softRetryNames) pendingNames.add(name);
+                softRetryNames.clear();
+                if (!batchTimer && !inFlight && pendingNames.size > 0) {
+                  batchTimer = setTimeout(runBatch, 100);
+                }
+              }, 30_000);
+            }
           }
         }
       }
@@ -872,8 +990,19 @@ export function useRosterStats(options: UseRosterStatsOptions) {
         clearTimeout(reprobeTimer);
         reprobeTimer = null;
       }
+      if (softRetryTimer) {
+        clearTimeout(softRetryTimer);
+        softRetryTimer = null;
+      }
+      if (softReprobeTimer) {
+        clearTimeout(softReprobeTimer);
+        softReprobeTimer = null;
+      }
+      softRetryNames.clear();
       retriesLeft = 2;
       reprobesLeft = 10;
+      softRetriesLeft = 2;
+      softReprobesLeft = 3;
       if (a) ensureStats(a.vehicles);
     },
     { immediate: true },
@@ -994,11 +1123,15 @@ export function useRosterStats(options: UseRosterStatsOptions) {
     battleGen += 1;
     if (batchTimer) clearTimeout(batchTimer);
     if (retryTimer) clearTimeout(retryTimer);
+    if (reprobeTimer) clearTimeout(reprobeTimer);
+    if (softRetryTimer) clearTimeout(softRetryTimer);
+    if (softReprobeTimer) clearTimeout(softReprobeTimer);
     if (shipTimer) clearTimeout(shipTimer);
     // Empty the queues so an in-flight batch's reschedule path finds
     // nothing to re-run after unmount.
     pendingNames.clear();
     retryNames.clear();
+    softRetryNames.clear();
     shipPending.clear();
   });
 
@@ -1064,7 +1197,7 @@ export async function fetchRosterStatsByNames(
       for (let i = 0; i < misses.length; i += ROSTER_QUERY_CHUNK) {
         const chunkNames = misses.slice(i, i + ROSTER_QUERY_CHUNK);
         jobs.push(
-          enqueueRosterBatch(chunkNames, realm, false).then(
+          enqueueRosterBatch(chunkNames, null, realm, false).then(
             (results) => {
               chunkNames.forEach((name, j) => {
                 const r = results[j];
@@ -1159,7 +1292,7 @@ export async function fetchRosterAccount(
   const cached = statCache.get(key);
   let stat = cached;
   if (!stat) {
-    const rows = await enqueueRosterBatch([name], realm, false).catch(() => null);
+    const rows = await enqueueRosterBatch([name], null, realm, false).catch(() => null);
     const row = rows?.[0];
     if (!row) return null;
     stat = rosterStatOf(row);

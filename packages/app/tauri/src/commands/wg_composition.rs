@@ -39,9 +39,13 @@ use wowsp_tauri_shared::{CommandResult, PlayerComposition};
 use super::wg_api::ExpectedPrRow;
 use super::wg_realm;
 
-/// Concurrency cap for the per-name and per-account request waves — mirrors
-/// `wg_api::BATCH_CONCURRENCY` (WG rate-limits ~20 req/s per IP; the CN
-/// vortex service is unauthenticated and gets the same politeness).
+/// Fan-out cap for the per-name and per-account request waves — mirrors
+/// `wg_api::BATCH_CONCURRENCY`. It is a LATENCY knob, not the rate limiter:
+/// the stats-family transport paces every WG-family host at the documented
+/// ~10 requests/second per-IP budget (`upstream_health::pacing_interval_for`,
+/// applied in `send_proxy_direct_chain`), and the CN vortex service — being
+/// unauthenticated — rides the same paced chain, so no wave here can outrun
+/// the gate.
 const BATCH_CONCURRENCY: usize = 4;
 
 /// Career battles a player must EXCEED before any seal can show — and the

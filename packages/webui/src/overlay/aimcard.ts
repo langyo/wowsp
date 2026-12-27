@@ -278,10 +278,12 @@ let crossRealmBattle = false;
 interface ArenaInfo {
   matchGroup?: string | null;
   dateTime?: string | null;
-  vehicles: Array<{ name: string; shipId?: number }>;
+  /** The probe's roster rows: the account id rides `id` (the batch's
+   *  cheap account/info path keys on it), the battle ship on `shipId`. */
+  vehicles: Array<{ id?: number; name: string; shipId?: number }>;
 }
 let arenaDate: string | null = null;
-let arenaVehicles: Array<{ name: string; shipId?: number }> = [];
+let arenaVehicles: Array<{ id?: number; name: string; shipId?: number }> = [];
 
 /** The battle ship's id for a nickname (the arena's vehicles carry it —
  *  per-ship scoping keys off the ship that player is sailing THIS
@@ -289,6 +291,22 @@ let arenaVehicles: Array<{ name: string; shipId?: number }> = [];
 function shipIdOfName(name: string): number | null {
   for (const v of arenaVehicles) {
     if (v.name === name) return v.shipId ?? null;
+  }
+  return null;
+}
+
+/** The aimed player's account id off the roster row (null = unknown). The
+ *  probe's roster records carry every player's real account id, so the
+ *  batch can resolve this card with ONE account/info request instead of an
+ *  account/list nickname sweep — the shape that fits Lesta's 10
+ *  requests/second per-IP budget. A walk-sourced frame writes 0 and bots
+ *  carry negative placeholders; both stay unknown. */
+function accountIdOfName(name: string): number | null {
+  for (const v of arenaVehicles) {
+    if (v.name === name) {
+      const id = v.id ?? 0;
+      return id > 0 ? id : null;
+    }
   }
   return null;
 }
@@ -343,8 +361,13 @@ async function runAimFetch() {
     // Battles can be cross-server — the table page's same rule).
     const reported = identityRealms[name];
     const prAlgo = readOverlayDisplayPrefs().prAlgo;
+    const rosterAccountId = accountIdOfName(name);
     const results = (await tauri.core.invoke("lookup_players_stats_batch", {
       names: [name],
+      // The roster row's account id, when the battle carried one: the
+      // backend then resolves the card without a nickname account/list
+      // request (null = the name-only path).
+      ids: rosterAccountId != null ? [rosterAccountId] : null,
       realm: reported ?? realm,
       // camelCase key (Tauri v2 ArgumentCase::Camel) — the snake_case
       // spelling is silently dropped (the table page's same comment).
