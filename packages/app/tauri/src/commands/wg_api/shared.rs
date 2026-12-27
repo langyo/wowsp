@@ -433,6 +433,17 @@ pub(super) struct WgError {
     pub(super) message: Option<String>,
 }
 
+/// The needle both operators' rate-limit messages share. Lesta spells it
+/// `REQUEST_LIMIT_EXCEEDED`, WG's other surfaces `RATE_LIMIT_EXCEEDED` (and
+/// either can arrive wrapped in prose), so the COMMON fragment is what is
+/// matched — see [`WgError::is_rate_limited`]. The numeric code is not stable
+/// across the two operators, so the message is the contract.
+///
+/// It cannot be confused with the neighbours that mean something else:
+/// `INVALID_APPLICATION_ID`, `ACCESS_DENIED` and `SOURCE_NOT_AVAILABLE` share
+/// no such substring.
+const RATE_LIMIT_NEEDLE: &str = "LIMIT_EXCEEDED";
+
 impl WgError {
     /// WG answers code 504 / SOURCE_NOT_AVAILABLE (HTTP 200!) both for
     /// zero-match searches and for intermittent backend-pool failures on
@@ -443,6 +454,29 @@ impl WgError {
     pub(super) fn is_source_unavailable(&self) -> bool {
         self.code == Some(504) || self.message.as_deref() == Some("SOURCE_NOT_AVAILABLE")
     }
+
+    /// Whether the upstream refused this request because the per-IP rate
+    /// limit was spent — the RU-cluster roster bursts answered a rate-limit
+    /// rejection and every affected chunk rendered "no data" for the whole
+    /// battle. Distinct from [`Self::is_source_unavailable`]: a rate limit
+    /// means the request was never served (back off and retry), not that the
+    /// upstream cannot answer. Callers own the retry ladder; see the roster
+    /// retry policy.
+    ///
+    /// Matching is deliberately tolerant — trimmed, ASCII-uppercased, then a
+    /// substring test over [`RATE_LIMIT_NEEDLE`], so BOTH known wordings
+    /// ("REQUEST_LIMIT_EXCEEDED", "RATE_LIMIT_EXCEEDED") and any wrapping
+    /// prose ("…: slow down, try again later") classify correctly. A stricter
+    /// equality turned a real rate limit into a permanent "no data" the first
+    /// time the wording drifted, which is exactly what this must not repeat.
+    pub(super) fn is_rate_limited(&self) -> bool {
+        self.message.as_deref().is_some_and(|message| {
+            message
+                .trim()
+                .to_ascii_uppercase()
+                .contains(RATE_LIMIT_NEEDLE)
+        })
+    }
 }
 #[derive(Clone, Deserialize)]
 pub(crate) struct AccountListEntry {
@@ -452,7 +486,7 @@ pub(crate) struct AccountListEntry {
 
 #[cfg(test)]
 mod tests {
-    use super::{WgResponse, last_battle_time_of};
+    use super::{WgError, WgResponse, last_battle_time_of};
 
     /// The ASIA pool answers HTTP 200 + code 504 / SOURCE_NOT_AVAILABLE for
     /// zero-match searches AND sporadic backend failures; the classifier is
@@ -482,6 +516,85 @@ mod tests {
         let ok: WgResponse<serde_json::Value> =
             serde_json::from_str(r#"{"status":"ok","data":null}"#).expect("parse");
         assert!(!ok.error.is_source_unavailable());
+    }
+
+    /// A rate limit is classified by MESSAGE (the code is not stable across WG
+    /// and Lesta). BOTH documented wordings classify — REQUEST_LIMIT_EXCEEDED
+    /// (Lesta) and RATE_LIMIT_EXCEEDED (WG's other surfaces; the round-2 doc
+    /// advertised it while the needle did not contain it) — plus the case,
+    /// whitespace and prose variants. None of the neighbouring errors may be
+    /// mistaken for a limit: a misfire there hides a configuration fault.
+    #[test]
+    fn rate_limit_is_classified_by_message() {
+        let limited: WgResponse<serde_json::Value> = serde_json::from_str(
+            r#"{"status":"error","error":{"code":500,"message":"REQUEST_LIMIT_EXCEEDED"}}"#,
+        )
+        .expect("parse");
+        assert!(limited.error.is_rate_limited());
+        assert!(!limited.error.is_source_unavailable());
+
+        // Every wordings/spelling variant of the limit phrase.
+        for message in [
+            "REQUEST_LIMIT_EXCEEDED",
+            "RATE_LIMIT_EXCEEDED",
+            "rate_limit_exceeded",
+            "request_limit_exceeded",
+            "  REQUEST_LIMIT_EXCEEDED  ",
+            "REQUEST_LIMIT_EXCEEDED: try again later",
+            "RATE_LIMIT_EXCEEDED: slow down",
+            " request_limit_exceeded: slow down ",
+        ] {
+            let drifted: WgResponse<serde_json::Value> = serde_json::from_str(&format!(
+                r#"{{"status":"error","error":{{"message":"{message}"}}}}"#
+            ))
+            .expect("parse");
+            assert!(
+                drifted.error.is_rate_limited(),
+                "{message:?} must classify as a rate limit"
+            );
+        }
+
+        // ... and the neighbours that must NOT be read as a rate limit: each
+        // shares no substring with the needle, so a limit never hides a
+        // credential or access fault.
+        for message in [
+            "INVALID_APPLICATION_ID",
+            "ACCESS_DENIED",
+            "SOURCE_NOT_AVAILABLE",
+            "METHOD_NOT_FOUND",
+        ] {
+            let other: WgResponse<serde_json::Value> = serde_json::from_str(&format!(
+                r#"{{"status":"error","error":{{"message":"{message}"}}}}"#
+            ))
+            .expect("parse");
+            assert!(
+                !other.error.is_rate_limited(),
+                "{message:?} must NOT classify as a rate limit"
+            );
+        }
+
+        // SOURCE_NOT_AVAILABLE is a different story and stays out of the
+        // rate-limit ladder (its own single retry owns it).
+        let source: WgResponse<serde_json::Value> = serde_json::from_str(
+            r#"{"status":"error","error":{"code":504,"message":"SOURCE_NOT_AVAILABLE"}}"#,
+        )
+        .expect("parse");
+        assert!(!source.error.is_rate_limited());
+
+        // A genuine credential error keeps surfacing as an error, and a
+        // healthy answer is never a rate limit.
+        let invalid_id: WgResponse<serde_json::Value> = serde_json::from_str(
+            r#"{"status":"error","error":{"code":407,"message":"INVALID_APPLICATION_ID"}}"#,
+        )
+        .expect("parse");
+        assert!(!invalid_id.error.is_rate_limited());
+        let ok: WgResponse<serde_json::Value> =
+            serde_json::from_str(r#"{"status":"ok","data":null}"#).expect("parse");
+        assert!(!ok.error.is_rate_limited());
+        assert!(
+            !WgError::default().is_rate_limited(),
+            "no message, no limit"
+        );
     }
 
     /// The badge poll's per-id read: a present node yields the stamp, an

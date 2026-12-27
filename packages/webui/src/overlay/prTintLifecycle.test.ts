@@ -21,6 +21,7 @@ const handlers = new Map<string, Handler>();
 
 let resolveBatch: ((rows: unknown[]) => void) | null = null;
 let batchNames: string[] = [];
+let batchIds: (number | null)[] | null = null;
 
 const arena = {
   matchGroup: "pvp",
@@ -98,6 +99,7 @@ beforeAll(async () => {
       invoke: vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
         if (cmd === "lookup_players_stats_batch") {
           batchNames = (args?.names as string[]) ?? [];
+          batchIds = (args?.ids as (number | null)[] | null) ?? null;
           return new Promise((resolve) => {
             resolveBatch = resolve as (rows: unknown[]) => void;
           });
@@ -129,6 +131,9 @@ describe("overlay plate-skill emphasis", () => {
 
     // The batch is debounced (250 ms) — wait for the call before resolving.
     await vi.waitFor(() => expect(resolveBatch).not.toBeNull());
+    // The roster rows' account ids ride the batch, index-aligned with the
+    // names it asks for (the backend's one-sweep id path).
+    expect(batchIds).toEqual([1, 2, 3]);
     resolveBatch!(batchRows());
     await vi.waitFor(() => expect(tintOf(chipOf("red_band"))).not.toBe(""));
 

@@ -8,6 +8,7 @@
  *  cache entry's in-place writeback). */
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ref } from "vue";
 
 import { api, type ArenaInfo, type PlayerShipStats, type PlayerStats } from "@/api";
 import { statsPrefsState } from "@/stores/statsPrefs";
@@ -348,6 +349,185 @@ describe("roster-stats progress stream (CN per-slot events)", () => {
         .mocked(api.lookupPlayersStatsBatch)
         .mock.calls.every((c) => !c[0].includes("cache_only")),
     ).toBe(true);
+  });
+});
+
+describe("live roster batch account ids", () => {
+  it("ships the roster's account ids aligned to the chunk, and null when unknown", async () => {
+    vi.useFakeTimers();
+    try {
+      // Name-phase only: this test watches the batch's wire arguments.
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([]);
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+
+      // A live roster whose rows carry real account ids (the probe's
+      // records on Lesta, the arena file's rows on WG), one row parked on
+      // the walk-sourced 0 placeholder, and one co-op bot that must stay
+      // out of the batch exactly as before.
+      const identified = {
+        dateTime: "2026-12-27 ids",
+        vehicles: [
+          { id: 501, name: "id_row_a", relation: 0, shipId: 1 },
+          { id: 502, name: "id_row_b", relation: 1, shipId: 2 },
+          { id: 0, name: "id_row_unknown", relation: 2, shipId: 3 },
+          { id: 7, name: ":Seal:", relation: 2, shipId: 4 },
+        ],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      useRosterStats({ realm: () => "ru", arena: () => identified });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      const calls = vi.mocked(api.lookupPlayersStatsBatch).mock.calls;
+      expect(calls[0]?.[0]).toEqual(["id_row_a", "id_row_b", "id_row_unknown"]);
+      // Index-aligned with the names: the unknown row keeps a null slot,
+      // so only that one name falls back to the account/list sweep.
+      expect(calls[0]?.[1]).toEqual([501, 502, null]);
+
+      // A walk-sourced frame (the probe's name-only `sides` bridge) parks
+      // every row on the 0 placeholder, so the chunk knows NO id and
+      // answers null rather than an array of nulls — the RPC keeps its
+      // nickname-only request shape.
+      const walkOnly = {
+        dateTime: "2026-12-27 walk",
+        vehicles: [{ id: 0, name: "id_row_walk", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      useRosterStats({ realm: () => "ru", arena: () => walkOnly });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      const second = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.at(-1);
+      expect(second?.[0]).toEqual(["id_row_walk"]);
+      expect(second?.[1]).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("soft misses (null rows) stay out of the session cache", () => {
+  it("paints '—' for a null row, keeps the real row cached, and re-asks the null one next battle", async () => {
+    vi.useFakeTimers();
+    try {
+      // Global columns only — this test is about the name phase.
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      // The 2026-12-27 RU incident shape: one name in the chunk is
+      // rate-limited and degrades to a null row, beside a row that answers
+      // normally.
+      vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) =>
+        names.map((name) =>
+          name === "throttled_row" ? null : mockPlayer({ name, winrate: 52 }),
+        ),
+      );
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      const arena = ref({
+        dateTime: "2026-12-27 throttled",
+        vehicles: [
+          { id: 9_001, name: "throttled_row", relation: 0, shipId: 1 },
+          { id: 9_002, name: "answered_row", relation: 1, shipId: 2 },
+        ],
+      } as unknown as ArenaInfo); /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      const { stats } = useRosterStats({ realm: () => "ru", arena: () => arena.value });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      // (a) The degraded row renders "—" (spinner off, no numbers); the row
+      // beside it lands normally.
+      expect(stats.get(9_001)?.loading).toBe(false);
+      expect(stats.get(9_001)?.winrate).toBeNull();
+      expect(stats.get(9_001)?.accountId).toBeNull();
+      expect(stats.get(9_002)?.winrate).toBe(52);
+
+      // (b)/(c) A battle switch re-seeds both slots from the module cache:
+      // the answered row is served from cache (no new request), the degraded
+      // row is ASKED AGAIN — its null was never memoized, so one throttle
+      // cannot pin "no data" for the rest of the process.
+      arena.value = {
+        dateTime: "2026-12-27 throttled next",
+        vehicles: [
+          { id: 9_001, name: "throttled_row", relation: 0, shipId: 1 },
+          { id: 9_002, name: "answered_row", relation: 1, shipId: 2 },
+        ],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      await vi.advanceTimersByTimeAsync(400);
+
+      const lastCall = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.at(-1);
+      expect(lastCall?.[0]).toEqual(["throttled_row"]);
+      expect(stats.get(9_002)?.winrate).toBe(52);
+      expect(stats.get(9_001)?.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("soft-miss budget is independent of the hard failure ladder", () => {
+  it("spends the soft bursts first, then still gives a later transport failure its own fresh burst", async () => {
+    vi.useFakeTimers();
+    try {
+      // Global columns only — this test is about the name phase.
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      const asked: string[] = [];
+      vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) => {
+        asked.push(...names);
+        // The hard name's chunk always rejects (a transport failure); every
+        // other chunk answers a null row (a soft miss).
+        if (names.includes("hard_fail_row")) throw new Error("wg down");
+        return names.map(() => null);
+      });
+      const soft = { id: 7_001, name: "soft_budget_row", relation: 0, shipId: 1 };
+      const hard = { id: 7_002, name: "hard_fail_row", relation: 1, shipId: 2 };
+      const arena = ref({
+        dateTime: "2026-12-28 budgets",
+        vehicles: [soft],
+      } as unknown as ArenaInfo); /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      useRosterStats({
+        realm: () => "ru",
+        arena: () => arena.value,
+        // Per-name realms keep the two names in SEPARATE chunks, so the
+        // hard chunk's rejection never drags the soft name into the hard set.
+        realms: () => ({ soft_budget_row: "ru", hard_fail_row: "eu" }),
+      });
+      const askedFor = (name: string) => asked.filter((n) => n === name).length;
+
+      // Burn the WHOLE soft burst budget: the initial wave plus two 3 s
+      // retries — three asks, then the ladder moves to its 30 s re-probes.
+      await vi.advanceTimersByTimeAsync(250);
+      expect(askedFor("soft_budget_row")).toBe(1);
+      await vi.advanceTimersByTimeAsync(3_200);
+      expect(askedFor("soft_budget_row")).toBe(2);
+      await vi.advanceTimersByTimeAsync(3_200);
+      expect(askedFor("soft_budget_row")).toBe(3);
+
+      // A genuine transport failure lands LATER in the same battle (a
+      // roster addition): it must still get its own FRESH two-round burst,
+      // even though the soft budget is spent.
+      arena.value = {
+        dateTime: "2026-12-28 budgets",
+        vehicles: [soft, hard],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      await vi.advanceTimersByTimeAsync(300);
+      expect(askedFor("hard_fail_row")).toBe(1);
+      const softBaseline = askedFor("soft_budget_row");
+
+      // Hard burst round 1: only the hard name is re-asked — the soft name
+      // sits on its OWN timer and must not ride the hard rounds.
+      await vi.advanceTimersByTimeAsync(3_200);
+      expect(askedFor("hard_fail_row")).toBe(2);
+      expect(askedFor("soft_budget_row")).toBe(softBaseline);
+      // Hard burst round 2.
+      await vi.advanceTimersByTimeAsync(3_200);
+      expect(askedFor("hard_fail_row")).toBe(3);
+      expect(askedFor("soft_budget_row")).toBe(softBaseline);
+
+      // The soft re-probe budget is its own SMALLER ladder: exactly three
+      // 30 s rounds (six asks in total, initial + 2 bursts + 3 re-probes),
+      // then nothing more for the rest of the battle.
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(askedFor("soft_budget_row")).toBe(6);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(askedFor("soft_budget_row")).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -777,6 +777,10 @@ async fn enrich_team_win_rates(
     for (realm, names) in &union_by_realm {
         match super::wg_api::lookup_players_stats_batch_core(
             names.clone(),
+            // Contribution enrichment has names only (its rosters come from
+            // the planned teams, never a live arena), so it rides the name
+            // path — an empty id vec is the byte-identical pre-ids behavior.
+            Vec::new(),
             realm.clone(),
             None,
             None,
