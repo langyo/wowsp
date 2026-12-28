@@ -300,15 +300,16 @@ function shipIdOfName(name: string): number | null {
  *  batch can resolve this card with ONE account/info request instead of an
  *  account/list nickname sweep — the shape that fits Lesta's 10
  *  requests/second per-IP budget. A walk-sourced frame writes 0 and bots
- *  carry negative placeholders; both stay unknown. */
+ *  carry negative placeholders; both stay unknown. A name matching MORE
+ *  than one roster row stays unknown too: the first-match pick used to
+ *  hand BOTH same-named rows one id, and while the name path live-verifies
+ *  its answer, a shipped id pins a stranger's card — ambiguity resolves to
+ *  null instead. */
 function accountIdOfName(name: string): number | null {
-  for (const v of arenaVehicles) {
-    if (v.name === name) {
-      const id = v.id ?? 0;
-      return id > 0 ? id : null;
-    }
-  }
-  return null;
+  const matches = arenaVehicles.filter((v) => v.name === name);
+  if (matches.length !== 1) return null;
+  const id = matches[0]?.id ?? 0;
+  return id > 0 ? id : null;
 }
 
 function resetBattleState() {

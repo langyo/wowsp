@@ -148,6 +148,56 @@ describe("fetchRosterStatsByNames karma mapping", () => {
   });
 });
 
+describe("fetchRosterStatsByNames roster account ids", () => {
+  it("rides the roster ids per chunk and nulls a duplicated nickname's slot", async () => {
+    // Global columns only — this test exercises the ids the batch carries.
+    statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([
+      mockPlayer({ name: "twin_flame", accountId: 11 }),
+      mockPlayer({ name: "solo_sailor", accountId: 22 }),
+    ]);
+    vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+    // twin_flame sits in TWO roster rows (a duplicated nickname): the old
+    // first-match find() handed BOTH rows account 11 — pinning a stranger's
+    // row where the name path would have live-verified the answer. The
+    // duplicated slot must null out while unique names keep their real ids
+    // (and a walk-sourced id-less row stays unknown too).
+    const vehicles = [
+      { id: 11, name: "twin_flame", relation: 0, shipId: 1 },
+      { id: 12, name: "twin_flame", relation: 1, shipId: 2 },
+      { id: 22, name: "solo_sailor", relation: 2, shipId: 3 },
+      { id: 0, name: "walked_in", relation: 2, shipId: 4 },
+    ];
+
+    const out = await fetchRosterStatsByNames(
+      ["twin_flame", "solo_sailor", "walked_in"],
+      "asia",
+      undefined,
+      vehicles,
+    );
+
+    // All misses fit one chunk (ROSTER_QUERY_CHUNK = 6), index-aligned.
+    const batch = vi.mocked(api.lookupPlayersStatsBatch).mock.calls[0];
+    expect(batch?.[0]).toEqual(["twin_flame", "solo_sailor", "walked_in"]);
+    expect(batch?.[1]).toEqual([null, 22, null]);
+    expect(out.get("solo_sailor")?.accountId).toBe(22);
+  });
+
+  it("keeps the name-only shape when the caller holds no roster", async () => {
+    statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+    vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([
+      mockPlayer({ name: "bare_name", accountId: 3 }),
+    ]);
+    vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+
+    await fetchRosterStatsByNames(["bare_name"], "asia");
+
+    // No roster → the request keeps its array-less shape (never an array
+    // of nulls).
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls[0]?.[1]).toBeNull();
+  });
+});
+
 describe("fetchRosterAccount", () => {
   it("answers from the warm cache with no request and no side lookup", async () => {
     vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([mockPlayer()]);
@@ -220,6 +270,27 @@ describe("fetchRosterAccount", () => {
 
     expect(await fetchRosterAccount("refused", "asia")).toBeNull();
     expect(api.lookupPlayersStatsBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rides a roster account id through the single-name batch when one is known", async () => {
+    // The mock answers accountId 88 while the request carries the roster's
+    // 77 — the result must shape from the ANSWER's own id (the wire row is
+    // authoritative), which is exactly what battleKudos consumes.
+    vi.mocked(api.lookupPlayersStatsBatch)
+      .mockResolvedValueOnce([mockPlayer({ name: "id_rider", accountId: 88 })])
+      .mockResolvedValueOnce([mockPlayer({ name: "id_walker", accountId: 78 })]);
+
+    // The battle carried a real id: the batch resolves the name with ONE
+    // account/info request — no nickname account/list sweep.
+    expect(await fetchRosterAccount("id_rider", "asia", 77)).toEqual({
+      accountId: 88,
+      realm: "asia",
+    });
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls[0]?.[1]).toEqual([77]);
+
+    // No id source → the name-only shape.
+    await fetchRosterAccount("id_walker", "asia");
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls[1]?.[1]).toBeNull();
   });
 });
 

@@ -937,14 +937,32 @@ pub struct NetworkProbeReport {
     pub direct_preferred_hosts: Vec<String>,
 }
 
+/// The host a probe URL dials — the input the pacing gate keys on.
+/// `None` when the URL does not parse or names no host; the gate treats
+/// unknown hosts as a no-op, so those sends proceed unchanged.
+fn probe_dial_host(url: &str) -> Option<String> {
+    reqwest::Url::parse(url)
+        .ok()?
+        .host_str()
+        .map(str::to_string)
+}
+
 /// One probe: GET `url` over `client`, timing the attempt. Never fails —
-/// a transport error becomes a failed row with its Display text.
+/// a transport error becomes a failed row with its Display text. Each send
+/// passes the pacing gate first ([`pace_before_dial`]): the wg-api endpoint
+/// shares the stats family's per-IP WG budget, and this user-clicked probe
+/// was the one WG dial still outside the gate. github.com is unpaced (the
+/// gate no-ops it), and the reservation waits OUTSIDE the measured window —
+/// `elapsed_ms` stays a pure transport figure.
 async fn probe_one(
     client: &reqwest::Client,
     endpoint: &str,
     path: &str,
     url: &str,
 ) -> NetworkProbeRow {
+    if let Some(host) = probe_dial_host(url) {
+        super::upstream_health::pace_before_dial(&host).await;
+    }
     let started = std::time::Instant::now();
     let outcome = client.get(url).timeout(PROBE_TIMEOUT).send().await;
     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -1175,6 +1193,54 @@ mod tests {
         assert!(redirect_hop_allowed(&http_localhost).is_ok());
         let downgrade = reqwest::Url::parse("http://evil.example.org/x").unwrap();
         assert!(redirect_hop_allowed(&downgrade).is_err());
+    }
+
+    /// The probe's pacing seam extracts exactly the gate's key: the wg-api
+    /// endpoint yields its bare host (a member of the WG pacing table — the
+    /// gate reserves a slot for it), github yields its own (not in the
+    /// table — the gate no-ops and the row stays untouched), and an
+    /// unparsable URL yields nothing (the send proceeds ungated).
+    #[test]
+    fn probe_dial_host_extracts_the_pacing_gate_key() {
+        assert_eq!(
+            probe_dial_host("https://api.worldofwarships.asia/").as_deref(),
+            Some("api.worldofwarships.asia")
+        );
+        assert_eq!(
+            probe_dial_host("https://github.com/robots.txt").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(probe_dial_host("not a url"), None);
+    }
+
+    /// Wiring witness for the probe's gate (the m1 guard
+    /// `the_chain_passes_its_paced_gate_before_dialing`, one seam over): a
+    /// paced host on a scheme reqwest refuses to dial AT ALL (ftp — rejected
+    /// synchronously, no DNS, no socket) must still show exactly one pacing
+    /// reservation before the send attempt; delete the gate line in
+    /// [`probe_one`] and this goes red while every row-shaped test stays
+    /// green.
+    #[tokio::test]
+    async fn the_probe_passes_its_paced_gate_before_dialing() {
+        use std::sync::atomic::Ordering;
+        // Serialize against the chain witness (upstream_health) — the delta==1
+        // assertion reads a process-global counter (see PACED_WITNESS_LOCK).
+        let _witness = crate::commands::upstream_health::PACED_WITNESS_LOCK
+            .lock()
+            .await;
+        let paced_before = crate::commands::upstream_health::PACED_SENDS.load(Ordering::SeqCst);
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client");
+        let row = probe_one(&client, "wg-api", "direct", "ftp://clans.wowsgame.cn/").await;
+        assert!(!row.ok, "the undialable scheme must return a failed row");
+        assert!(row.error.is_some(), "the refusal text must carry");
+        assert_eq!(
+            crate::commands::upstream_health::PACED_SENDS.load(Ordering::SeqCst) - paced_before,
+            1,
+            "exactly one pacing reservation before the refused dial"
+        );
     }
 
     /// A legacy JSON config migrates to canonical TOML on load, and the

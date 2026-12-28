@@ -735,11 +735,17 @@ function shipIdOfName(name: string): number | null {
  *  nickname, which bursts past Lesta's 10 requests/second per-IP budget
  *  and leaves the rejected chunks blank for the rest of the battle. A slot
  *  stays null when the roster has no usable id (a walk-sourced frame
- *  writes 0, bots carry negative placeholders); a chunk that knows NONE
+ *  writes 0, bots carry negative placeholders) or when the name matches
+ *  MORE than one roster row: the first-match pick used to hand BOTH
+ *  same-named rows one id, and while the name path live-verifies its
+ *  answer, a shipped id pins a stranger's row — ambiguity resolves to
+ *  null instead (unique names keep theirs). A chunk that knows NONE
  *  answers null, so the RPC keeps its name-only shape. */
 function rosterAccountIds(names: string[]): (number | null)[] | null {
   const ids = names.map((name) => {
-    const id = arena?.vehicles.find((v) => v.name === name)?.id ?? 0;
+    const matches = (arena?.vehicles ?? []).filter((v) => v.name === name);
+    if (matches.length !== 1) return null;
+    const id = matches[0]?.id ?? 0;
     return id > 0 ? id : null;
   });
   return ids.some((id) => id != null) ? ids : null;
