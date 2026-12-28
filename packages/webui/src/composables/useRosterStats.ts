@@ -131,15 +131,20 @@ function enqueueRosterBatch(
  *  bursts past Lesta's 10 requests/second per-IP budget and leaves the
  *  rejected chunks blank for the rest of the battle. A slot stays null
  *  when the roster carries no usable id (a walk-sourced frame writes 0,
- *  bots carry negative placeholders); a chunk with NO known id answers
- *  null, so the RPC keeps its name-only shape instead of shipping an
- *  array of nulls. */
+ *  bots carry negative placeholders) or when the name matches MORE than
+ *  one roster row: the first-match pick used to hand BOTH same-named rows
+ *  one id, and while the name path live-verifies its answer, a shipped id
+ *  pins a stranger's row — ambiguity resolves to null instead (unique
+ *  names keep theirs); a chunk with NO known id answers null, so the RPC
+ *  keeps its name-only shape instead of shipping an array of nulls. */
 function chunkAccountIds(
   names: string[],
-  vehicles: readonly VehicleEntry[],
+  vehicles: ReadonlyArray<{ name: string; id: number }>,
 ): (number | null)[] | null {
   const ids = names.map((name) => {
-    const id = vehicles.find((v) => v.name === name)?.id ?? 0;
+    const matches = vehicles.filter((v) => v.name === name);
+    if (matches.length !== 1) return null;
+    const id = matches[0]?.id ?? 0;
     return id > 0 ? id : null;
   });
   return ids.some((id) => id != null) ? ids : null;
@@ -1232,11 +1237,18 @@ export function useRosterStats(options: UseRosterStatsOptions) {
  * more per player when the ship-scoped list attaches — so progressive
  * surfaces render first-arrived-first-shown instead of waiting for the
  * whole roster. Callers that only await the returned map are unaffected.
+ *
+ * `vehicles` (optional) is the arena roster the caller holds, when it
+ * holds one: its per-row account ids ride each sub-batch so the backend
+ * resolves the chunk with ONE account/info request instead of a per-name
+ * account/list sweep (the live pipeline's cheap path). Callers without
+ * any id source omit it and keep the name-only shape.
  */
 export async function fetchRosterStatsByNames(
   names: string[],
   realm: string,
   onArrive?: (name: string, entry: RosterStat) => void,
+  vehicles?: ReadonlyArray<{ name: string; id: number }> | null,
 ): Promise<Map<string, RosterStat>> {
   const out = new Map<string, RosterStat>();
   if (!realm) return out;
@@ -1283,7 +1295,14 @@ export async function fetchRosterStatsByNames(
       for (let i = 0; i < misses.length; i += ROSTER_QUERY_CHUNK) {
         const chunkNames = misses.slice(i, i + ROSTER_QUERY_CHUNK);
         jobs.push(
-          enqueueRosterBatch(chunkNames, null, realm, false).then(
+          enqueueRosterBatch(
+            chunkNames,
+            // The caller's roster rides each chunk (see the docstring):
+            // null when it holds no roster — the name-only shape.
+            chunkAccountIds(chunkNames, vehicles ?? []),
+            realm,
+            false,
+          ).then(
             (results) => {
               chunkNames.forEach((name, j) => {
                 const r = results[j];
@@ -1373,17 +1392,30 @@ export async function fetchRosterStatsByNames(
  *  hidden-profile clan gate: a caller that only needs the key (the kudos
  *  card's baseline lookup, stores/battleKudos) pays at most one request
  *  and triggers nothing on the side. Null for an empty realm, a name the
- *  batch could not answer, a hidden profile or an id-less row. */
+ *  batch could not answer, a hidden profile or an id-less row.
+ *
+ * `accountId` (optional) is the roster row's id when the caller holds one:
+ *  it rides the single-name batch so the backend resolves the name without
+ *  a nickname account/list request (null = the name-only path). */
 export async function fetchRosterAccount(
   name: string,
   realm: string,
+  accountId?: number | null,
 ): Promise<{ accountId: number; realm: string } | null> {
   if (!realm) return null;
   const key = rosterCacheKey(realm, name);
   const cached = statCache.get(key);
   let stat = cached;
   if (!stat) {
-    const rows = await enqueueRosterBatch([name], null, realm, false).catch(() => null);
+    const rows = await enqueueRosterBatch(
+      [name],
+      // The >0 filter mirrors the id path's own slot rule (a 0/negative id
+      // is a walk-sourced placeholder, not an account) — without it a caller
+      // holding a placeholder would ship an array the backend drops anyway.
+      accountId != null && accountId > 0 ? [accountId] : null,
+      realm,
+      false,
+    ).catch(() => null);
     const row = rows?.[0];
     if (!row) return null;
     stat = rosterStatOf(row);

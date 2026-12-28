@@ -444,7 +444,15 @@ const PostBattleFallbackPanel = defineComponent({
       if (names.length === 0 || !realm.value) return;
       nameStatsLoading.value = true;
       try {
-        nameStats.value = await fetchRosterStatsByNames(names, realm.value);
+        // The roster rides the batch: its per-row account ids resolve each
+        // chunk with ONE account/info request instead of a per-name
+        // account/list sweep (the live pipeline's cheap path).
+        nameStats.value = await fetchRosterStatsByNames(
+          names,
+          realm.value,
+          undefined,
+          props.vehicles,
+        );
       } finally {
         nameStatsLoading.value = false;
       }
@@ -2606,13 +2614,24 @@ export default defineComponent({
             /* optional provenance — the sheet simply omits the fingerprint */
           }
         })();
-        const names = (parser.current.value?.vehicles ?? [])
+        // Captured beside `names` so a newer replay's parse cannot leak a
+        // different roster into this sheet's batch mid-flight.
+        const vehicles = parser.current.value?.vehicles ?? [];
+        const names = vehicles
           .map((vehicle) => vehicle.name)
           .filter((name) => !isAiName(name));
         if (names.length === 0) return;
         void (async () => {
           try {
-            const stats = await fetchRosterStatsByNames(names, realm.value);
+            // The roster rides the batch: its per-row account ids resolve
+            // each chunk with ONE account/info request instead of a
+            // per-name account/list sweep (the live pipeline's cheap path).
+            const stats = await fetchRosterStatsByNames(
+              names,
+              realm.value,
+              undefined,
+              vehicles,
+            );
             if (seq === sheetFacesSeq) {
               reportRosterStats.value = stats;
               if (staticReport.value && !reportEmblem.value) {

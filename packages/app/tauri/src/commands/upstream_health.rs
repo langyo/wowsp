@@ -391,6 +391,17 @@ fn reserve_paced_slot(
 /// pins it hermetically by watching this counter.
 pub(crate) static PACED_SENDS: AtomicU64 = AtomicU64::new(0);
 
+/// Test-only serialization for the TWO wiring-witness tests that read
+/// [`PACED_SENDS`] as a process-global delta (upstream_health's chain witness
+/// and network.rs's probe witness): both assert `delta == 1` on the same
+/// counter, and the test binary runs them in parallel threads — without this
+/// lock their load/gate/assert sequences can interleave and fail each other
+/// spuriously. Held across each witness's whole observe window (a tokio
+/// mutex, because that window spans awaits); test-only, so the lib build
+/// never sees it.
+#[cfg(test)]
+pub(crate) static PACED_WITNESS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Wait for `host`'s bucket's next send slot — the pacing gate
 /// [`send_proxy_direct_chain`] runs before it dials. A no-op for every unpaced
 /// host (loopback, GitHub, wows-numbers), so the cache-mesh fetches and the
@@ -1803,6 +1814,9 @@ mod tests {
     #[tokio::test]
     async fn the_chain_passes_its_paced_gate_before_dialing() {
         use futures::FutureExt;
+        // Serialize against the probe witness (network.rs) — the delta==1
+        // assertion reads a process-global counter (see WITNESS_LOCK).
+        let _witness = PACED_WITNESS_LOCK.lock().await;
         let host = "clans.wowsgame.cn";
         let paced_before = PACED_SENDS.load(Ordering::SeqCst);
         let dials = std::sync::Arc::new(AtomicU64::new(0));

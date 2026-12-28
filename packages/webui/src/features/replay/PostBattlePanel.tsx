@@ -572,7 +572,10 @@ export default defineComponent({
       };
       await Promise.all(
         [...byRealm].map(([realm, names]) =>
-          fetchRosterStatsByNames([...names], realm, arrive),
+          // The descriptor roster rides the fetch: its per-row account ids
+          // resolve each chunk with ONE account/info request instead of a
+          // per-name account/list sweep (the live pipeline's cheap path).
+          fetchRosterStatsByNames([...names], realm, arrive, props.roster),
         ),
       );
     }

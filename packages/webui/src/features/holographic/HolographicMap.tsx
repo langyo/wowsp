@@ -1498,7 +1498,15 @@ const RECORDED_DOLLY_MIN = -40;
       if (names.length === 0 || !props.realm) return Promise.resolve();
       nameStatsLoadedFor = path;
       nameStatsLoading.value = true;
-      const promise = fetchRosterStatsByNames(names, props.realm)
+      const promise = fetchRosterStatsByNames(
+        // The roster rides the batch: its per-row account ids resolve each
+        // chunk with ONE account/info request instead of a per-name
+        // account/list sweep (the live pipeline's cheap path).
+        names,
+        props.realm,
+        undefined,
+        props.vehicles,
+      )
         .then((m) => {
           if (nameStatsLoadedFor === path) nameStats.value = m;
         })
