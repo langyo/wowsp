@@ -980,8 +980,9 @@ export default defineComponent({
           text: t("replay.live.detectedRows", { n: s.rows ?? 0 }),
         };
       }
-      // Searching/fallback are settling states — carry the same inline
-      // spinner the loading roster rows use (HkSpinner, currentcolor tone).
+      // Searching/fallback are settling states — carry the inline ring
+      // spinner (HkSpinner, currentcolor tone); the roster rows' own
+      // loading face is the chasing dots (ChasingDots).
       if (s && (s.state === "searching" || s.state === "fallback")) {
         return { cls: "searching", spin: true, text: t("replay.live.searching") };
       }
@@ -1574,7 +1575,7 @@ export default defineComponent({
       // Both densities render the same shared stat cells (rosterStatCols), so
       // they share a name-keyed view of this panel's id-keyed stats. Rows
       // still loading drop out of the view (their columns then carry the
-      // spinner like every surface).
+      // chasing-dots loading face like every surface).
       const nameStats = new Map<string, RosterStat>();
       for (const v of props.arena.vehicles) {
         const st = stats.get(v.id);

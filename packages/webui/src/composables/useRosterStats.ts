@@ -426,6 +426,14 @@ function forgetShipLists(entries: ReadonlyArray<{ accountId: number; realm: stri
 // per window fans out to a small registry of per-instance appliers; the
 // chunk resolution (runBatch) stays the authoritative barrier — the event
 // rows are identical data, so application is idempotent.
+//
+// Null-tick contract: a streamed null is exactly as indistinguishable a
+// transient as a chunk null (degraded vs genuinely absent), so it gets the
+// chunk path's OWN paint — the pending face, never the cache. Caching it
+// here would memoize one degraded CN answer as a permanent dash, the S1
+// bug class #2284 closed for the chunk path; painting pending keeps the
+// chasing dots until the authoritative chunk lands and its soft ladder
+// takes over the re-ask.
 
 type RosterProgressApplier = (name: string, st: RosterStat) => void;
 
@@ -444,7 +452,20 @@ function wireRosterStatsProgress(): void {
   if (rosterProgressWired) return;
   rosterProgressWired = true;
   void api.listenRosterStatsProgress?.((p) => {
-    const st = p.stats ? rosterStatOf(p.stats) : emptyStat(false);
+    if (!p.stats) {
+      // Null tick: paint the pending face into the slots and touch
+      // nothing else — see the null-tick contract above.
+      const pending = emptyStat(true);
+      for (const apply of rosterProgressAppliers) {
+        try {
+          apply(p.name, pending);
+        } catch {
+          // One broken applier never starves the others.
+        }
+      }
+      return;
+    }
+    const st = rosterStatOf(p.stats);
     if (statCache.size >= STAT_CACHE_MAX) statCache.clear();
     statCache.set(rosterCacheKey(p.realm, p.name), st);
     for (const apply of rosterProgressAppliers) {
@@ -553,18 +574,39 @@ export function useRosterStats(options: UseRosterStatsOptions) {
     }
   }
 
-  /** Paint a soft miss ("no data", spinner off) into the reactive slots
-   *  WITHOUT seeding `statCache`. A null batch row means EITHER "this name
+  /** Paint a soft miss as STILL PENDING into the reactive slots WITHOUT
+   *  seeding `statCache`. A null batch row means EITHER "this name
    *  does not exist on the realm" OR "the backend had to degrade this name"
    *  (the Lesta per-name rate limiting) — indistinguishable on the wire, and
    *  the backend deliberately does not memoize the degraded case. Caching
    *  the null here would turn one throttled answer into permanent "no data"
    *  for the whole process (the module cache outlives battles; only the
    *  manual refresh wipes it), so the soft miss is painted only and rides
-   *  the batch retry ladder in runBatch. */
-  function paintNoData(name: string) {
+   *  the batch retry ladder in runBatch. While the ladder lives the row
+   *  keeps the chasing-dots LOADING face (the overlay Tab table's own
+   *  loader — a null row is "not known YET", not a verdict, and an
+   *  immediate dash read exactly like one); the honest dash settles only
+   *  when the ladder exhausts for the battle (settleSoftMissed) — dots
+   *  that can never resolve would lie. */
+  function paintPending(name: string) {
     for (const v of options.arena()?.vehicles ?? []) {
-      if (v.name === name && !AI_NAME.test(name)) stats.set(v.id, { ...emptyStat(false) });
+      if (v.name === name && !AI_NAME.test(name)) stats.set(v.id, { ...emptyStat(true) });
+    }
+  }
+
+  /** Settle soft-missed names' slots to the honest dash ("no data THIS
+   *  battle") once their soft ladder has run dry — WITHOUT seeding
+   *  `statCache` (the S1 rule stands: never memoize a transient failure,
+   *  so the next battle re-asks them from scratch). Only still-loading
+   *  slots flip: an answer that landed meanwhile (a later wave or the
+   *  progress stream) must not be wiped. */
+  function settleSoftMissed(names: Iterable<string>) {
+    for (const name of names) {
+      for (const v of options.arena()?.vehicles ?? []) {
+        if (v.name !== name || AI_NAME.test(name)) continue;
+        const prev = stats.get(v.id);
+        if (prev?.loading) stats.set(v.id, emptyStat(false));
+      }
     }
   }
 
@@ -603,7 +645,17 @@ export function useRosterStats(options: UseRosterStatsOptions) {
   wireRosterStatsProgress();
   const applyProgressRow: RosterProgressApplier = (name, st) => {
     for (const v of options.arena()?.vehicles ?? []) {
-      if (v.name === name && !AI_NAME.test(name)) stats.set(v.id, { ...st });
+      if (v.name !== name || AI_NAME.test(name)) continue;
+      // A PENDING tick may only land on a slot that is missing or still
+      // loading. The stream carries every CN roster batch this WINDOW
+      // fires — the markers modal's preview, the one-shot views — so a
+      // foreign null tick would otherwise resurrect the chasing dots on
+      // a row this pipeline already settled (an exhausted soft-missed or
+      // hard-failed dash), and nothing would ever re-ask it. Settled
+      // rows keep their face; real rows always overwrite (a verdict).
+      const prev = stats.get(v.id);
+      if (st.loading && prev && !prev.loading) continue;
+      stats.set(v.id, { ...st });
     }
     gateClanWinrate(name, st, battleGen);
     ensureShipLists();
@@ -767,9 +819,9 @@ export function useRosterStats(options: UseRosterStatsOptions) {
     const landed: Array<{ name: string; row: PlayerStats | null }> = [];
     const failed: string[] = [];
     // Names whose row came back NULL (not-found OR a backend-degraded
-    // lookup — see paintNoData). They are painted, never cached, and the
-    // ladder below re-asks them: a throttled name must not settle as
-    // permanent "no data".
+    // lookup — see paintPending). They are painted LOADING, never cached,
+    // and the ladder below re-asks them: a throttled name must not settle
+    // as permanent "no data" while its ladder still lives.
     const softMiss: string[] = [];
     // Set when any chunk's rejection says the region API REFUSED this
     // client (the CN 401/403 marker) — see the ladder below: a block is
@@ -801,11 +853,12 @@ export function useRosterStats(options: UseRosterStatsOptions) {
                   const name = chunkNames[j];
                   const row = rows[j] ?? null;
                   if (!row) {
-                    // No row: settle the spinner as "—" WITHOUT caching the
-                    // verdict (paintNoData) and hand the name to the retry
+                    // No row: keep the chasing dots WITHOUT caching the
+                    // verdict (paintPending) and hand the name to the soft
                     // ladder — the answer may be a degraded lookup, not a
-                    // verdict.
-                    paintNoData(name);
+                    // verdict; the dash settles when the ladder exhausts
+                    // (settleSoftMissed).
+                    paintPending(name);
                     softMiss.push(name);
                     continue;
                   }
@@ -873,6 +926,10 @@ export function useRosterStats(options: UseRosterStatsOptions) {
         // ladder kept re-probing a host that had just blocked this client,
         // which is how a two-battle scrape became a session-long ban.
         if (refused) {
+          // The wave's soft-missed names settle too: a blocked client is
+          // not "loading", it is "no data this battle" (the hard-failed
+          // names already settled through the spinner loop above).
+          settleSoftMissed(softMiss);
           return;
         }
         // ── Hard-failure ladder (unchanged budget: 2 bursts, 10 re-probes)
@@ -913,9 +970,10 @@ export function useRosterStats(options: UseRosterStatsOptions) {
         }
         // ── Soft-miss ladder (own, SMALLER budget: 2 bursts then 3
         // re-probes — max 5 re-asks per absent name per battle). They are
-        // already painted, so no spinner settling; the separate counters
-        // keep a merely-absent name from eating the hard budget a real
-        // transport failure needs later in this same battle.
+        // already painted LOADING, so no settling until the ladder runs
+        // dry; the separate counters keep a merely-absent name from
+        // eating the hard budget a real transport failure needs later in
+        // this same battle.
         if (softMiss.length > 0) {
           if (softRetriesLeft > 0) {
             softRetriesLeft -= 1;
@@ -924,6 +982,18 @@ export function useRosterStats(options: UseRosterStatsOptions) {
               softRetryTimer = setTimeout(() => {
                 softRetryTimer = null;
                 if (gen !== battleGen) return;
+                if (softRetriesLeft <= 0 && softReprobesLeft <= 0 && !softReprobeTimer) {
+                  // Belt-and-braces: under today's timer topology this arm
+                  // cannot fire into an exhausted ladder (a burst only arms
+                  // while burst budget lives, and the re-probes drain only
+                  // after the bursts are gone) — but if a future change
+                  // ever lets it, firing here must settle the staged names,
+                  // never re-queue them: a re-ask with zero budget would
+                  // only land another wave that settles again.
+                  settleSoftMissed(softRetryNames);
+                  softRetryNames.clear();
+                  return;
+                }
                 for (const name of softRetryNames) pendingNames.add(name);
                 softRetryNames.clear();
                 if (!batchTimer && !inFlight && pendingNames.size > 0) {
@@ -944,6 +1014,16 @@ export function useRosterStats(options: UseRosterStatsOptions) {
                   batchTimer = setTimeout(runBatch, 100);
                 }
               }, 30_000);
+            } else if (!softReprobeTimer) {
+              // The soft ladder is exhausted for this battle: no burst
+              // budget, no re-probe budget and nothing armed — these staged
+              // names will never be re-asked, so settle their chasing dots
+              // to the honest dash now (dots that can never resolve would
+              // lie) instead of leaving them spinning until the battle
+              // ends. The dash is painted, never memoized (settleSoftMissed
+              // — the next battle re-asks from scratch).
+              settleSoftMissed(softRetryNames);
+              softRetryNames.clear();
             }
           }
         }
@@ -1192,7 +1272,13 @@ export async function fetchRosterStatsByNames(
     if (misses.length > 0) {
       // Sub-batches like the live pipeline: independent pipeline messages
       // whose landed chunks settle (and surface to `onArrive`) as they
-      // arrive; a failed chunk just leaves its names absent ("—").
+      // arrive. The S1 never-memoize rule holds here too: a NULL row is
+      // 'not known YET' (degraded vs genuinely absent), so it settles the
+      // caller's dash but seeds NOTHING — a memoized dash would leak this
+      // view's verdict into the live pipeline's cache and pin 'no data'
+      // past the battle (ensureStats would never re-ask). A failed chunk
+      // settles its names to dashes as well — the panels must not hold
+      // the loading face on a state that will never ask again.
       const jobs: Promise<void>[] = [];
       for (let i = 0; i < misses.length; i += ROSTER_QUERY_CHUNK) {
         const chunkNames = misses.slice(i, i + ROSTER_QUERY_CHUNK);
@@ -1202,16 +1288,21 @@ export async function fetchRosterStatsByNames(
               chunkNames.forEach((name, j) => {
                 const r = results[j];
                 const st = r ? rosterStatOf(r) : emptyStat(false);
-                const key = rosterCacheKey(realm, name);
-                if (statCache.size >= STAT_CACHE_MAX) statCache.clear();
-                // The cache keeps the pristine entry; the caller gets a copy for
-                // the same ships-attachment isolation as the cache-hit path above.
-                statCache.set(key, st);
+                if (r) {
+                  const key = rosterCacheKey(realm, name);
+                  if (statCache.size >= STAT_CACHE_MAX) statCache.clear();
+                  // The cache keeps the pristine entry; the caller gets a copy for
+                  // the same ships-attachment isolation as the cache-hit path above.
+                  statCache.set(key, st);
+                }
                 settle(name, { ...st });
               });
             },
             () => {
-              /* transient lookup failure — leave the chunk's names out */
+              // Transient lookup failure: settle the chunk's names to
+              // dashes (never cache them) so the rows do not keep the
+              // loading face on a wave that will never come.
+              for (const name of chunkNames) settle(name, emptyStat(false));
             },
           ),
         );
