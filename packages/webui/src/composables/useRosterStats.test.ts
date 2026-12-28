@@ -282,7 +282,7 @@ describe("fetchRosterStatsByNames progressive arrival", () => {
     expect(out.get("luna_sea")?.shipsLoading).toBe(false);
   });
 
-  it("leaves a failed sub-batch's names absent from the result", async () => {
+  it("settles a failed sub-batch's names to dashes instead of leaving them loading", async () => {
     statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
     let call = 0;
     vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) => {
@@ -297,9 +297,44 @@ describe("fetchRosterStatsByNames progressive arrival", () => {
       "asia",
     );
 
-    expect(out.size).toBe(1);
+    // The landed chunk answers as before; the failed chunk's names settle
+    // to the dash so the panels do not hold the loading face on a wave
+    // that will never come (they are NOT cached — see the next test).
     expect(out.has("ok_g")).toBe(true);
-    expect(out.has("fail_a")).toBe(false);
+    expect(out.get("fail_a")?.loading).toBe(false);
+    expect(out.get("fail_a")?.winrate).toBeNull();
+  });
+
+  it("never memoizes a one-shot null row — the next view re-asks", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) =>
+      names.map(() => null),
+    );
+
+    const first = await fetchRosterStatsByNames(["oneshot_null"], "ru");
+    // The dash face settles the caller's row...
+    expect(first.get("oneshot_null")?.loading).toBe(false);
+    expect(first.get("oneshot_null")?.winrate).toBeNull();
+    const callsAfterFirst = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length;
+
+    // ...but seeds NOTHING: a memoized dash would leak this view's verdict
+    // into the live pipeline's cache and pin "no data" past the battle.
+    const second = await fetchRosterStatsByNames(["oneshot_null"], "ru");
+    expect(second.get("oneshot_null")?.winrate).toBeNull();
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length).toBeGreaterThan(callsAfterFirst);
+  });
+
+  it("never memoizes a failed chunk either — the next view re-asks", async () => {
+    vi.mocked(api.lookupPlayersStatsBatch).mockRejectedValueOnce(new Error("wg down"));
+
+    // The rejection handler settles dashes and must cache NOTHING: a cached
+    // dash here would silently end every future view's ask for the name.
+    const first = await fetchRosterStatsByNames(["rejected_row"], "ru");
+    expect(first.get("rejected_row")?.loading).toBe(false);
+    const callsAfterFirst = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length;
+
+    const second = await fetchRosterStatsByNames(["rejected_row"], "ru");
+    expect(second.get("rejected_row")?.winrate).toBeNull();
+    expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length).toBeGreaterThan(callsAfterFirst);
   });
 });
 
@@ -349,6 +384,69 @@ describe("roster-stats progress stream (CN per-slot events)", () => {
         .mocked(api.lookupPlayersStatsBatch)
         .mock.calls.every((c) => !c[0].includes("cache_only")),
     ).toBe(true);
+  });
+
+  it("keeps a null tick pending — painted loading, never cached", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.lookupPlayersStatsBatch).mockResolvedValue([]);
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      const arena = ref({
+        dateTime: "2026-11-01 streamed",
+        vehicles: [{ id: 12, name: "stream_null", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo); /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      const { stats } = useRosterStats({ realm: () => "cn", arena: () => arena.value });
+
+      // A degraded CN slot streamed as null keeps the PENDING face (the
+      // chunk path's own paint — the stream tick is early paint, the
+      // chunk's soft ladder owns the re-ask) and seeds nothing: caching
+      // a streamed null would pin a permanent dash, the S1 bug class on
+      // this path.
+      progressStream.handler!({ realm: "cn", name: "stream_null", algo: "winrate", stats: null });
+      expect(stats.get(12)?.loading).toBe(true);
+
+      // Behavioral not-cached proof: the next battle re-asks the name (a
+      // cached entry would have answered the seeding from the module
+      // cache and the RPC would never fire for it).
+      arena.value = {
+        dateTime: "2026-11-01 streamed next",
+        vehicles: [{ id: 12, name: "stream_null", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      await vi.advanceTimersByTimeAsync(400);
+      const lastCall = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.at(-1);
+      expect(lastCall?.[0]).toEqual(["stream_null"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never lets a foreign null tick resurrect dots on a settled row", async () => {
+    vi.useFakeTimers();
+    try {
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      // A hard-failed wave settles the row to the honest dash (cache-less).
+      vi.mocked(api.lookupPlayersStatsBatch).mockRejectedValue(new Error("wg down"));
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      const arena = ref({
+        dateTime: "2026-11-01 guarded",
+        vehicles: [{ id: 31, name: "settled_row", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo); /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      const { stats } = useRosterStats({ realm: () => "ru", arena: () => arena.value });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(stats.get(31)?.loading).toBe(false);
+
+      // A null tick from ANOTHER batch in this window (the markers modal's
+      // preview, a one-shot view) must not flip the settled dash back to
+      // the chasing dots — nothing would ever re-ask it. The pending paint
+      // lands only on missing-or-still-loading slots.
+      progressStream.handler!({ realm: "ru", name: "settled_row", algo: "winrate", stats: null });
+      expect(stats.get(31)?.loading).toBe(false);
+      // And past the whole soft/hard ladder schedule it STAYS settled.
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(stats.get(31)?.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -404,7 +502,7 @@ describe("live roster batch account ids", () => {
 });
 
 describe("soft misses (null rows) stay out of the session cache", () => {
-  it("paints '—' for a null row, keeps the real row cached, and re-asks the null one next battle", async () => {
+  it("keeps the loading face for a null row while its ladder lives, keeps the real row cached, and re-asks the null one next battle", async () => {
     vi.useFakeTimers();
     try {
       // Global columns only — this test is about the name phase.
@@ -428,9 +526,10 @@ describe("soft misses (null rows) stay out of the session cache", () => {
       const { stats } = useRosterStats({ realm: () => "ru", arena: () => arena.value });
       await vi.advanceTimersByTimeAsync(1000);
 
-      // (a) The degraded row renders "—" (spinner off, no numbers); the row
-      // beside it lands normally.
-      expect(stats.get(9_001)?.loading).toBe(false);
+      // (a) The degraded row keeps the LOADING face (the chasing dots — a
+      // null row is "not known yet", not a verdict); the row beside it
+      // lands normally.
+      expect(stats.get(9_001)?.loading).toBe(true);
       expect(stats.get(9_001)?.winrate).toBeNull();
       expect(stats.get(9_001)?.accountId).toBeNull();
       expect(stats.get(9_002)?.winrate).toBe(52);
@@ -438,7 +537,9 @@ describe("soft misses (null rows) stay out of the session cache", () => {
       // (b)/(c) A battle switch re-seeds both slots from the module cache:
       // the answered row is served from cache (no new request), the degraded
       // row is ASKED AGAIN — its null was never memoized, so one throttle
-      // cannot pin "no data" for the rest of the process.
+      // cannot pin "no data" for the rest of the process. The re-asked row
+      // returns to the loading face: its fresh battle's soft ladder lives
+      // again (the exhaustion settle is per battle).
       arena.value = {
         dateTime: "2026-12-27 throttled next",
         vehicles: [
@@ -451,7 +552,61 @@ describe("soft misses (null rows) stay out of the session cache", () => {
       const lastCall = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.at(-1);
       expect(lastCall?.[0]).toEqual(["throttled_row"]);
       expect(stats.get(9_002)?.winrate).toBe(52);
-      expect(stats.get(9_001)?.loading).toBe(false);
+      expect(stats.get(9_001)?.loading).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles the soft-missed name to the dash once its soft ladder is exhausted", async () => {
+    vi.useFakeTimers();
+    try {
+      // Global columns only — this test is about the name phase.
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      // Every ask answers a null row: the soft ladder runs its full course
+      // (the initial wave + 2 bursts @3 s + 3 re-probes @30 s) and must
+      // then stop asking AND settle the chasing dots to the honest dash —
+      // dots that can never resolve would lie, while a memoized dash would
+      // pin "no data" past this battle (this row must re-ask next battle,
+      // pinned by the round-2 test above).
+      vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) =>
+        names.map(() => null),
+      );
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      const arena = ref({
+        dateTime: "2026-12-28 exhausted",
+        vehicles: [{ id: 8_001, name: "exhausted_row", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo); /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      const { stats } = useRosterStats({ realm: () => "ru", arena: () => arena.value });
+      await vi.advanceTimersByTimeAsync(1000);
+      // The ladder is alive: the chasing dots.
+      expect(stats.get(8_001)?.loading).toBe(true);
+
+      // Past the whole soft ladder (2 bursts + 3 re-probes + slack): the
+      // dots settle to the loading:false dash — no eternal loader, no
+      // memoized verdict.
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect(stats.get(8_001)?.loading).toBe(false);
+      expect(stats.get(8_001)?.winrate).toBeNull();
+      // Exactly six asks fired (initial + 2 bursts + 3 re-probes).
+      const settledCalls = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length;
+      expect(settledCalls).toBe(6);
+
+      // Exhaustion is final for the battle: nothing further is scheduled.
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length).toBe(settledCalls);
+
+      // The settled dash was painted, NEVER memoized (the S1 rule — this is
+      // the settle path's own promise): the next battle re-asks the name. A
+      // memoized dash would answer the re-seed from the module cache and the
+      // RPC would stay silent.
+      arena.value = {
+        dateTime: "2026-12-28 exhausted next",
+        vehicles: [{ id: 8_001, name: "exhausted_row", relation: 0, shipId: 1 }],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      await vi.advanceTimersByTimeAsync(400);
+      const nextCall = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.at(-1);
+      expect(nextCall?.[0]).toEqual(["exhausted_row"]);
     } finally {
       vi.useRealTimers();
     }
@@ -552,6 +707,54 @@ describe("CN region refusal (issue #2016)", () => {
       // Drain the scheduler (the 100 ms first kick + any queued ticks).
       await vi.advanceTimersByTimeAsync(1000);
       expect(stats.get(21)?.loading).toBe(false);
+      const baseline = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length;
+      // Past the 3 s burst AND the 30 s re-probe: no further call may fire.
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length).toBe(baseline);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles soft-missed names to the dash too when the region refusal stops the battle", async () => {
+    vi.useFakeTimers();
+    try {
+      // Global columns only — this test is about the name phase.
+      statsPrefsState.value.overlayColumns = [{ scope: "global", metric: "winrate" }];
+      vi.mocked(api.lookupPlayerShipStats).mockResolvedValue([]);
+      // One wave carries BOTH shapes, parked on separate chunks (per-name
+      // realms): a null row — the soft miss that keeps its chasing dots —
+      // beside a chunk the region edge REFUSES (the marker). The refusal
+      // ends the battle's lookups, and a blocked client is not "loading",
+      // it is "no data this battle": the soft-missed name must settle to
+      // the dash beside the refused one instead of spinning forever.
+      const refusal = "[cn-api-refused] CN vortex: HTTP 403 Forbidden";
+      vi.mocked(api.lookupPlayersStatsBatch).mockImplementation(async (names: string[]) => {
+        if (names.includes("refused_row")) {
+          return Promise.reject(refusal);
+        }
+        return names.map(() => null);
+      });
+      const arena = {
+        dateTime: "2026-11-01 13:00:00",
+        vehicles: [
+          { id: 31, name: "soft_row" },
+          { id: 32, name: "refused_row" },
+        ],
+      } as unknown as ArenaInfo; /* ts-escape-ok: test double — partial fixture of ArenaInfo */
+      const { stats } = useRosterStats({
+        realm: () => "cn",
+        arena: () => arena,
+        realms: () => ({ soft_row: "ru", refused_row: "eu" }),
+      });
+
+      // Drain the scheduler (the 100 ms first kick + any queued ticks).
+      await vi.advanceTimersByTimeAsync(1000);
+      // Both faces settled: the refused name through the spinner loop, the
+      // soft-missed one through the refusal's settle — neither is loading.
+      expect(stats.get(31)?.loading).toBe(false);
+      expect(stats.get(31)?.winrate).toBeNull();
+      expect(stats.get(32)?.loading).toBe(false);
       const baseline = vi.mocked(api.lookupPlayersStatsBatch).mock.calls.length;
       // Past the 3 s burst AND the 30 s re-probe: no further call may fire.
       await vi.advanceTimersByTimeAsync(40_000);

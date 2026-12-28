@@ -22,12 +22,12 @@
     color: rgb(var(--color-text) / 0.35);
   }
   b { font-weight: 600; }
-  /* The batch-lookup spinner that stands in for the number: HkSpinner's
-     wrapper is a block-level flex box, so the cell's text-align cannot
-     move it and the circle used to hug the LEFT edge while the settled
-     values (and the header labels above them) right-align. Park it on the
-     same right edge its number will land on. */
-  .hk-spinner-wrapper { justify-content: flex-end; }
+  /* The batch-lookup loading face that stands in for the number
+     (ChasingDots — the chasing three dots, the overlay Tab table's own
+     loader) is an inline-level box, so the cell's text-align parks it on
+     the same right edge its number will land on — no wrapper fix needed
+     (the retired per-cell HkSpinner face was a block-level flex box and
+     needed one). */
   /* One uniform track (rosterColumns()' ROSTER_COL_WIDTH) — the per-metric
      min-widths this used to carry sat each column gap + its own track
      apart, an uneven pitch. The --wr/--pr/--battles/--dmg modifiers stay

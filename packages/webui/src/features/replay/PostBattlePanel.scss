@@ -527,8 +527,10 @@
      is a block-level flex box, so the cell's text-align cannot move it and
      the circle rode the track's left half while the settled values (and the
      header aggregate above them) right-aligned. Park it on the same right
-     edge its number will land on — the fix the roster stat cells already
-     carry in postBattleShare.scss (2026-11-12 user feedback). */
+     edge its number will land on (2026-11-12 user feedback; the roster
+     stat cells have since swapped their loading face to ChasingDots, whose
+     inline-flex beads park through the cell's own text-align — this rule
+     stays because the AI cell's spinner still needs it). */
   .hk-spinner-wrapper { justify-content: flex-end; }
 }
 

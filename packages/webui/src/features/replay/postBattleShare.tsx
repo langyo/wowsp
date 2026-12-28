@@ -22,10 +22,10 @@ import { Camera, EyeOff, Rows3, Swords, Users } from "@lucide/vue";
 import {
   HkButton,
   HkRowActions,
-  HkSpinner,
   HkTabs,
   type HkMenuItem,
 } from "@celestia-island/hikari";
+import ChasingDots from "@/components/base/ChasingDots";
 import { t } from "@/i18n";
 import {
   statsPrefsState,
@@ -291,8 +291,10 @@ function rosterColumnCell(
 /** The aligned roster-stat columns for one player name — the configured
  *  columns of the player's per-scope stats views (each column resolves
  *  through `viewOf(stat, scope)`; randoms / ranked / global battle scopes
- *  ride the panel-wide pref). A tiny spinner rides while the batch lookup
- *  runs; bots / hidden profiles / lookup misses render a muted "—".
+ *  ride the panel-wide pref). While the batch lookup runs the cells carry
+ *  the chasing three-dot loading face (ChasingDots — the overlay Tab
+ *  table's own loader, so the main window wears ONE face everywhere);
+ *  bots / hidden profiles / lookup misses render a muted "—".
  *  Both rosters read the columns in the same configured order (the live
  *  panel's enemy side no longer mirrors — user feedback). Shared by every
  *  roster row surface: the post-battle results panel, the replay view's
@@ -317,7 +319,7 @@ export function rosterStatCols(
           tip = t("replay.botNote");
           body = <em>—</em>;
         } else if (!stat || loading) {
-          body = <HkSpinner size="xs" tone="current" />;
+          body = <ChasingDots />;
         } else {
           const cell = rosterColumnCell(
             col.metric,

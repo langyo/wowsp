@@ -1,0 +1,59 @@
+/* ChasingDots — the chasing three-dot loading face shared by the Vue
+   side (ONE definition; the static overlay pages keep their own copies
+   of the same face — .overlay-dots in overlay.scss / chat.scss — which
+   this sheet mirrors bead for bead: geometry, the 1.2s chase period and
+   the reduced-motion rest alike, so both windows wear the one loader).
+   Beads take currentColor and size in em, so the seat's font-size scales
+   the face; the negative delays start every bead mid-cycle (a third of
+   the period apart, so exactly one bead peaks at a time) and never
+   restart, because Vue keeps the elements mounted across re-renders. */
+.chasing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24em;
+  height: 0.9em;
+  vertical-align: middle;
+  position: relative;
+  top: -0.07em;
+
+  i {
+    width: 0.3em;
+    height: 0.3em;
+    border-radius: 50%;
+    background: currentColor;
+    /* 1.2s = the overlay face's period (DOTS_PERIOD_MS in overlay/main.ts)
+       — the three beats split it in thirds; change the copies together. */
+    animation: chasing-dots-chase 1.2s ease-in-out infinite;
+
+    &:nth-child(1) {
+      animation-delay: 0s;
+    }
+
+    &:nth-child(2) {
+      animation-delay: -0.4s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: -0.8s;
+    }
+  }
+}
+
+@keyframes chasing-dots-chase {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: the beads rest at mid brightness, still readable as a
+   loading mark (the overlay face's own house pattern). */
+@media (prefers-reduced-motion: reduce) {
+  .chasing-dots i {
+    animation: none;
+    opacity: 0.55;
+  }
+}
