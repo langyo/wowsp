@@ -179,14 +179,15 @@ export interface StatsPrefs {
    *  push — the Rust live-state poller, so an opted-out install never tails
    *  the in-progress container. */
   liveWinprobEnabled: boolean;
-  /** The post-battle kudos card (赛后鼓励): once a battle's replay settles,
-   *  the /live page docks a dismissible card over the bottom of its body
-   *  naming the dimensions that cleared the player's OWN pre-battle average
-   *  on that ship (features/replay/battleKudos, stores/battleKudos).
-   *  Positive-only and self-referential by design — no card on an average
-   *  battle, no other player in the comparison. A purely local feature that
-   *  asks for nothing, so it ships ON and is no onboarding item; the switch
-   *  also stops the card's one per-battle per-ship lookup. */
+  /** The post-battle review card (赛后评价): once a battle's replay settles,
+   *  the /live page docks a dismissible card over the bottom of its body —
+   *  praise when the battle cleared the player's OWN pre-battle average (or
+   *  the AI agreement bar where no baseline exists), encouragement otherwise,
+   *  plus local-AI misplay tips with concrete suggestions (features/replay/
+   *  battleKudos, reviewAi; stores/battleKudos). Self-referential and local:
+   *  no other player in the comparison. Ships ON and is no onboarding item;
+   *  the switch also stops the baseline lookup, the settled decode for the
+   *  card and its per-battle AI review request. */
   kudosEnabled: boolean;
   /** Whether the Tab overlay's row plates emphasize battle skill with their
    *  background, and HOW (see `OverlayPlateEmphasis`) — the in-game twin of
@@ -272,7 +273,7 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   // The live win-probability estimate is opt-in: it ships off (see
   // `liveWinprobEnabled`).
   liveWinprobEnabled: false,
-  // The post-battle kudos card is local and self-referential: it ships on.
+  // The post-battle review card is local and self-referential: it ships on.
   kudosEnabled: true,
   // The Tab overlay's plates emphasize battle skill in COLOR by default,
   // matching the live roster's row wash (`liveRosterPrTint`): both surfaces
@@ -753,7 +754,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
-  /** The post-battle kudos card's switch (see `kudosEnabled`). */
+  /** The post-battle review card's switch (see `kudosEnabled`). */
   function setKudosEnabled(v: boolean) {
     prefs.value.kudosEnabled = v;
     save();

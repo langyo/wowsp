@@ -356,15 +356,43 @@
     "title": {
       "good": "In Form",
       "great": "Starke Partie",
-      "stellar": "Highlight-Partie"
+      "stellar": "Highlight-Partie",
+      "encourage": "Kopf hoch",
+      "loading": "Partie wird ausgewertet…"
     },
     "dim": {
       "damage": "Schaden",
       "frags": "Versenkte Schiffe"
     },
     "avg": "dein Durchschnitt {avg}",
-    "baselineHint": "Verglichen mit deinem eigenen Karrieredurchschnitt auf diesem Schiff in diesem Modus, Stand vor der Schlacht. Nur dein eigener Rekord.",
-    "achievements": "Errungenschaften"
+    "baselineHint": "Verglichen mit deinem eigenen Durchschnitt vor der Schlacht auf diesem Schiff in diesem Modus, sofern vorhanden; sonst orientiert sich der Ton an der lokalen KI-Übereinstimmung. KI-Hinweise sind nur zur Orientierung, nur dein eigener Rekord.",
+    "achievements": "Errungenschaften",
+    "loadingHint": "Ergebnis und KI-Review werden geladen – einen Moment.",
+    "summary": "Diese Partie: {damage} Schaden · {frags} versenkte Schiffe",
+    "encourage": {
+      "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder.",
+      "ai": "Diesmal lief nicht alles rund. Lass dich nicht entmutigen – probiere die Hinweise unten in der nächsten Partie aus.",
+      "default": "Die Partie ist vorbei. Durchatmen, neu sortieren und in der nächsten Partie wieder angreifen."
+    },
+    "ai": {
+      "title": "KI-Fehlerreview",
+      "loading": "Die KI prüft deine Entscheidungen in dieser Partie…",
+      "unavailable": "Für diese Partie ist kein KI-Review verfügbar; oben steht nur die Basiseinschätzung.",
+      "modelMissing": "Die KI-Modelle sind noch nicht installiert. Lade sie unter Einstellungen → Ressourcen herunter, um nächste Partie Fehlerhinweise zu bekommen.",
+      "noRuntime": "Dieser Build enthält keine KI-Inferenzlaufzeit, daher sind keine KI-Fehlerhinweise verfügbar.",
+      "score": "KI-Übereinstimmung {score}% · Datenabdeckung {coverage}%",
+      "coverage": "Datenabdeckung {coverage}%",
+      "lowCoverage": "Nur {coverage}% dieser Partie waren für die KI beobachtbar – die Hinweise decken nur das Sichtbare ab.",
+      "notice": "Vermutete Fehler des lokalen KI-Modells anhand des Replays – nur zur Orientierung, kein Urteil.",
+      "noIssues": "Die KI hat keine klaren verdächtigen Fehlerfenster gefunden.",
+      "more": "Im vollständigen KI-Schlachtbericht stehen {count} weitere verdächtige Fenster.",
+      "tip": {
+        "missed": "Der nächste Gegner war {dist} entfernt; das Feuermodell gab diesem Fenster eine {prob}%-Wahrscheinlichkeit zu feuern, aber es wurde kein Schuss aufgezeichnet. Vermutlich ein verpasstes Schadensfenster – nimm in der nächsten Partie vor dem Nachladeende die Vorhaltelinie entlang des Gegnerkurses.",
+        "forced": "Der nächste Gegner war {dist} entfernt; das Feuermodell gab diesem Fenster nur {prob}% Chance zu feuern, dennoch wurde ein Schuss aufgezeichnet. Möglicherweise zu hastig – warte in der nächsten Partie einen halben Takt und prüfe Kurs und Winkel, bevor du abfeuerst.",
+        "weak": "Die Momentbewertung war hier nur {inst}%: tatsächlicher Kurs {actual}, empfohlen war {advised} ({advisedProb}%). Plane in der nächsten Partie Dreher früher, um weniger Breitseite zu zeigen."
+      }
+    },
+    "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

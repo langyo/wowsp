@@ -356,15 +356,43 @@
     "title": {
       "good": "状态在线",
       "great": "发挥出色",
-      "stellar": "高光时刻"
+      "stellar": "高光时刻",
+      "encourage": "继续加油",
+      "loading": "正在复盘这局…"
     },
     "dim": {
       "damage": "伤害",
       "frags": "击沉"
     },
     "avg": "你的场均 {avg}",
-    "baselineHint": "对比的是你自己在本舰、本模式下的历史场均，数据截至本场开始前；只和自己的历史比。",
-    "achievements": "获得成就"
+    "baselineHint": "随机战/排位优先对比你自己的历史场均（截至本场开始前），其余情况参考本地 AI 认同度；AI 提示仅供参考，只和自己的战绩比较。",
+    "achievements": "获得成就",
+    "loadingHint": "正在读取结算数据并生成 AI 复盘，稍等一下。",
+    "summary": "本局伤害 {damage} · 击沉 {frags}",
+    "encourage": {
+      "baseline": "这局没超过你的历史场均，别灰心，下一局再把节奏找回来。",
+      "ai": "这局有些细节没打顺，别灰心，按下面的复盘建议调整一下。",
+      "default": "这局已经结束，深呼吸，调整好状态，下一局再来。"
+    },
+    "ai": {
+      "title": "AI 失误复盘",
+      "loading": "AI 正在复盘本局操作…",
+      "unavailable": "本局暂时无法生成 AI 失误复盘，以上是基础评价。",
+      "modelMissing": "AI 模型包尚未安装；到设置 → 资源下载后，下一局即可生成失误复盘。",
+      "noRuntime": "当前版本没有 AI 推理运行时，无法生成失误复盘。",
+      "score": "AI 认同度 {score}% · 数据覆盖 {coverage}%",
+      "coverage": "数据覆盖 {coverage}%",
+      "lowCoverage": "本局只有 {coverage}% 的数据可被 AI 观测，以下提示仅覆盖它能看到的部分。",
+      "notice": "以下为本地 AI 模型依据录像给出的疑似问题，仅供参考，不是定论。",
+      "noIssues": "AI 没有发现明显的疑似失误窗口。",
+      "more": "完整 AI 战报里还有 {count} 处可疑窗口。",
+      "tip": {
+        "missed": "当时最近敌舰 {dist}，开火模型给出 {prob}% 的开火概率，但这个窗口没有记录到开火。疑似错失输出窗口——下一局装填完成前就提前预瞄，把准星放在敌舰可能的航线上。",
+        "forced": "当时最近敌舰 {dist}，开火模型只给出 {prob}% 的开火概率，却记录到开火。疑似出手偏急——下一局多等半拍，确认敌舰航向和角度再齐射。",
+        "weak": "这一段的即时评分只有 {inst}%：实际航向 {actual}，模型更建议 {advised}（{advisedProb}%）。下一局可提前规划转向，减少侧舷暴露。"
+      }
+    },
+    "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。"
   },
   "postbattle": {
     "loadingGlobal": "加载 {name} 全局战绩",

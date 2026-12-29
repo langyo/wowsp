@@ -356,15 +356,43 @@
     "title": {
       "good": "狀況不錯",
       "great": "發揮出色",
-      "stellar": "高光時刻"
+      "stellar": "高光時刻",
+      "encourage": "繼續加油",
+      "loading": "正在復盤這局…"
     },
     "dim": {
       "damage": "傷害",
       "frags": "擊沉"
     },
     "avg": "你的場均 {avg}",
-    "baselineHint": "對比的是你自己在該艦、該模式下的歷史場均，資料截至本場開始前；只和自己的歷史比。",
-    "achievements": "獲得成就"
+    "baselineHint": "隨機戰/排位優先對比你自己在該艦、該模式的歷史場均（資料截至本場開始前），其餘情況參考本地 AI 認同度；AI 提示僅供參考，只和自己的戰績比較。",
+    "achievements": "獲得成就",
+    "loadingHint": "正在讀取結算資料並產生 AI 復盤，稍等一下。",
+    "summary": "本局傷害 {damage} · 擊沉 {frags}",
+    "encourage": {
+      "baseline": "這局沒超過你的歷史場均，別灰心，下一局再把節奏找回來。",
+      "ai": "這局有些細節沒打順，別灰心，按下面的復盤建議調整一下。",
+      "default": "這局已經結束，深呼吸，調整好狀態，下一局再來。"
+    },
+    "ai": {
+      "title": "AI 失誤復盤",
+      "loading": "AI 正在復盤本局操作…",
+      "unavailable": "本局暫時無法產生 AI 失誤復盤，以上是基礎評價。",
+      "modelMissing": "AI 模型包尚未安裝；到設定 → 資源下載後，下一局即可產生失誤復盤。",
+      "noRuntime": "目前版本沒有 AI 推理執行環境，無法產生失誤復盤。",
+      "score": "AI 認同度 {score}% · 資料覆蓋 {coverage}%",
+      "coverage": "資料覆蓋 {coverage}%",
+      "lowCoverage": "本局只有 {coverage}% 的資料可被 AI 觀測，以下提示僅涵蓋它能看到的部分。",
+      "notice": "以下為本地 AI 模型依據錄影給出的疑似問題，僅供參考，不是定論。",
+      "noIssues": "AI 沒有發現明顯的疑似失誤窗口。",
+      "more": "完整 AI 戰報裡還有 {count} 處可疑窗口。",
+      "tip": {
+        "missed": "當時最近敵艦 {dist}，開火模型給出 {prob}% 的開火機率，但這個窗口沒有記錄到開火。疑似錯失輸出窗口——下一局裝填完成前就提前預瞄，把準星放在敵艦可能的航線上。",
+        "forced": "當時最近敵艦 {dist}，開火模型只給出 {prob}% 的開火機率，卻記錄到開火。疑似出手偏急——下一局多等半拍，確認敵艦航向和角度再齊射。",
+        "weak": "這一段的即時評分只有 {inst}%：實際航向 {actual}，模型更建議 {advised}（{advisedProb}%）。下一局可提前規劃轉向，減少側舷暴露。"
+      }
+    },
+    "dataUnavailable": "本局結算資料暫時未能讀取，這裡先給出基礎評價；下一局會重新產生完整復盤。"
   },
   "postbattle": {
     "loadingGlobal": "載入 {name} 的全域戰績",

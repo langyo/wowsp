@@ -16,10 +16,11 @@
  * features/replay/gateway/GatewayLiveView). None of the local watchers
  * mount there.
  *
- * The body also hosts the post-battle kudos dock (LiveBattleKudos): this
+ * The body also hosts the post-battle review dock (LiveBattleKudos): this
  * page owns both of its signals — the roster's arrival arms the player's
- * pre-battle baseline while the battle is on, and the settling poll's
- * replay hands the battle over for judgment (stores/battleKudos).
+ * pre-battle baseline while the battle is on (random/ranked only), and the
+ * settling poll's replay hands every finished battle over for evaluation
+ * and the local AI review (stores/battleKudos).
  */
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
@@ -257,7 +258,7 @@ export default defineComponent({
       { immediate: true },
     );
 
-    /** Post-battle kudos (赛后鼓励): the roster arms the player's
+    /** Post-battle review (赛后评价): the roster arms the player's
      *  pre-battle baseline (the store resolves the local player and freezes
      *  their career on the ship — only while the battle is still running),
      *  the settling replay hands the battle over for judgment. The wiring

@@ -356,15 +356,43 @@
     "title": {
       "good": "Em boa fase",
       "great": "Grande partida",
-      "stellar": "Partida memorável"
+      "stellar": "Partida memorável",
+      "encourage": "Bola pra frente",
+      "loading": "Revisando esta batalha…"
     },
     "dim": {
       "damage": "Dano",
       "frags": "Navios afundados"
     },
     "avg": "sua média {avg}",
-    "baselineHint": "Comparado com a sua própria média de carreira neste navio e neste modo, como estava antes da batalha. Apenas o seu histórico.",
-    "achievements": "Conquistas obtidas"
+    "baselineHint": "Comparado com a sua própria média antes da batalha neste navio e modo quando disponível; caso contrário, a concordância da IA local define o tom. As dicas de IA são referência, apenas o seu histórico.",
+    "achievements": "Conquistas obtidas",
+    "loadingHint": "Lendo o resultado e gerando a revisão da IA — um instante.",
+    "summary": "Nesta batalha: {damage} de dano · {frags} navios afundados",
+    "encourage": {
+      "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha.",
+      "ai": "Algumas coisas não encaixaram desta vez. Não desanime: teste as notas abaixo na próxima batalha.",
+      "default": "A batalha acabou. Respire, reajuste o foco e vá para a próxima."
+    },
+    "ai": {
+      "title": "Revisão de erros da IA",
+      "loading": "A IA está revisando suas decisões nesta batalha…",
+      "unavailable": "A revisão de erros da IA não está disponível para esta batalha; acima aparece a avaliação básica.",
+      "modelMissing": "Os modelos de IA ainda não estão instalados. Baixe-os em Configurações → Recursos para receber dicas de erros na próxima batalha.",
+      "noRuntime": "Esta versão não inclui o runtime de inferência de IA, então as dicas de erros não estão disponíveis.",
+      "score": "Concordância da IA {score}% · cobertura dos dados {coverage}%",
+      "coverage": "Cobertura dos dados {coverage}%",
+      "lowCoverage": "Só {coverage}% desta batalha foi observável pela IA — as dicas cobrem apenas o que ela conseguiu ver.",
+      "notice": "Problemas suspeitos apontados pelo modelo local de IA a partir da replay — apenas referência, não é um veredito.",
+      "noIssues": "A IA não encontrou janelas claras de possível erro nesta batalha.",
+      "more": "O relatório completo de IA tem mais {count} janelas suspeitas.",
+      "tip": {
+        "missed": "O inimigo mais próximo estava a {dist}; o modelo de tiro deu a esta janela {prob}% de chance de atirar, mas nenhum tiro foi registrado. Provável janela de dano perdida — na próxima batalha, faça a pontaria antecipada pelo rumo provável do inimigo antes de completar o recarregamento.",
+        "forced": "O inimigo mais próximo estava a {dist}; o modelo de tiro deu a esta janela apenas {prob}% de chance de atirar, mas um tiro foi registrado. Tiro possivelmente apressado — na próxima batalha, espere meio compasso e confirme rumo e ângulo antes de atirar.",
+        "weak": "A pontuação instantânea aqui foi de apenas {inst}%: rumo real {actual}, enquanto o modelo preferia {advised} ({advisedProb}%). Na próxima batalha, planeje as viradas mais cedo para expor menos a borda."
+      }
+    },
+    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

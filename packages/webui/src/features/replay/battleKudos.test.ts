@@ -6,12 +6,19 @@ import { describe, expect, it } from "vitest";
 
 import type { ShipModeCareerRow } from "@/api";
 import {
+  fallbackBattleReview,
   KUDOS_FRAG_EXCESS,
   KUDOS_GREAT_RATIO,
   KUDOS_HIGHLIGHT_RATIO,
   KUDOS_MIN_BASELINE_BATTLES,
   KUDOS_STELLAR_RATIO,
+  REVIEW_AI_GREAT_SCORE,
+  REVIEW_AI_GOOD_SCORE,
+  REVIEW_AI_MIN_COVERAGE,
+  REVIEW_AI_STELLAR_SCORE,
+  aiReviewTierOf,
   evaluateBattleKudos,
+  evaluateBattleReview,
   isKudosMode,
   kudosAchievementsOf,
   kudosBaselineOf,
@@ -156,9 +163,10 @@ describe("evaluateBattleKudos", () => {
     expect(evaluateBattleKudos(unjoined, BASE)).toBeNull();
   });
 
-  it("stays silent on an average battle", () => {
-    // MUT:highlight-ratio — an average game stays off the card while the
-    // highlight ratio sits above 1; comparing with `<=` lets it through.
+  it("withholds praise on an average battle", () => {
+    // MUT:highlight-ratio — the praise verdict is withheld above the
+    // highlight ratio; comparing with `<=` lets it through. (v2 still shows
+    // the review card, with an encouragement tone instead.)
     expect(evaluateBattleKudos(modelOf({ damage: 100_000, frags: 1 }), BASE)).toBeNull();
   });
 
@@ -305,5 +313,173 @@ describe("kudosRatioLabel", () => {
   it("prints whole numbers from ten up", () => {
     expect(kudosRatioLabel(10)).toBe("10×");
     expect(kudosRatioLabel(14.97)).toBe("14×");
+  });
+});
+
+describe("evaluateBattleReview", () => {
+  it("pins the AI tone thresholds and coverage floor", () => {
+    expect(REVIEW_AI_GOOD_SCORE).toBe(0.6);
+    expect(REVIEW_AI_GREAT_SCORE).toBe(0.75);
+    expect(REVIEW_AI_STELLAR_SCORE).toBe(0.85);
+    expect(REVIEW_AI_MIN_COVERAGE).toBe(0.25);
+  });
+
+  it("reviews a decoded model even without merged BattleResults, never using the baseline", () => {
+    const out = evaluateBattleReview(
+      modelOf({ final: null, damage: 80_000, frags: 1 }),
+      BASE,
+      null,
+    );
+    expect(out).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
+      highlights: [],
+      damage: 80_000,
+      frags: 1,
+      settled: false,
+    });
+    expect(out.statsAvailable).toBeUndefined();
+  });
+
+  it("builds a no-figures fallback review from AI evidence when no model exists", () => {
+    const low = fallbackBattleReview({ wholeGame: 0.4, coverage: 1 });
+    expect(low).toEqual({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      highlights: [],
+      achievements: [],
+      damage: 0,
+      frags: 0,
+      sunk: false,
+      settled: false,
+      statsAvailable: false,
+    });
+    const high = fallbackBattleReview({ wholeGame: 0.9, coverage: 0.8 });
+    expect(high).toMatchObject({ tone: "praise", tier: "stellar", source: "ai" });
+    expect(high.statsAvailable).toBe(false);
+    expect(fallbackBattleReview(null)).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
+      statsAvailable: false,
+    });
+  });
+
+  it("praises a baseline-cleared battle and copies the figures", () => {
+    const out = evaluateBattleReview(
+      modelOf({ damage: 180_000, frags: 2 }),
+      BASE,
+      { wholeGame: 0.4, coverage: 1 },
+    );
+    expect(out).toEqual({
+      tone: "praise",
+      tier: "great",
+      source: "baseline",
+      highlights: [{ dim: "damage", value: 180_000, avg: 100_000, ratio: 1.8 }],
+      achievements: [],
+      damage: 180_000,
+      frags: 2,
+      sunk: false,
+      settled: true,
+    });
+  });
+
+  it("encourages a baseline battle that cleared nothing, keeping its figures", () => {
+    const out = evaluateBattleReview(
+      modelOf({
+        damage: 70_000,
+        frags: 1,
+        achievements: [{ time: 3, name: "干脆的打击", grade: "heroic" }],
+      }),
+      BASE,
+      { wholeGame: 0.95, coverage: 1 },
+    );
+    expect(out).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "baseline",
+      highlights: [],
+      damage: 70_000,
+      frags: 1,
+      settled: true,
+    });
+    expect(out!.achievements).toEqual([{ name: "干脆的打击", count: 1 }]);
+  });
+
+  it("never uses the baseline when the recorder row did not join the settled results", () => {
+    const unjoined = modelOf({
+      damage: 200_000,
+      frags: 4,
+      final: { exp: null, ribbons: [], killerName: null, killerShipId: null, myKills: [], selfSettled: false },
+    });
+    expect(evaluateBattleReview(unjoined, BASE, { wholeGame: 0.9, coverage: 1 })).toMatchObject({
+      tone: "praise",
+      tier: "stellar",
+      source: "ai",
+      settled: false,
+      damage: 200_000,
+      frags: 4,
+    });
+    expect(evaluateBattleReview(unjoined, BASE, null)).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
+      settled: false,
+    });
+  });
+
+  it("uses the AI score only without a usable baseline and above the coverage floor", () => {
+    for (const [score, tier] of [
+      [0.6, "good"],
+      [0.75, "great"],
+      [0.85, "stellar"],
+    ] as const) {
+      expect(aiReviewTierOf(score)).toBe(tier);
+      expect(
+        evaluateBattleReview(modelOf({ damage: 50_000, frags: 0 }), null, {
+          wholeGame: score,
+          coverage: 0.25,
+        }),
+      ).toMatchObject({ tone: "praise", tier, source: "ai" });
+    }
+    expect(aiReviewTierOf(0.5999)).toBeNull();
+    expect(
+      evaluateBattleReview(modelOf(), null, { wholeGame: 0.59, coverage: 0.9 }),
+    ).toMatchObject({ tone: "encourage", source: "ai" });
+    expect(
+      evaluateBattleReview(modelOf(), null, { wholeGame: 0.9, coverage: 0.249 }),
+    ).toMatchObject({ tone: "encourage", source: "default" });
+    expect(evaluateBattleReview(modelOf(), null, { wholeGame: null, coverage: 1 })).toMatchObject({
+      tone: "encourage",
+      source: "default",
+    });
+    expect(evaluateBattleReview(modelOf(), null, null)).toMatchObject({
+      tone: "encourage",
+      source: "default",
+    });
+  });
+
+  it("never lets achievements alone choose praise", () => {
+    const out = evaluateBattleReview(
+      modelOf({
+        damage: 20_000,
+        frags: 0,
+        achievements: [
+          { time: 1, name: "第一滴血", grade: "heroic" },
+          { time: 2, name: "爆破手", grade: "honorable", key: "PCH019_Detonated" },
+        ],
+      }),
+      null,
+      { wholeGame: 0.3, coverage: 1 },
+    );
+    expect(out).toMatchObject({ tone: "encourage", tier: "encourage", source: "ai" });
+    expect(out!.achievements).toEqual([{ name: "第一滴血", count: 1 }]);
+  });
+
+  it("carries sink state through", () => {
+    const out = evaluateBattleReview(modelOf({ sunk: true, damage: 40_000, frags: 0 }), null, null);
+    expect(out!.sunk).toBe(true);
   });
 });
