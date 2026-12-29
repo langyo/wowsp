@@ -12,7 +12,7 @@ use crate::game::GameInstallKind;
 ///
 /// The FIRST data block is the match-descriptor JSON. Subsequent blocks are
 /// extra metadata (usually empty for live replays). Phase 1 reads only the
-/// first JSON block; the packet stream decode is milestone M3 in PLAN.md.
+/// first JSON block; the packet stream decode is milestone M3.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayMeta {
