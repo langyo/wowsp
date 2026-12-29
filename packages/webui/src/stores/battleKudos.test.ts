@@ -1006,6 +1006,39 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "good", source: "ai" });
   });
 
+  it("does not reuse the previous battle's model when the settle arena has no dateTime", async () => {
+    const kudos = useBattleKudosStore();
+    kudos.settle("first.wowsreplay", ARENA);
+    await flush();
+    expect(kudos.verdict).toMatchObject({
+      damage: 180_000,
+      frags: 2,
+      settled: true,
+    });
+
+    vi.useFakeTimers();
+    try {
+      readReplayPositions.mockRejectedValue(new Error("corrupt replay"));
+      const rosterWithoutStamp = { ...ARENA, dateTime: undefined } as unknown as ArenaInfo;
+      kudos.settle("second.wowsreplay", rosterWithoutStamp);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(kudos.verdict).toMatchObject({
+        tone: "encourage",
+        tier: "encourage",
+        source: "ai",
+        settled: false,
+        statsAvailable: false,
+        damage: 0,
+        frags: 0,
+      });
+      expect(kudos.verdict?.damage).not.toBe(180_000);
+      kudos.reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not reuse the previous battle's model when a new replay settles without a roster", async () => {
     const kudos = useBattleKudosStore();
     kudos.settle("first.wowsreplay", ARENA);

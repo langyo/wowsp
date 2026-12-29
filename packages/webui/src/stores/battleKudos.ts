@@ -327,13 +327,17 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
   function startReview(path: string, seq: number): void {
     pendingStart = false;
     clearBaseTimer();
-    if (settleArena) {
+    if (settleArena?.dateTime) {
       self.setArena(settleArena);
     } else {
-      // No roster at settle (arena cleared by the duration cap etc.): drop the
-      // live feed's previous-battle model so a failed/silent parse can never
-      // dress the last battle's figures/achievements as this one's review.
+      // No timestamped roster at settle (arena cleared by the duration cap, or
+      // an ArenaInfo without dateTime, which liveSelf deliberately keeps the
+      // old model for): drop the live feed's previous-battle model so a
+      // failed/silent parse can never dress the last battle's figures or
+      // achievements as this one's review. Keep a timestamp-less arena's
+      // vehicles as the current roster for the parse.
       self.reset();
+      if (settleArena) self.setArena(settleArena);
     }
     baseTimer = setTimeout(() => {
       baseTimer = null;

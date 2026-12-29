@@ -149,10 +149,12 @@ Per-battle cost:
   portable build without an AI inference runtime shows the no-runtime line;
   a backend fallback perspective (`fallbackFrom` set) or a missing own roster
   row is treated as no data.
-- Changing battle, the poll clearing the roster, the session-identity guard
-  (`useLiveSessionGuard` calling `reset()`), or a new settle bumps internal
-  sequence numbers; in-flight baseline and AI answers land nowhere. The card
-  survives game exit until the next battle's roster replaces it.
+- Changing battle, the poll clearing the roster and the session-identity
+  guard (`useLiveSessionGuard` calling `reset()`) bump both the baseline and AI
+  sequence numbers, so in-flight answers land nowhere. A new settle on the SAME
+  battle bumps only the AI sequence: an in-flight baseline may still land and
+  re-evaluate the new card (the Judge row above). The card survives game exit
+  until the next battle's roster replaces it.
 - One limitation is inherited from the page: settling detection is `/live`'s
   own poll, so the card requires `/live` to be open when that poll observes
   the finish (part of the page's state-retention and refresh model).
