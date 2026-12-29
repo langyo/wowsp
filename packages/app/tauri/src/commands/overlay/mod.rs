@@ -1,6 +1,6 @@
 //! In-game overlay commands (milestones M6/M8).
 //!
-//! Overlay mode (Mode 2 in PLAN.md): a SEPARATE transparent, always-on-top,
+//! Overlay mode (Mode 2): a SEPARATE transparent, always-on-top,
 //! click-through, decoration-less window sits on top of the game. It loads
 //! the separate pre-rendered `overlay.html` page, bootstrapped by
 //! `src/overlay/main.ts` as bare DOM (no router, no title bar, transparent

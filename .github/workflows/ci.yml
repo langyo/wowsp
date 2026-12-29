@@ -376,9 +376,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable (pinned)
       # Native cargo-deny binary instead of the dockerized action: the
       # container trips over rust-toolchain.toml (stable-musl fetch) and
-      # rejects deny.toml values (see the former "Known CI gaps" note in
-      # PLAN.md). cargo-deny only reads cargo metadata, so the windows-only
-      # deps resolve fine on Linux.
+      # rejects deny.toml values. cargo-deny only reads cargo metadata, so
+      # the windows-only deps resolve fine on Linux.
       - uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037  # v2
         with:
           tool: cargo-deny@0.20.2  # pinned to the version deny.toml is validated against

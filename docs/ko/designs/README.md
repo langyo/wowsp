@@ -1,8 +1,7 @@
 # Design Documents
 
 > These design documents describe the intended architecture and behavior. Some
-> features may still be in progress — see `PLAN.md` at the repo root for the
-> current milestone status.
+> features may still be in progress.
 
 ## Language directories
 
