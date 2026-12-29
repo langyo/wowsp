@@ -11,6 +11,7 @@
 *.swo
 *~
 *.bak
+*.orig
 *.tmp
 
 # Node.js
