@@ -1,33 +1,34 @@
 /**
- * Post-battle kudos (赛后鼓励) — the pure evaluation behind the /live page's
- * bottom dock card (LiveBattleKudos). One finished battle's authoritative
- * figures against the player's OWN pre-battle career on the same ship: the
- * card names only the dimensions that cleared the player's usual level,
- * prints both numbers side by side, and says nothing when nothing cleared.
- * Positive-only by contract — an average or below-average battle yields
- * null, never a criticism.
+ * Post-battle review evaluation (赛后评价) — the pure decision layer behind
+ * the /live page's bottom dock card (LiveBattleKudos). Every settled battle
+ * gets a `BattleReview`: praise when it cleared the player's OWN pre-battle
+ * average (random/ranked) or the AI whole-game bar (other modes), otherwise
+ * a supportive encouragement — never a bad grade and never silence. The
+ * original praise-only `evaluateBattleKudos` remains underneath; the v1
+ * highlight rules, tier rules and achievement fold are unchanged (see
+ * docs/en/designs/battle-kudos.md).
  *
  * The baseline is the player's own record on purpose: it is the comparison
  * a player can check (the same per-ship career the ship-scoped roster
  * columns read), and the one that cannot turn into pressure on anyone
- * else — no other player, no opponent ranking, no target hint (see
- * docs/en/designs/battle-kudos.md).
+ * else — no other player, no opponent ranking, no target hint.
  *
  * Inputs, assembled by stores/battleKudos:
  *  - `SelfStatsModel` at `phase === "final"` — the settled replay's
  *    BattleResults figures (features/replay/liveSelfStats);
  *  - a `KudosBaseline` frozen BEFORE the battle ended, off the player's
  *    career counters on that ship in the battle's own battle type (one
- *    `lookupPlayerShipModeStats` read — the backend picks the documents).
+ *    `KudosBaseline` read — the backend picks the documents);
+ *  - the local AI whole-game agreement score (features/replay/reviewAi).
  */
 import type { ShipModeCareerRow } from "@/api";
 import { foldAchievementNames } from "./achievementFold";
 import type { SelfStatsModel } from "./liveSelfStats";
 
-/** The battle types the card judges, named as `lookupPlayerShipModeStats`
- *  takes them: random battles ("pvp") and ranked. Every other mode (co-op,
- *  operations, brawls, events, training rooms) has no matching career
- *  bucket to compare against and yields no card. */
+/** The battle types that carry an own career baseline, named as
+ *  `lookupPlayerShipModeStats` takes them: random battles ("pvp") and ranked.
+ *  Every other mode (co-op, operations, brawls, events, training rooms) has
+ *  no matching career bucket and is evaluated from the AI score instead. */
 export type KudosMode = "pvp" | "ranked";
 
 /** Pre-battle career averages on one ship, in one mode bucket. */
@@ -40,9 +41,23 @@ export interface KudosBaseline {
 
 export type KudosDim = "damage" | "frags";
 
-/** The headline tiers, by the strongest above-average ratio: `good` from
- *  the highlight threshold, `great` and `stellar` at their own marks. */
+/** The praise headline tiers, by the strongest above-average ratio: `good`
+ *  from the highlight threshold, `great` and `stellar` at their own marks. */
 export type KudosTier = "good" | "great" | "stellar";
+
+/** The card's voice. `praise` marks a battle that cleared the player's own
+ *  usual level (or the AI decision bar where no own baseline exists);
+ *  `encourage` is the supportive voice for every other settled battle — the
+ *  card always appears for a settled battle and never grades it as a loss. */
+export type ReviewTone = "praise" | "encourage";
+
+/** The displayed tier: a praise tier, or the single encouragement tier. */
+export type ReviewTier = KudosTier | "encourage";
+
+/** Which evidence chose the tone: the player's own pre-battle average, the
+ *  AI whole-game score (used only when no own baseline exists), or neither
+ *  (the neutral supportive fallback). */
+export type ReviewSource = "baseline" | "ai" | "default";
 
 /** One dimension that cleared the player's usual level. */
 export interface KudosHighlight {
@@ -63,6 +78,24 @@ export interface KudosVerdict {
   achievements: { name: string; count: number }[];
 }
 
+/** The complete post-battle evaluation the /live card renders. It is built
+ *  for every settled battle (unlike `KudosVerdict`, which exists only when
+ *  the player cleared their own average). */
+export interface BattleReview {
+  tone: ReviewTone;
+  tier: ReviewTier;
+  source: ReviewSource;
+  /** Dimensions that cleared the player's pre-battle average (praise only). */
+  highlights: KudosHighlight[];
+  achievements: { name: string; count: number }[];
+  /** The battle's settled figures (unjoined results keep the model's
+   *  best-effort values and `settled` false). */
+  damage: number;
+  frags: number;
+  sunk: boolean;
+  settled: boolean;
+}
+
 /** Career battles a baseline needs before it may back a claim: below this
  *  the average is a handful of results, not a level. */
 export const KUDOS_MIN_BASELINE_BATTLES = 10;
@@ -76,6 +109,18 @@ export const KUDOS_FRAG_EXCESS = 1;
 export const KUDOS_GREAT_RATIO = 1.5;
 /** The `stellar` tier's ratio mark. */
 export const KUDOS_STELLAR_RATIO = 2;
+
+/** The AI whole-game agreement bar used for the tone ONLY when the player
+ *  has no own baseline for this battle type. It is a supportive heuristic,
+ *  not a player rating: the report itself calls the score an AI model
+ *  agreement, and the card prints the score beside the tone. */
+export const REVIEW_AI_GOOD_SCORE = 0.6;
+export const REVIEW_AI_GREAT_SCORE = 0.75;
+export const REVIEW_AI_STELLAR_SCORE = 0.85;
+/** The minimum recorder observation coverage before the AI score may choose
+ *  the tone; below it the card uses the neutral supportive voice and only
+ *  shows the tips that were observed. */
+export const REVIEW_AI_MIN_COVERAGE = 0.25;
 
 /** Achievement grades that earn a line on the card: the game's combat
  *  achievements (heroic) and its honorable mentions. Battle medals,
@@ -127,6 +172,14 @@ export function kudosTierOf(ratio: number): KudosTier {
   return "good";
 }
 
+/** The praise tier of an AI whole-game score, or null below the good bar. */
+export function aiReviewTierOf(score: number): KudosTier | null {
+  if (score >= REVIEW_AI_STELLAR_SCORE) return "stellar";
+  if (score >= REVIEW_AI_GREAT_SCORE) return "great";
+  if (score >= REVIEW_AI_GOOD_SCORE) return "good";
+  return null;
+}
+
 /** The battle's notable achievements, duplicates folded into `name ×n` —
  *  the self report's own fold, over the notable grades only, minus the
  *  ones that are no praise. */
@@ -140,9 +193,9 @@ export function kudosAchievementsOf(
   );
 }
 
-/** Judge one finished battle. Null — no card — unless the model carries
- *  the server's settled figures AND at least one dimension cleared the
- *  player's pre-battle average. */
+/** Judge the praise part of one finished battle. Null — no baseline praise —
+ *  unless the model carries the server's settled figures AND at least one
+ *  dimension cleared the player's pre-battle average. */
 export function evaluateBattleKudos(
   model: SelfStatsModel,
   baseline: KudosBaseline,
@@ -186,6 +239,73 @@ export function evaluateBattleKudos(
     highlights,
     achievements: kudosAchievementsOf(model),
   };
+}
+
+/** The AI evidence the review tone may read. `wholeGame` is null for ships
+ *  the fire model does not cover (carriers / submarines): their movement-only
+ *  score is not a whole-battle verdict, the same rule postBattleAiScore
+ *  applies. */
+export interface ReviewAiEvidence {
+  wholeGame: number | null;
+  coverage: number;
+}
+
+/** Evaluate one finished battle for the /live card — every settled model
+ *  yields a review, never null. The order is deliberate:
+ *
+ *   1. A valid pre-battle baseline that the battle cleared → praise, tiered by
+ *      the strongest ratio (the original kudos contract);
+ *   2. a valid baseline that was NOT cleared → encouragement (never a bad
+ *      grade), with the battle's figures still shown;
+ *   3. no baseline (other battle types, missing career data, or an unjoined
+ *      result) → AI whole-game score when the recorder was covered enough:
+ *      at/above the good bar it praises, below it it encourages;
+ *   4. no usable evidence at all → the neutral supportive fallback.
+ *
+ * Praise via the baseline still requires the server-settled self row; a
+ * result whose recorder row failed to join is never praised as a beat over
+ * average. The returned review always carries the model's battle numbers so
+ * the card never renders empty. */
+export function evaluateBattleReview(
+  model: SelfStatsModel,
+  baseline: KudosBaseline | null,
+  ai: ReviewAiEvidence | null,
+): BattleReview | null {
+  if (!model.final) return null;
+  const achievements = kudosAchievementsOf(model);
+  const settled = model.final.selfSettled;
+  const base = {
+    highlights: [] as KudosHighlight[],
+    achievements,
+    damage: model.damage,
+    frags: model.frags,
+    sunk: model.sunk,
+    settled,
+  };
+
+  if (baseline && settled) {
+    const kudos = evaluateBattleKudos(model, baseline);
+    if (kudos) {
+      return {
+        ...base,
+        tone: "praise",
+        tier: kudos.tier,
+        source: "baseline",
+        highlights: kudos.highlights,
+      };
+    }
+    return { ...base, tone: "encourage", tier: "encourage", source: "baseline" };
+  }
+
+  if (ai && ai.wholeGame != null && ai.coverage >= REVIEW_AI_MIN_COVERAGE) {
+    const tier = aiReviewTierOf(ai.wholeGame);
+    if (tier) {
+      return { ...base, tone: "praise", tier, source: "ai" };
+    }
+    return { ...base, tone: "encourage", tier: "encourage", source: "ai" };
+  }
+
+  return { ...base, tone: "encourage", tier: "encourage", source: "default" };
 }
 
 /** The printed ratio ("1.8×"), floored to one decimal below ten and to a

@@ -356,15 +356,42 @@
     "title": {
       "good": "En forme",
       "great": "Belle partie",
-      "stellar": "Partie remarquable"
+      "stellar": "Partie remarquable",
+      "encourage": "Courage pour la suite",
+      "loading": "Analyse de cette bataille…"
     },
     "dim": {
       "damage": "Dégâts",
       "frags": "Navires coulés"
     },
     "avg": "ta moyenne {avg}",
-    "baselineHint": "Comparé à ta propre moyenne de carrière sur ce navire dans ce mode, telle qu'elle était avant la bataille. Ton historique uniquement.",
-    "achievements": "Exploits obtenus"
+    "baselineHint": "Comparé à ta propre moyenne avant la bataille sur ce navire et ce mode si elle existe ; sinon l'accord de l'IA locale détermine le ton. Les conseils IA sont indicatifs, ton historique uniquement.",
+    "achievements": "Exploits obtenus",
+    "loadingHint": "Lecture du résultat et préparation de l'analyse IA, un instant.",
+    "summary": "Cette bataille : {damage} dégâts · {frags} navires coulés",
+    "encourage": {
+      "baseline": "Cette fois tu n'as pas dépassé ta propre moyenne. Ne te décourage pas : retrouve ton rythme à la prochaine bataille.",
+      "ai": "Certaines choses n'ont pas collé cette fois. Ne te décourage pas : essaie les conseils ci-dessous à la prochaine bataille.",
+      "default": "La bataille est terminée. Respire, remets-toi dans le bain et repars pour la suivante."
+    },
+    "ai": {
+      "title": "Analyse des erreurs par l'IA",
+      "loading": "L'IA analyse tes décisions de cette bataille…",
+      "unavailable": "L'analyse des erreurs par l'IA n'est pas disponible pour cette bataille ; l'évaluation de base est affichée ci-dessus.",
+      "modelMissing": "Les modèles IA ne sont pas encore installés. Télécharge-les dans Paramètres → Ressources pour recevoir des conseils d'erreurs à la prochaine bataille.",
+      "noRuntime": "Cette version n'embarque pas le moteur d'inférence IA ; les conseils d'erreurs ne sont pas disponibles.",
+      "score": "Accord IA {score}% · couverture des données {coverage}%",
+      "coverage": "Couverture des données {coverage}%",
+      "lowCoverage": "Seuls {coverage}% de cette bataille étaient observables par l'IA ; les conseils ne couvrent que ce qu'elle a pu voir.",
+      "notice": "Problèmes suspects détectés par le modèle IA local d'après le replay — à titre indicatif, pas un verdict.",
+      "noIssues": "L'IA n'a trouvé aucune fenêtre d'erreur évidente dans cette bataille.",
+      "more": "Le rapport IA complet contient {count} autres fenêtres suspectes.",
+      "tip": {
+        "missed": "L'ennemi le plus proche était à {dist} ; le modèle de tir donnait à cette fenêtre {prob}% de chances de tirer, mais aucun tir n'a été enregistré. Fenêtre de dégâts probablement manquée — à la prochaine bataille, prévise le long de la trajectoire probable de l'ennemi avant la fin du rechargement.",
+        "forced": "L'ennemi le plus proche était à {dist} ; le modèle de tir ne donnait à cette fenêtre que {prob}% de chances de tirer, mais un tir a été enregistré. Tir peut-être précipité — à la prochaine bataille, attends un demi-temps et vérifie cap et angle avant de tirer.",
+        "weak": "Le score instantané ici n'était que de {inst}% : cap réel {actual}, alors que le modèle préférait {advised} ({advisedProb}%). À la prochaine bataille, planifie tes virages plus tôt pour exposer moins le travers."
+      }
+    }
   },
   "postbattle": {
     "loadingGlobal": "Chargement des statistiques globales de {name}",

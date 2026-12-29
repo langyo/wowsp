@@ -1,18 +1,24 @@
 /** battleKudos store: the arm → settle → judge orchestration behind the
- *  /live page's post-battle card. Pins the pre-battle baseline (one lean
- *  career read per battle and cluster, for the battle's own battle type,
- *  the pref / mode / identity / ended gates, the cluster re-arm), the
- *  reset semantics (next battle, late snapshot, session reset), what the
- *  settled replay asks of the self feed (the parse only while a card is
- *  possible) and the judgment (both halves in either order, once per
- *  settled replay, silent on an average battle, dismissal).
+ *  /live page's post-battle review card. Pins the pre-battle baseline (one
+ *  lean career read per random/ranked battle and cluster, the pref / mode /
+ *  identity / ended gates, the cluster re-arm), the reset semantics (next
+ *  battle, late snapshot, session reset), the every-settled-battle parse and
+ *  AI request, the loading / loading-failure states, and the judgment
+ *  (baseline, AI tone, tips, both halves in either order, dismissal).
  *  The api module is mocked partially (buildSelfStats needs the real
  *  foldDamageStats); the account resolver and the query pipeline are
  *  stubbed so the store's exact requests are observable. */
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ArenaInfo, ReplayStream, ShipModeCareerRow } from "@/api";
+import type {
+  ArenaInfo,
+  ReplayStream,
+  ShipModeCareerRow,
+  StaticMoment,
+  StaticReport,
+} from "@/api";
+import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
 
 vi.mock("@/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api")>();
@@ -23,6 +29,7 @@ vi.mock("@/api", async (importOriginal) => {
       readLiveReplaySnapshot: vi.fn(),
       readReplayPositions: vi.fn(),
       lookupPlayerShipModeStats: vi.fn(),
+      decisionStaticReport: vi.fn(),
     },
   };
 });
@@ -45,12 +52,14 @@ vi.mock("@/stores/statsQuery", () => ({
 
 import { api } from "@/api";
 import { fetchRosterAccount } from "@/composables/useRosterStats";
+import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import { useBattleKudosStore } from "./battleKudos";
 
 const lookupShipMode = vi.mocked(api.lookupPlayerShipModeStats);
 const readReplayPositions = vi.mocked(api.readReplayPositions);
+const decisionStaticReport = vi.mocked(api.decisionStaticReport);
 const accountOf = vi.mocked(fetchRosterAccount);
 
 const SHIP = 4180049440;
@@ -80,6 +89,99 @@ const SHIP_ROW: ShipModeCareerRow = {
 const OTHER_ROW: ShipModeCareerRow = { ...SHIP_ROW, damageCaused: 10_000_000 };
 
 const BASELINE = { battles: 200, avgDamage: 100_000, avgFrags: 1.2 };
+
+/** One AI static report around the recorder's own row. */
+function aiReport(opts: {
+  wholeGame?: number | null;
+  coverage?: number;
+  moments?: StaticMoment[];
+  fallbackFrom?: number;
+  fireApplicable?: boolean;
+} = {}): StaticReport {
+  const coverage = opts.coverage ?? 1;
+  const wholeGame = opts.wholeGame === undefined ? 0.5 : opts.wholeGame;
+  return {
+    replayPath: "finished.wowsreplay",
+    replayId: "replay-id",
+    mapName: null,
+    gameMode: null,
+    durationS: 900,
+    losLoaded: false,
+    modelSources: { fire: "pack", moveModel: "pack", torpedoModel: null },
+    entityId: 1,
+    ...(opts.fallbackFrom !== undefined ? { fallbackFrom: opts.fallbackFrom } : {}),
+    roster: [
+      {
+        entityId: 1,
+        shipId: SHIP,
+        shipClass: "Battleship",
+        fireApplicable: opts.fireApplicable ?? true,
+        torpedoApplicable: true,
+        name: "Amagi",
+        playerName: "Me",
+        teamId: 0,
+        isRecorder: true,
+        diedAt: null,
+        coverage: {
+          aliveFrom: 0,
+          aliveTo: 900,
+          samples: 225,
+          gapSeconds: 900 * (1 - coverage),
+          completeness: coverage,
+          gapSegments: [],
+        },
+        whole:
+          wholeGame == null
+            ? null
+            : {
+                wholeGame,
+                wholeFire: wholeGame,
+                wholeMove: wholeGame,
+                contribution: null,
+                contributionShots: null,
+                torpedo: null,
+              },
+        outcome: null,
+      },
+    ],
+    timeline: [],
+    moments: opts.moments ?? [],
+  };
+}
+
+function moment(
+  category: StaticMoment["category"],
+  t: number,
+  weight: number,
+  extra: Partial<StaticMoment> = {},
+): StaticMoment {
+  return {
+    t,
+    category,
+    weight,
+    hpFrac: 0.7,
+    speedKt: 25,
+    enemiesObserved: 2,
+    nearestEnemy: {
+      entityId: 20,
+      distM: 11_200,
+      bearingRelRad: 0,
+      inRange: true,
+    },
+    fired: category === "forcedShot",
+    fireProb: category === "missedOpportunity" ? 0.7 : 0.2,
+    moveSector: 2,
+    advisedSector: 1,
+    advisedProb: 0.6,
+    inst: 0.4,
+    fireAlignment: 0.5,
+    moveAlignment: 0.5,
+    confidence: 0.7,
+    hpLostWindow: null,
+    hpFracAfter: 0.6,
+    ...extra,
+  };
+}
 
 /** A BattleResults payload with the recorder's row: damage at the 15.2–15.9
  *  baseline index (426), frags at 32, the account id as its key. */
@@ -121,17 +223,24 @@ function deferred<T>() {
 
 /** Let the store's await chain (account → pipeline → career row) and the
  *  Vue watchers run out. */
-const flush = () => new Promise<void>((done) => setTimeout(done, 0));
+const flush = async () => {
+  await new Promise<void>((done) => setTimeout(done, 0));
+  await new Promise<void>((done) => setTimeout(done, 0));
+};
 
 describe("battleKudos store", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     lookupShipMode.mockReset();
     readReplayPositions.mockReset();
+    decisionStaticReport.mockReset();
     accountOf.mockReset();
     enqueue.mockClear();
     accountOf.mockResolvedValue({ accountId: 10, realm: "asia" });
     lookupShipMode.mockResolvedValue([SHIP_ROW]);
+    readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
+    decisionStaticReport.mockResolvedValue(aiReport());
+    useCapabilitiesStore().aiInference = true;
     useStatsPrefsStore().setKudosEnabled(true);
   });
 
@@ -389,7 +498,7 @@ describe("battleKudos store", () => {
     expect(kudos.baseline).toBeNull();
   });
 
-  it("judges the settled battle once its authoritative model is final", async () => {
+  it("judges the settled battle and always includes the AI review", async () => {
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
     const kudos = useBattleKudosStore();
     kudos.arm(ARENA, "asia", false);
@@ -399,17 +508,27 @@ describe("battleKudos store", () => {
     kudos.settle("finished.wowsreplay", ARENA);
     await flush();
 
+    expect(decisionStaticReport).toHaveBeenCalledExactlyOnceWith("finished.wowsreplay", null);
+    expect(kudos.aiStatus).toBe("ready");
+    expect(kudos.aiUnavailable).toBeNull();
     expect(kudos.verdict).toEqual({
+      tone: "praise",
       tier: "great",
+      source: "baseline",
       highlights: [{ dim: "damage", value: 180_000, avg: 100_000, ratio: 1.8 }],
       achievements: [],
+      damage: 180_000,
+      frags: 2,
+      sunk: false,
+      settled: true,
     });
   });
 
   it("judges when the baseline lands after the settled parse", async () => {
     // MUT:baseline-watch-source — the feed is already final when the slow
     // lookup lands; without the baseline among the watch sources this
-    // battle is never judged and the card never appears.
+    // battle never upgrades to the baseline praise. The AI evidence still
+    // yields an encouragement review in the meantime.
     const pending = deferred<ShipModeCareerRow[]>();
     lookupShipMode.mockReturnValueOnce(pending.promise);
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
@@ -418,19 +537,52 @@ describe("battleKudos store", () => {
     kudos.settle("finished.wowsreplay", ARENA);
     await flush();
 
-    // The lookup was in flight at settle, so the parse ran.
     expect(readReplayPositions).toHaveBeenCalledTimes(1);
     expect(useLiveSelfStore().phase).toBe("final");
-    expect(kudos.verdict).toBeNull();
+    expect(kudos.verdict).toEqual({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      highlights: [],
+      achievements: [],
+      damage: 180_000,
+      frags: 2,
+      sunk: false,
+      settled: true,
+    });
 
     pending.resolve([SHIP_ROW]);
     await flush();
 
     expect(kudos.verdict).toEqual({
+      tone: "praise",
       tier: "great",
+      source: "baseline",
       highlights: [{ dim: "damage", value: 180_000, avg: 100_000, ratio: 1.8 }],
       achievements: [],
+      damage: 180_000,
+      frags: 2,
+      sunk: false,
+      settled: true,
     });
+  });
+
+  it("shows the card loading face as soon as the replay settles", async () => {
+    const pending = deferred<ReplayStream>();
+    readReplayPositions.mockReturnValueOnce(pending.promise);
+    const kudos = useBattleKudosStore();
+    kudos.settle("loading.wowsreplay", ARENA);
+    await flush();
+
+    expect(kudos.settledPath).toBe("loading.wowsreplay");
+    expect(kudos.verdict).toBeNull();
+    expect(useLiveSelfStore().phase).not.toBe("final");
+
+    pending.resolve(settledStream(90_000, 1));
+    await flush();
+
+    expect(kudos.verdict).not.toBeNull();
+    expect(kudos.verdict?.tone).toBe("encourage");
   });
 
   it("asks the self feed for the settled parse", async () => {
@@ -445,6 +597,7 @@ describe("battleKudos store", () => {
 
     expect(readReplayPositions).toHaveBeenCalledTimes(1);
     expect(readReplayPositions).toHaveBeenCalledWith("finished.wowsreplay");
+    expect(decisionStaticReport).toHaveBeenCalledTimes(1);
     expect(useLiveSelfStore().phase).toBe("final");
   });
 
@@ -467,7 +620,7 @@ describe("battleKudos store", () => {
     expect(setArena).toHaveBeenCalledWith(fuller);
   });
 
-  it("stays silent when nothing cleared the baseline", async () => {
+  it("encourages a settled battle that did not clear the baseline", async () => {
     readReplayPositions.mockResolvedValue(settledStream(100_000, 1));
     const kudos = useBattleKudosStore();
     kudos.arm(ARENA, "asia", false);
@@ -477,13 +630,23 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(kudos.settledPath).toBe("finished.wowsreplay");
-    expect(kudos.verdict).toBeNull();
+    expect(kudos.verdict).toEqual({
+      tone: "encourage",
+      tier: "encourage",
+      source: "baseline",
+      highlights: [],
+      achievements: [],
+      damage: 100_000,
+      frags: 1,
+      sunk: false,
+      settled: true,
+    });
   });
 
-  it("asks the feed for nothing when the battle has no baseline", async () => {
-    // MUT:settle-baseline-gate — a battle whose baseline already failed can
-    // yield no card; without the gate the roster tab decodes the whole
-    // replay for nothing, and the call count below leaves zero.
+  it("evaluates every settled replay even when no baseline exists", async () => {
+    // MUT:settle-baseline-gate — a failed/absent baseline would previously
+    // skip the parse and the card altogether. Every settled battle now
+    // parses the self feed and asks the AI pass, then shows a review.
     lookupShipMode.mockResolvedValue([]);
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
     const kudos = useBattleKudosStore();
@@ -493,15 +656,191 @@ describe("battleKudos store", () => {
     kudos.settle("finished.wowsreplay", ARENA);
     await flush();
 
-    expect(readReplayPositions).not.toHaveBeenCalled();
+    expect(readReplayPositions).toHaveBeenCalledTimes(1);
+    expect(decisionStaticReport).toHaveBeenCalledTimes(1);
     expect(kudos.settledPath).toBe("finished.wowsreplay");
+    expect(kudos.verdict).toEqual({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      highlights: [],
+      achievements: [],
+      damage: 180_000,
+      frags: 2,
+      sunk: false,
+      settled: true,
+    });
+  });
+
+  it("uses the AI whole-game score outside the baseline modes and exposes tip moments", async () => {
+    decisionStaticReport.mockResolvedValue(
+      aiReport({
+        wholeGame: 0.78,
+        coverage: 0.8,
+        moments: [
+          moment("weakWindow", 200, 1.2),
+          moment("forcedShot", 300, 1.9),
+          moment("missedOpportunity", 123, 2.2),
+        ],
+      }),
+    );
+    readReplayPositions.mockResolvedValue(settledStream(90_000, 1));
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "pve" }, "asia", false);
+    await flush();
+    expect(accountOf).not.toHaveBeenCalled();
+
+    kudos.settle("pve.wowsreplay", ARENA);
+    await flush();
+
+    expect(kudos.verdict).toEqual({
+      tone: "praise",
+      tier: "great",
+      source: "ai",
+      highlights: [],
+      achievements: [],
+      damage: 90_000,
+      frags: 1,
+      sunk: false,
+      settled: true,
+    });
+    expect(kudos.aiStatus).toBe("ready");
+    expect(kudos.aiSummary?.tips.map((m) => m.category)).toEqual([
+      "missedOpportunity",
+      "weakWindow",
+      "forcedShot",
+    ]);
+    expect(kudos.aiSummary?.wholeGame).toBe(0.78);
+  });
+
+  it("encourages when the AI score is below the praise bar and no baseline applies", async () => {
+    decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.4 }));
+    readReplayPositions.mockResolvedValue(settledStream(70_000, 0));
+    const kudos = useBattleKudosStore();
+    kudos.settle("pve.wowsreplay", { ...ARENA, matchGroup: "pve" });
+    await flush();
+
+    expect(kudos.verdict).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      damage: 70_000,
+      frags: 0,
+    });
+  });
+
+  it("keeps the base review when the AI request fails", async () => {
+    readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
+    decisionStaticReport.mockRejectedValueOnce(new Error("backend down"));
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    kudos.settle("finished.wowsreplay", ARENA);
+    await flush();
+
+    expect(kudos.aiStatus).toBe("unavailable");
+    expect(kudos.aiUnavailable).toBe("failed");
+    expect(kudos.aiSummary).toBeNull();
+    expect(kudos.verdict).toMatchObject({
+      tone: "praise",
+      tier: "great",
+      source: "baseline",
+    });
+  });
+
+  it("classifies a missing AI model pack", async () => {
+    readReplayPositions.mockResolvedValue(settledStream(80_000, 1));
+    decisionStaticReport.mockRejectedValueOnce(new Error("ai-models-missing: no pack"));
+    const kudos = useBattleKudosStore();
+    kudos.settle("pve.wowsreplay", { ...ARENA, matchGroup: "pve" });
+    await flush();
+
+    expect(kudos.aiStatus).toBe("unavailable");
+    expect(kudos.aiUnavailable).toBe("model-missing");
+    expect(kudos.verdict).toMatchObject({
+      tone: "encourage",
+      source: "default",
+    });
+  });
+
+  it("shows the no-runtime state without calling AI on a portable build", async () => {
+    useCapabilitiesStore().aiInference = false;
+    readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    kudos.settle("finished.wowsreplay", ARENA);
+    await flush();
+
+    expect(decisionStaticReport).not.toHaveBeenCalled();
+    expect(kudos.aiStatus).toBe("unavailable");
+    expect(kudos.aiUnavailable).toBe("no-runtime");
+    expect(kudos.verdict).toMatchObject({ tone: "praise", source: "baseline" });
+  });
+
+  it("treats a fallback-perspective report as no own AI data", async () => {
+    decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.9, fallbackFrom: 7 }));
+    readReplayPositions.mockResolvedValue(settledStream(50_000, 0));
+    const kudos = useBattleKudosStore();
+    kudos.settle("pve.wowsreplay", { ...ARENA, matchGroup: "pve" });
+    await flush();
+
+    expect(kudos.aiStatus).toBe("unavailable");
+    expect(kudos.aiUnavailable).toBe("no-data");
+    expect(kudos.aiSummary).toBeNull();
+    expect(kudos.verdict).toMatchObject({ tone: "encourage", source: "default" });
+  });
+
+  it("marks an AI timeout as unavailable and lets a late answer upgrade in place", async () => {
+    vi.useFakeTimers();
+    try {
+      readReplayPositions.mockResolvedValue(settledStream(100_000, 1));
+      const pending = deferred<StaticReport>();
+      decisionStaticReport.mockReturnValueOnce(pending.promise);
+      const kudos = useBattleKudosStore();
+      kudos.settle("slow.wowsreplay", ARENA);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kudos.aiStatus).toBe("loading");
+      expect(kudos.aiSummary).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(STATIC_REPORT_READ_TIMEOUT_MS);
+      expect(kudos.aiStatus).toBe("unavailable");
+      expect(kudos.aiUnavailable).toBe("failed");
+
+      pending.resolve(aiReport({ wholeGame: 0.8 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kudos.aiStatus).toBe("ready");
+      expect(kudos.aiSummary?.wholeGame).toBe(0.8);
+      expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "great", source: "ai" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores an AI answer that lands after the card moved on", async () => {
+    const pending = deferred<StaticReport>();
+    decisionStaticReport.mockReturnValueOnce(pending.promise);
+    readReplayPositions.mockResolvedValue(settledStream(100_000, 1));
+    const kudos = useBattleKudosStore();
+    kudos.settle("old.wowsreplay", ARENA);
+    await flush();
+
+    kudos.arm({ ...ARENA, dateTime: "2026-12-25T16:10:00" }, "asia", false);
+    pending.resolve(aiReport({ wholeGame: 0.9 }));
+    await flush();
+
+    expect(kudos.settledPath).toBeNull();
+    expect(kudos.aiStatus).toBe("idle");
+    expect(kudos.aiSummary).toBeNull();
     expect(kudos.verdict).toBeNull();
   });
 
-  it("asks the feed for nothing while the pref is off", async () => {
+  it("asks the feed and AI for nothing while the pref is off", async () => {
     // MUT:settle-pref-gate — the card is hidden and its lookups are stopped
-    // while the pref is off; a settle that still parses decodes the replay
-    // for nothing, and the call count below leaves zero.
+    // while the pref is off; a settle that still parses or asks the AI pass
+    // spends the work for nothing, and both call counts below leave zero.
     useStatsPrefsStore().setKudosEnabled(false);
     const kudos = useBattleKudosStore();
     kudos.arm(ARENA, "asia", false);
@@ -512,7 +851,39 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(readReplayPositions).not.toHaveBeenCalled();
+    expect(decisionStaticReport).not.toHaveBeenCalled();
     expect(kudos.verdict).toBeNull();
+    // The prefs blob is module-level state across store instances; clearing
+    // this settled path keeps the old store's pref watcher from starting a
+    // deferred review when the NEXT test re-enables the pref.
+    kudos.reset();
+  });
+
+  it("starts the deferred review when the pref is switched back on after settle", async () => {
+    const prefs = useStatsPrefsStore();
+    prefs.setKudosEnabled(false);
+    readReplayPositions.mockResolvedValue(settledStream(100_000, 1));
+    decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.7 }));
+    const kudos = useBattleKudosStore();
+    kudos.settle("deferred.wowsreplay", ARENA);
+    await flush();
+
+    expect(kudos.settledPath).toBe("deferred.wowsreplay");
+    expect(readReplayPositions).not.toHaveBeenCalled();
+    expect(decisionStaticReport).not.toHaveBeenCalled();
+
+    prefs.setKudosEnabled(true);
+    await flush();
+
+    expect(readReplayPositions).toHaveBeenCalledTimes(1);
+    expect(decisionStaticReport).toHaveBeenCalledTimes(1);
+    expect(kudos.verdict).toMatchObject({
+      tone: "praise",
+      tier: "good",
+      source: "ai",
+      damage: 100_000,
+      frags: 1,
+    });
   });
 
   it("dismiss latches until the next settled replay", async () => {
@@ -525,10 +896,12 @@ describe("battleKudos store", () => {
 
     kudos.dismiss();
     expect(kudos.dismissed).toBe(true);
-    expect(kudos.verdict).toEqual({
+    expect(kudos.verdict).toMatchObject({
+      tone: "praise",
       tier: "great",
-      highlights: [{ dim: "damage", value: 180_000, avg: 100_000, ratio: 1.8 }],
-      achievements: [],
+      source: "baseline",
+      damage: 180_000,
+      frags: 2,
     });
 
     kudos.settle("second.wowsreplay", ARENA);
@@ -568,6 +941,9 @@ describe("battleKudos store", () => {
     expect(kudos.baseline).toBeNull();
     expect(kudos.settledPath).toBeNull();
     expect(kudos.verdict).toBeNull();
+    expect(kudos.aiStatus).toBe("idle");
+    expect(kudos.aiSummary).toBeNull();
+    expect(kudos.aiUnavailable).toBeNull();
     expect(kudos.dismissed).toBe(false);
   });
 

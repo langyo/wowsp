@@ -356,15 +356,42 @@
     "title": {
       "good": "In form",
       "great": "Strong game",
-      "stellar": "Highlight game"
+      "stellar": "Highlight game",
+      "encourage": "Keep going",
+      "loading": "Reviewing this battle…"
     },
     "dim": {
       "damage": "Damage",
       "frags": "Ships sunk"
     },
     "avg": "your average {avg}",
-    "baselineHint": "Compared with your own career average on this ship in this mode, as it stood before the battle. Your record only.",
-    "achievements": "Achievements earned"
+    "baselineHint": "Compared with your own pre-battle average on this ship in this mode when available; otherwise the local AI agreement sets the tone. AI tips are for reference, your record only.",
+    "achievements": "Achievements earned",
+    "loadingHint": "Reading the settled result and the AI review — one moment.",
+    "summary": "This battle: {damage} damage · {frags} ships sunk",
+    "encourage": {
+      "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle.",
+      "ai": "Some moments didn't come together this time. Don't be discouraged — try the review notes below next battle.",
+      "default": "That one's done. Take a breath, reset, and go again next battle."
+    },
+    "ai": {
+      "title": "AI review",
+      "loading": "AI is reviewing your decisions in this battle…",
+      "unavailable": "AI review isn't available for this battle; the basic evaluation is shown instead.",
+      "modelMissing": "AI models aren't installed yet. Download them in Settings → Resources to get misplay tips next battle.",
+      "noRuntime": "This build has no AI inference runtime, so AI misplay tips aren't available.",
+      "score": "AI agreement {score}% · data coverage {coverage}%",
+      "coverage": "Data coverage {coverage}%",
+      "lowCoverage": "Only {coverage}% of this battle was observable to the AI — the tips below only cover what it could see.",
+      "notice": "Suspected issues from the local AI model reading the replay — for reference, not a verdict.",
+      "noIssues": "The AI didn't flag any clear misplay windows this battle.",
+      "more": "{count} more suspicious windows are in the full AI battle report.",
+      "tip": {
+        "missed": "Nearest enemy was {dist}; the fire model gave this window a {prob}% chance to fire, but no shot was recorded. Likely a missed damage window — next time, pre-aim along the enemy's likely course before reload completes.",
+        "forced": "Nearest enemy was {dist}; the fire model gave this window only a {prob}% chance to fire, yet a shot was recorded. Possibly rushed — next time wait half a beat and confirm the target's course and angle before firing.",
+        "weak": "The instant score here was only {inst}%: actual course {actual}, while the model preferred {advised} ({advisedProb}%). Next time plan turns earlier to expose less broadside."
+      }
+    }
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

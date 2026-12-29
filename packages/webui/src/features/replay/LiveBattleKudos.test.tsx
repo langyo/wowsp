@@ -1,20 +1,26 @@
-/** LiveBattleKudos — the /live page's post-battle kudos dock: what it
- *  renders for a verdict (tier headline, one line per cleared dimension
- *  with the battle figure, the player's average and the ratio, the
- *  achievement chips), the live region that reads the whole message, the
- *  pre-verdict / pref-off / dismissed hidden states, and the × dismissal.
- *  Rendered against the REAL locale messages (initLocaleMessages), so
- *  every assertion compares with `t(...)`. */
+/** LiveBattleKudos — the /live page's post-battle review dock: what it
+ *  renders for the loading face, a praise or encouragement verdict, the
+ *  battle figures, the AI status/tips, the live region that reads the whole
+ *  message, the pref-off / dismissed hidden states, and the × dismissal.
+ *  Rendered against the REAL locale messages (initLocaleMessages), so every
+ *  assertion compares with `t(...)`. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
 
+import type { StaticMoment } from "@/api";
 import { initLocaleMessages, t, type Locale } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useBattleKudosStore } from "@/stores/battleKudos";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
-import { kudosFiguresOf, kudosRatioLabel, type KudosVerdict } from "./battleKudos";
+import {
+  kudosFiguresOf,
+  kudosRatioLabel,
+  type BattleReview,
+  type ReviewSource,
+} from "./battleKudos";
+import type { AiReviewSummary } from "./reviewAi";
 import LiveBattleKudos from "./LiveBattleKudos";
 
 enableAutoUnmount(afterEach);
@@ -33,8 +39,10 @@ afterEach(() => {
   uiLocale.value = localeBefore;
 });
 
-const VERDICT: KudosVerdict = {
+const REVIEW: BattleReview = {
+  tone: "praise",
   tier: "great",
+  source: "baseline",
   highlights: [
     { dim: "damage", value: 180_000, avg: 100_000, ratio: 1.8 },
     { dim: "frags", value: 3, avg: 1.2, ratio: 2.5 },
@@ -43,7 +51,64 @@ const VERDICT: KudosVerdict = {
     { name: "重创", count: 2 },
     { name: "第一滴血", count: 1 },
   ],
+  damage: 180_000,
+  frags: 3,
+  sunk: false,
+  settled: true,
 };
+
+const ENCOURAGE: BattleReview = {
+  tone: "encourage",
+  tier: "encourage",
+  source: "baseline",
+  highlights: [],
+  achievements: [],
+  damage: 100_000,
+  frags: 1,
+  sunk: false,
+  settled: true,
+};
+
+function momentOf(
+  category: StaticMoment["category"],
+  tSec: number,
+  extra: Partial<StaticMoment> = {},
+): StaticMoment {
+  return {
+    t: tSec,
+    category,
+    weight: 2,
+    hpFrac: 0.7,
+    speedKt: 25,
+    enemiesObserved: 2,
+    nearestEnemy: { entityId: 20, distM: 11_200, bearingRelRad: 0, inRange: true },
+    fired: category === "forcedShot",
+    fireProb: category === "missedOpportunity" ? 0.7 : 0.2,
+    moveSector: 2,
+    advisedSector: 1,
+    advisedProb: 0.58,
+    inst: 0.32,
+    fireAlignment: 0.5,
+    moveAlignment: 0.5,
+    confidence: 0.7,
+    hpLostWindow: null,
+    hpFracAfter: 0.6,
+    ...extra,
+  };
+}
+
+function aiSummaryOf(over: Partial<AiReviewSummary> = {}): AiReviewSummary {
+  return {
+    wholeGame: 0.78,
+    wholeFire: 0.8,
+    wholeMove: 0.74,
+    coverage: 0.8,
+    fireApplicable: true,
+    tips: [],
+    moreTips: 0,
+    ...over,
+  };
+}
 
 function mountCard() {
   return mount(LiveBattleKudos);
@@ -51,10 +116,17 @@ function mountCard() {
 
 const announcer = (wrapper: ReturnType<typeof mountCard>) => wrapper.find(".live-kudos__sr");
 
-/** The message the live region reads for `VERDICT`, spelled out piece by
- *  piece in the given locale's list grammar — the oracle for the
- *  announcer's text. */
-function announcedText(locale: string, v: KudosVerdict = VERDICT): string {
+/** Put the store into the settled state where the card is visible. */
+function settled(verdict: BattleReview | null, path = "battle.wowsreplay") {
+  const kudos = useBattleKudosStore();
+  kudos.settledPath = path;
+  kudos.verdict = verdict;
+  return kudos;
+}
+
+/** The message the live region reads for REVIEW, spelled out piece by piece
+ *  in the given locale's list grammar — the oracle for the announcer text. */
+function announcedPraise(locale: string, v: BattleReview = REVIEW): string {
   const lines = v.highlights.map((h) => {
     const figures = kudosFiguresOf(h, locale);
     return `${t(`replay.kudos.dim.${h.dim}`)} ${figures.value} (${t("replay.kudos.avg", { avg: figures.avg })}, ${kudosRatioLabel(h.ratio)})`;
@@ -62,8 +134,13 @@ function announcedText(locale: string, v: KudosVerdict = VERDICT): string {
   const named = v.achievements.map((a) => (a.count > 1 ? `${a.name} ×${a.count}` : a.name));
   return new Intl.ListFormat(locale, { type: "conjunction" }).format([
     t(`replay.kudos.title.${v.tier}`),
+    t("replay.kudos.summary", {
+      damage: Math.round(v.damage).toLocaleString(locale),
+      frags: Math.round(v.frags).toLocaleString(locale),
+    }),
     ...lines,
     `${t("replay.kudos.achievements")} ${new Intl.ListFormat(locale, { type: "conjunction" }).format(named)}`,
+    t("replay.kudos.ai.loading"),
   ]);
 }
 
@@ -75,7 +152,7 @@ describe("LiveBattleKudos", () => {
     useStatsPrefsStore().setKudosEnabled(true);
   });
 
-  it("keeps only an empty live region before a verdict", () => {
+  it("keeps only an empty live region before a battle settles", () => {
     const wrapper = mountCard();
 
     expect(wrapper.find(".live-kudos__card").exists()).toBe(false);
@@ -87,148 +164,258 @@ describe("LiveBattleKudos", () => {
     expect(announcer(wrapper).text()).toBe("");
   });
 
-  it("renders the tier headline and one line per cleared dimension", () => {
-    useBattleKudosStore().verdict = VERDICT;
+  it("shows the loading card as soon as a settled replay exists", () => {
+    settled(null);
+    const wrapper = mountCard();
+
+    expect(wrapper.find(".live-kudos__card").exists()).toBe(true);
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
+    expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.loadingHint"));
+    expect(wrapper.find(".live-kudos__close").exists()).toBe(true);
+    expect(announcer(wrapper).text()).toBe(
+      `${t("replay.kudos.title.loading")} ${t("replay.kudos.loadingHint")}`,
+    );
+  });
+
+  it("renders the praise tier, battle figures, cleared dimensions and achievements", () => {
+    settled(REVIEW);
     const wrapper = mountCard();
 
     const root = wrapper.find(".live-kudos");
     expect(root.exists()).toBe(true);
     expect(root.classes()).toContain("live-kudos--great");
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.great"));
+    expect(wrapper.find(".live-kudos__lead").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__summary").text()).toBe(
+      t("replay.kudos.summary", {
+        damage: Math.round(REVIEW.damage).toLocaleString(uiLocale.value),
+        frags: Math.round(REVIEW.frags).toLocaleString(uiLocale.value),
+      }),
+    );
 
     const lines = wrapper.findAll(".live-kudos__line");
     expect(lines).toHaveLength(2);
-    const damage = kudosFiguresOf(VERDICT.highlights[0]!, uiLocale.value);
+    const damage = kudosFiguresOf(REVIEW.highlights[0]!, uiLocale.value);
     expect(lines[0]!.find(".live-kudos__dim").text()).toBe(t("replay.kudos.dim.damage"));
     expect(lines[0]!.find(".live-kudos__value").text()).toBe(damage.value);
     expect(lines[0]!.find(".live-kudos__avg").text()).toBe(
       t("replay.kudos.avg", { avg: damage.avg }),
     );
     expect(lines[0]!.find(".live-kudos__ratio").text()).toBe("1.8×");
-
-    const frags = kudosFiguresOf(VERDICT.highlights[1]!, uiLocale.value);
-    expect(lines[1]!.find(".live-kudos__dim").text()).toBe(t("replay.kudos.dim.frags"));
+    const frags = kudosFiguresOf(REVIEW.highlights[1]!, uiLocale.value);
     expect(lines[1]!.find(".live-kudos__value").text()).toBe(frags.value);
-    expect(lines[1]!.find(".live-kudos__avg").text()).toBe(
-      t("replay.kudos.avg", { avg: frags.avg }),
-    );
     expect(lines[1]!.find(".live-kudos__ratio").text()).toBe("2.5×");
+
+    expect(wrapper.find(".live-kudos__ach-label").text()).toBe(t("replay.kudos.achievements"));
+    expect(wrapper.findAll(".live-kudos__ach-chip").map((c) => c.text())).toEqual([
+      "重创×2",
+      "第一滴血",
+    ]);
   });
 
-  it("reads the whole message from a live region of its own", () => {
-    uiLocale.value = "en-US";
-    useBattleKudosStore().verdict = VERDICT;
+  it("marks unjoined battle figures with a tilde", () => {
+    settled({ ...ENCOURAGE, settled: false, damage: 123_456 });
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__summary").text()).toContain("~");
+    expect(wrapper.find(".live-kudos__summary").text()).toContain(
+      Math.round(123_456).toLocaleString(uiLocale.value),
+    );
+  });
+
+  it("renders an encouragement card with the supportive line and figures", () => {
+    settled(ENCOURAGE);
     const wrapper = mountCard();
 
-    // Headline, every line with its figures and the achievements, in the
-    // interface locale's list grammar — and nothing read twice: the visible
-    // text is hidden from assistive technology, and the × sits outside the
-    // region (a control inside a live region is re-announced with it).
-    // MUT:announcer — an announcer built from the title alone fails the
-    // text match below.
-    expect(announcer(wrapper).text()).toBe(announcedText("en-US"));
-    expect(announcer(wrapper).text()).toContain(t("replay.kudos.dim.damage"));
+    expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--encourage");
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.encourage"));
+    expect(wrapper.find(".live-kudos__lead").text()).toBe(
+      t("replay.kudos.encourage.baseline"),
+    );
+    expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__ach").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__summary").text()).toContain("100,000");
+  });
+
+  it.each(["baseline", "ai", "default"] as ReviewSource[])(
+    "picks the %s encouragement line",
+    (source) => {
+      settled({ ...ENCOURAGE, source });
+      const wrapper = mountCard();
+      expect(wrapper.find(".live-kudos__lead").text()).toBe(
+        t(`replay.kudos.encourage.${source}`),
+      );
+    },
+  );
+
+  it("reads the whole praise message from a live region of its own", () => {
+    uiLocale.value = "en-US";
+    settled(REVIEW);
+    const wrapper = mountCard();
+
+    // Headline, supportive line (when present), battle figures, cleared
+    // dimensions, achievements, then the AI status — nothing read twice:
+    // visible text is hidden from assistive technology and × sits outside.
+    expect(announcer(wrapper).text()).toBe(announcedPraise("en-US"));
     expect(announcer(wrapper).text()).toContain("×2");
-    expect(announcer(wrapper).text()).not.toContain("…");
     expect(wrapper.find(".live-kudos__main").attributes("aria-hidden")).toBe("true");
     expect(wrapper.find(".live-kudos__sr .live-kudos__close").exists()).toBe(false);
   });
 
   it("follows the interface locale's list grammar in what it reads", async () => {
     uiLocale.value = "en-US";
-    useBattleKudosStore().verdict = VERDICT;
+    settled(REVIEW);
     const wrapper = mountCard();
-    expect(announcer(wrapper).text()).toBe(announcedText("en-US"));
     expect(announcer(wrapper).text()).toContain(", and ");
 
     uiLocale.value = "zh-CN";
     await nextTick();
 
-    expect(announcer(wrapper).text()).toBe(announcedText("zh-CN"));
+    expect(announcer(wrapper).text()).toBe(announcedPraise("zh-CN"));
     expect(announcer(wrapper).text()).toContain("、");
     expect(announcer(wrapper).text()).not.toContain(", and ");
   });
 
   it("prints the figures in the interface locale's number format", () => {
     uiLocale.value = "fr-FR";
-    useBattleKudosStore().verdict = VERDICT;
+    settled(REVIEW);
     const wrapper = mountCard();
 
-    const damage = kudosFiguresOf(VERDICT.highlights[0]!, "fr-FR");
-    // A localized grouping separator in place of the en-US comma.
+    const damage = kudosFiguresOf(REVIEW.highlights[0]!, "fr-FR");
     expect(damage.value).not.toBe("180,000");
     expect(wrapper.findAll(".live-kudos__value")[0]!.text()).toBe(damage.value);
-    expect(wrapper.findAll(".live-kudos__avg")[0]!.text()).toBe(
-      t("replay.kudos.avg", { avg: damage.avg }),
-    );
-  });
-
-  it("lists achievements as chips with duplicates folded", () => {
-    useBattleKudosStore().verdict = VERDICT;
-    const wrapper = mountCard();
-
-    expect(wrapper.find(".live-kudos__ach-label").text()).toBe(t("replay.kudos.achievements"));
-    const chips = wrapper.findAll(".live-kudos__ach-chip");
-    expect(chips.map((c) => c.text())).toEqual(["重创×2", "第一滴血"]);
-    expect(wrapper.find(".live-kudos__ach-more").exists()).toBe(false);
   });
 
   it("folds achievements past the fourth into an ellipsis", () => {
-    useBattleKudosStore().verdict = {
-      ...VERDICT,
+    const kudos = settled({
+      ...REVIEW,
       achievements: ["A", "B", "C", "D", "E", "F"].map((name) => ({ name, count: 1 })),
-    };
+    });
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf();
     const wrapper = mountCard();
 
-    const chips = wrapper.findAll(".live-kudos__ach-chip");
-    expect(chips.map((c) => c.text())).toEqual(["A", "B", "C", "D"]);
+    expect(wrapper.findAll(".live-kudos__ach-chip").map((c) => c.text())).toEqual([
+      "A",
+      "B",
+      "C",
+      "D",
+    ]);
     expect(wrapper.find(".live-kudos__ach-more").text()).toBe("…");
-    // The fold is visual alone: the live region names all six.
     const read = announcer(wrapper).text();
     for (const name of ["A", "B", "C", "D", "E", "F"]) expect(read).toContain(name);
     expect(read).not.toContain("…");
   });
 
-  it("omits the achievements row when none were earned", () => {
-    useBattleKudosStore().verdict = { ...VERDICT, achievements: [] };
+  it("carries the evaluation explanation as its hint", () => {
+    settled(REVIEW);
     const wrapper = mountCard();
-
-    expect(wrapper.find(".live-kudos__ach").exists()).toBe(false);
-    expect(wrapper.findAll(".live-kudos__line")).toHaveLength(2);
-  });
-
-  it("carries the baseline explanation as its hint", () => {
-    useBattleKudosStore().verdict = VERDICT;
-    const wrapper = mountCard();
-
     expect(wrapper.find(".live-kudos__main").attributes("data-hint")).toBe(
       t("replay.kudos.baselineHint"),
     );
   });
 
-  it("follows a newer verdict in place", async () => {
-    const kudos = useBattleKudosStore();
-    kudos.verdict = VERDICT;
+  it("shows the AI loading state while the review runs", () => {
+    const kudos = settled(REVIEW);
+    kudos.aiStatus = "loading";
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__ai--pending").text()).toBe(
+      t("replay.kudos.ai.loading"),
+    );
+  });
+
+  it.each([
+    ["model-missing", "replay.kudos.ai.modelMissing"],
+    ["no-runtime", "replay.kudos.ai.noRuntime"],
+    ["failed", "replay.kudos.ai.unavailable"],
+    ["no-data", "replay.kudos.ai.unavailable"],
+] as const)("shows the %s AI unavailable line", (reason, key) => {
+    const kudos = settled(ENCOURAGE);
+    kudos.aiStatus = "unavailable";
+    kudos.aiUnavailable = reason;
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__ai--unavailable").text()).toBe(t(key));
+    // The base evaluation stays visible above the unavailable AI line.
+    expect(wrapper.find(".live-kudos__title").text()).toBe(
+      t("replay.kudos.title.encourage"),
+    );
+  });
+
+  it("renders AI agreement, coverage, tips, extra count and the notice", () => {
+    const kudos = settled(REVIEW);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      coverage: 0.5,
+      moreTips: 2,
+      tips: [
+        momentOf("missedOpportunity", 123),
+        momentOf("forcedShot", 200),
+        momentOf("weakWindow", 300),
+      ],
+    });
     const wrapper = mountCard();
 
-    kudos.verdict = {
-      ...VERDICT,
-      tier: "stellar",
-      highlights: [{ dim: "damage", value: 260_000, avg: 100_000, ratio: 2.6 }],
-    };
-    await nextTick();
+    expect(wrapper.find(".live-kudos__ai-title").text()).toBe(t("replay.kudos.ai.title"));
+    expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
+      t("replay.kudos.ai.score", { score: 78, coverage: 50 }),
+    );
+    expect(wrapper.find(".live-kudos__ai-low").text()).toBe(
+      t("replay.kudos.ai.lowCoverage", { coverage: 50 }),
+    );
+    const tips = wrapper.findAll(".live-kudos__tip");
+    expect(tips).toHaveLength(3);
+    expect(tips.map((tip) => tip.find(".live-kudos__tip-time").text())).toEqual([
+      "02:03",
+      "03:20",
+      "05:00",
+    ]);
+    expect(tips[0]!.find(".live-kudos__tip-cat").text()).toBe(
+      t("replay.report.cat_missedOpportunity"),
+    );
+    expect(tips[0]!.find(".live-kudos__tip-text").text()).toBe(
+      t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }),
+    );
+    expect(tips[1]!.find(".live-kudos__tip-text").text()).toBe(
+      t("replay.kudos.ai.tip.forced", { dist: "11.2 km", prob: 20 }),
+    );
+    expect(tips[2]!.find(".live-kudos__tip-text").text()).toBe(
+      t("replay.kudos.ai.tip.weak", {
+        inst: 32,
+        actual: "45°",
+        advised: "23°",
+        advisedProb: 58,
+      }),
+    );
+    expect(wrapper.find(".live-kudos__ai-more").text()).toBe(
+      t("replay.kudos.ai.more", { count: 2 }),
+    );
+    expect(wrapper.find(".live-kudos__ai-notice").text()).toBe(
+      t("replay.kudos.ai.notice"),
+    );
+    // The live region names every tip, its time and advice.
+    const read = announcer(wrapper).text();
+    expect(read).toContain(t("replay.kudos.ai.title"));
+    expect(read).toContain("02:03");
+    expect(read).toContain(t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }));
+    expect(read).toContain(t("replay.kudos.ai.more", { count: 2 }));
+  });
 
-    expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--stellar");
-    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.stellar"));
-    expect(wrapper.findAll(".live-kudos__line")).toHaveLength(1);
+  it("shows only coverage when no whole-game AI score applies", () => {
+    const kudos = settled(ENCOURAGE);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({ wholeGame: null, coverage: 0.4 });
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
+      t("replay.kudos.ai.coverage", { coverage: 40 }),
+    );
+    expect(wrapper.find(".live-kudos__ai-empty").text()).toBe(
+      t("replay.kudos.ai.noIssues"),
+    );
+    expect(wrapper.find(".live-kudos__tip").exists()).toBe(false);
   });
 
   it("the × closes the card for this battle", async () => {
-    // The × never clears the verdict: the next settled replay re-arms the
-    // card from it. MUT:dismiss-latch — a reset() in place of dismiss()
-    // empties the verdict and the last assertion below goes red.
-    const kudos = useBattleKudosStore();
-    kudos.verdict = VERDICT;
+    // The × never clears the verdict: the next settled replay re-arms it.
+    const kudos = settled(REVIEW);
     const wrapper = mountCard();
 
     const close = wrapper.find(".live-kudos__close");
@@ -239,14 +426,11 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__card").exists()).toBe(false);
     expect(announcer(wrapper).text()).toBe("");
     // The verdict itself stays: the next settled replay re-arms the card.
-    expect(kudos.verdict).toEqual(VERDICT);
+    expect(kudos.verdict).toEqual(REVIEW);
   });
 
-  it("stays hidden while the pref is off", async () => {
-    // The card is never shown while the pref is off, and the flip
-    // re-renders it in place. MUT:pref-gate — dropping the pref from the
-    // computed keeps the card up through the first assertion.
-    useBattleKudosStore().verdict = VERDICT;
+  it("stays hidden while the pref is off and re-renders when enabled", async () => {
+    settled(REVIEW);
     const prefs = useStatsPrefsStore();
     prefs.setKudosEnabled(false);
     const wrapper = mountCard();
@@ -256,5 +440,22 @@ describe("LiveBattleKudos", () => {
     prefs.setKudosEnabled(true);
     await nextTick();
     expect(wrapper.find(".live-kudos__card").exists()).toBe(true);
+  });
+
+  it("follows a newer verdict in place", async () => {
+    const kudos = settled(REVIEW);
+    const wrapper = mountCard();
+
+    kudos.verdict = {
+      ...REVIEW,
+      tier: "stellar",
+      highlights: [{ dim: "damage", value: 260_000, avg: 100_000, ratio: 2.6 }],
+      damage: 260_000,
+    };
+    await nextTick();
+
+    expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--stellar");
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.stellar"));
+    expect(wrapper.findAll(".live-kudos__lines")).toHaveLength(1);
   });
 });

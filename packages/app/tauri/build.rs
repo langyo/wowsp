@@ -73,6 +73,23 @@ fn main() {
         tauri_build::InlinedPlugin::new().commands(&["ack_close"]),
     ))
     .expect("failed to run tauri-build");
+
+    // Keep the embedded frontend fresh in incremental local builds. The
+    // `generate_context!()` embedding reads the built web assets at compile
+    // time, but a plain `cargo build` after `pnpm build` can reuse the already
+    // compiled crate and keep yesterday's UI in the new executable (observed
+    // 2026-12-29: target/debug/wowsp.exe carried the 12-24 asset bundle while
+    // dist/webui already had the 12-27 one). Watch the built frontend directory
+    // and its entry file so Cargo re-runs this script and recompiles whenever
+    // the web artifacts change. The directory may not exist in a fresh
+    // worktree before its first pnpm build — Cargo still accepts the watch
+    // path and re-runs once it appears.
+    let frontend_dist = manifest_dir.join("../../../dist/webui");
+    println!("cargo:rerun-if-changed={}", frontend_dist.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        frontend_dist.join("index.html").display()
+    );
 }
 
 /// `branch:hash7` for the git checkout `start` sits in, or "" when git or

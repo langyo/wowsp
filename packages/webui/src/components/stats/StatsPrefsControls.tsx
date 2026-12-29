@@ -163,7 +163,7 @@ export default defineComponent({
               metadata either. */}
           {winprobRow()}
 
-          {/* The post-battle kudos card — local and self-referential, so it
+          {/* The post-battle review card — local and self-referential, so it
               ships on and asks for no onboarding answer: a plain pref row
               (see `kudosEnabled`). */}
           <div class="stats-prefs__row" data-row="kudos">

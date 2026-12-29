@@ -1,5 +1,5 @@
 /**
- * LiveView's half of the post-battle kudos wiring: hands the page's two
+ * LiveView's half of the post-battle review wiring: hands the page's two
  * battle signals to stores/battleKudos, which owns the lookups and the
  * judgment.
  *
