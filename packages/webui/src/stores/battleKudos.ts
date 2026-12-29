@@ -327,7 +327,14 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
   function startReview(path: string, seq: number): void {
     pendingStart = false;
     clearBaseTimer();
-    if (settleArena) self.setArena(settleArena);
+    if (settleArena) {
+      self.setArena(settleArena);
+    } else {
+      // No roster at settle (arena cleared by the duration cap etc.): drop the
+      // live feed's previous-battle model so a failed/silent parse can never
+      // dress the last battle's figures/achievements as this one's review.
+      self.reset();
+    }
     baseTimer = setTimeout(() => {
       baseTimer = null;
       settleBaseFallback(seq);

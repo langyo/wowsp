@@ -266,16 +266,29 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__summary").text()).not.toContain("~0");
   });
 
-  it("floors AI percentages so a sub-threshold score never displays the threshold", () => {
+  it("floors AI percentages with decimal semantics and floors tip rates too", async () => {
     const kudos = settled({ ...ENCOURAGE, source: "ai" });
     kudos.aiStatus = "ready";
-    kudos.aiSummary = aiSummaryOf({ wholeGame: 0.596, coverage: 0.996 });
+    kudos.aiSummary = aiSummaryOf({
+      wholeGame: 0.29,
+      coverage: 0.58,
+      tips: [momentOf("forcedShot", 123, { fireProb: 0.596, advisedProb: 0.57 })],
+    });
     const wrapper = mountCard();
     expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
-      t("replay.kudos.ai.score", { score: 59, coverage: 99 }),
+      t("replay.kudos.ai.score", { score: 29, coverage: 58 }),
     );
     expect(wrapper.find(".live-kudos__ai-low").text()).toBe(
-      t("replay.kudos.ai.lowCoverage", { coverage: 99 }),
+      t("replay.kudos.ai.lowCoverage", { coverage: 58 }),
+    );
+    expect(wrapper.find(".live-kudos__tip-text").text()).toBe(
+      t("replay.kudos.ai.tip.forced", { dist: "11.2 km", prob: 59 }),
+    );
+
+    kudos.aiSummary = aiSummaryOf({ wholeGame: 0.57, coverage: 0.59 });
+    await nextTick();
+    expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
+      t("replay.kudos.ai.score", { score: 57, coverage: 59 }),
     );
   });
 

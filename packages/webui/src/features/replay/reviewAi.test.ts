@@ -42,6 +42,7 @@ function report(opts: {
   fallbackFrom?: number;
   includeRow?: boolean;
   entityId?: number;
+  isRecorder?: boolean;
 } = {}): StaticReport {
   const coverage = opts.coverage ?? 0.9;
   const wholeGame = opts.wholeGame === undefined ? 0.72 : opts.wholeGame;
@@ -54,7 +55,7 @@ function report(opts: {
     name: "Amagi",
     playerName: "Me",
     teamId: 0 as const,
-    isRecorder: true,
+    isRecorder: opts.isRecorder ?? true,
     diedAt: null,
     coverage: {
       aliveFrom: 0,
@@ -115,6 +116,19 @@ describe("summarizeReviewReport", () => {
 
   it("discards a report with no roster row for the recorder", () => {
     expect(summarizeReviewReport(report({ includeRow: false }))).toBeNull();
+  });
+
+  it("discards a recorder-less fallback whose fallbackFrom is absent but whose row is another player", () => {
+    // Rust's resolve_default_perspective also falls back when recorder=None,
+    // returning fallbackFrom=None while entityId points at a non-recorder row.
+    expect(
+      summarizeReviewReport(
+        report({
+          isRecorder: false,
+          moments: [moment("missedOpportunity", 100, 2)],
+        }),
+      ),
+    ).toBeNull();
   });
 
   it("keeps only suspicious moments and orders by priority, then weight", () => {

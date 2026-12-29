@@ -385,7 +385,7 @@
       "lowCoverage": "Only {coverage}% of this battle was observable to the AI — the tips below only cover what it could see.",
       "notice": "Suspected issues from the local AI model reading the replay — for reference, not a verdict.",
       "noIssues": "The AI didn't flag any clear misplay windows this battle.",
-      "more": "{count} more suspicious windows are in the full AI battle report.",
+      "more": "Additional suspicious windows: {count} — see the full AI battle report.",
       "tip": {
         "missed": "Nearest enemy was {dist}; the fire model gave this window a {prob}% chance to fire, but no shot was recorded. Likely a missed damage window — next time, pre-aim along the enemy's likely course before reload completes.",
         "forced": "Nearest enemy was {dist}; the fire model gave this window only a {prob}% chance to fire, yet a shot was recorded. Possibly rushed — next time wait half a beat and confirm the target's course and angle before firing.",

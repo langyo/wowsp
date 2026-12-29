@@ -57,7 +57,9 @@ function figuresOf(review: BattleReview, locale: string): { damage: string; frag
 /** Percent display floored so a score below a threshold can never print as
  *  the threshold (0.596 shows 59%, not 60%). */
 function floorPct(v: number): number {
-  return Math.floor(Math.min(1, Math.max(0, v)) * 100);
+  // Binary floats make 0.29 * 100 = 28.999999999999996; the epsilon keeps the
+  // printed percentage at the true floor (29), never one point low.
+  return Math.floor(Math.min(1, Math.max(0, v)) * 100 + 1e-9);
 }
 
 /** The one concrete suggestion attached to a suspicious AI moment. All
@@ -73,19 +75,19 @@ function tipAdvice(m: StaticMoment, locale: string): string {
     case "missedOpportunity":
       return t("replay.kudos.ai.tip.missed", {
         dist,
-        prob: Math.round((m.fireProb ?? 0) * 100),
+        prob: floorPct(m.fireProb ?? 0),
       });
     case "forcedShot":
       return t("replay.kudos.ai.tip.forced", {
         dist,
-        prob: Math.round((m.fireProb ?? 0) * 100),
+        prob: floorPct(m.fireProb ?? 0),
       });
     case "weakWindow":
       return t("replay.kudos.ai.tip.weak", {
-        inst: Math.round(m.inst * 100),
+        inst: floorPct(m.inst),
         actual: sectorLabel(m.moveSector),
         advised: sectorLabel(m.advisedSector),
-        advisedProb: Math.round(m.advisedProb * 100),
+        advisedProb: floorPct(m.advisedProb),
       });
     default:
       return "";

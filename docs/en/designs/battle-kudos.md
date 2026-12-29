@@ -128,8 +128,10 @@ Per-battle cost:
 | Settle | the page's settling poll finds the finished replay | set `settledPath` so the card becomes visible in its loading face immediately; parse the authoritative self feed; request the local AI decision report in parallel |
 | Judge | the final self model, the baseline (may arrive later) and the AI evidence (may arrive later), in any order | recompute the evaluation until the final card content is stable |
 
-- The review needs the final self model (`self.phase === "final"`); until it
-  arrives the card shows "Reviewing this battle…" instead of disappearing.
+- On the normal path the review waits for the final self model
+  (`self.phase === "final"`); while waiting the card shows "Reviewing this
+  battle…". Failures and timeouts end that loading face via the fallback rules
+  below.
 - The AI request starts at settle, parallel to the self parse; it does not
   wait for the baseline and is not cancelled because the baseline failed.
 - The AI section renders on the loading face too, so evidence already ready
@@ -194,8 +196,7 @@ The UI localizes every tip and uses only figures from the report:
   probability; tip to plan turns earlier and expose less broadside.
 
 The card always carries the note that these are suspected issues from the
-local AI model reading the replay, for reference and not a verdict, and that
-AI agreement is not a long-term player rating.
+local AI model reading the replay, for reference and not a verdict.
 
 ## 6. Presentation
 

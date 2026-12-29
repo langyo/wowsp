@@ -1006,6 +1006,39 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "good", source: "ai" });
   });
 
+  it("does not reuse the previous battle's model when a new replay settles without a roster", async () => {
+    const kudos = useBattleKudosStore();
+    kudos.settle("first.wowsreplay", ARENA);
+    await flush();
+    expect(kudos.verdict).toMatchObject({
+      damage: 180_000,
+      frags: 2,
+      settled: true,
+    });
+
+    vi.useFakeTimers();
+    try {
+      readReplayPositions.mockRejectedValue(new Error("corrupt replay"));
+      kudos.settle("second.wowsreplay", null);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(kudos.verdict).not.toBeNull();
+      expect(kudos.verdict).toMatchObject({
+        tone: "encourage",
+        tier: "encourage",
+        source: "ai",
+        settled: false,
+        statsAvailable: false,
+        damage: 0,
+        frags: 0,
+      });
+      expect(kudos.verdict?.damage).not.toBe(180_000);
+      kudos.reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("dismiss latches until the next settled replay", async () => {
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
     const kudos = useBattleKudosStore();

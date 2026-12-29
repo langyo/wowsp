@@ -87,7 +87,11 @@ export function summarizeReviewReport(
 ): AiReviewSummary | null {
   if (report.fallbackFrom != null) return null;
   const own = report.roster.find((r) => r.entityId === report.entityId);
-  if (!own) return null;
+  // The Rust fallback also runs when the recorder is unknown (`recorder=None`);
+  // it then returns `fallbackFrom: None` while the report is about another
+  // roster row. Require the matched row to actually be the recorder so another
+  // player's score/tips can never be shown as the reader's.
+  if (!own || !own.isRecorder) return null;
   const whole = own.whole;
   const fireApplicable = own.fireApplicable;
   const candidates = report.moments
@@ -105,7 +109,12 @@ export function summarizeReviewReport(
     .sort((a, b) => a.t - b.t || TIP_PRIORITY[a.category] - TIP_PRIORITY[b.category]);
   return {
     wholeGame: fireApplicable && whole ? clamp01(whole.wholeGame) : null,
-    wholeFire: fireApplicable && whole ? (whole.wholeFire ?? null) : null,
+    wholeFire:
+      fireApplicable && whole
+        ? whole.wholeFire != null
+          ? clamp01(whole.wholeFire)
+          : null
+        : null,
     wholeMove: whole ? clamp01(whole.wholeMove) : null,
     coverage: clamp01(own.coverage.completeness),
     fireApplicable,
