@@ -94,6 +94,10 @@ export interface BattleReview {
   frags: number;
   sunk: boolean;
   settled: boolean;
+  /** False only on the no-model fallback card: there are no battle figures
+   *  to show (the value fields are zero placeholders). Normal reviews omit
+   *  this property and carry figures. */
+  statsAvailable?: boolean;
 }
 
 /** Career battles a baseline needs before it may back a claim: below this
@@ -250,8 +254,10 @@ export interface ReviewAiEvidence {
   coverage: number;
 }
 
-/** Evaluate one finished battle for the /live card — every settled model
- *  yields a review, never null. The order is deliberate:
+/** Evaluate one finished battle for the /live card — every decoded model
+ *  yields a review, never null (a model without a merged BattleResults is
+ *  still a review, marked `settled: false`, never a baseline verdict). The
+ *  order is deliberate:
  *
  *   1. A valid pre-battle baseline that the battle cleared → praise, tiered by
  *      the strongest ratio (the original kudos contract);
@@ -265,15 +271,17 @@ export interface ReviewAiEvidence {
  * Praise via the baseline still requires the server-settled self row; a
  * result whose recorder row failed to join is never praised as a beat over
  * average. The returned review always carries the model's battle numbers so
- * the card never renders empty. */
+ * the card never renders empty. A model decoded without a final results
+ * payload is still reviewed (estimated figures, no baseline verdict) — the
+ * card must never hang in its loading state waiting for a final row that
+ * will never arrive. */
 export function evaluateBattleReview(
   model: SelfStatsModel,
   baseline: KudosBaseline | null,
   ai: ReviewAiEvidence | null,
-): BattleReview | null {
-  if (!model.final) return null;
+): BattleReview {
   const achievements = kudosAchievementsOf(model);
-  const settled = model.final.selfSettled;
+  const settled = model.final?.selfSettled ?? false;
   const base = {
     highlights: [] as KudosHighlight[],
     achievements,
@@ -306,6 +314,31 @@ export function evaluateBattleReview(
   }
 
   return { ...base, tone: "encourage", tier: "encourage", source: "default" };
+}
+
+/** The no-model fallback when neither the replay parse produced a model nor
+ *  the watchdog received one: the card still appears and still gives a
+ *  supportive/AI-toned review, with no invented battle figures. */
+export function fallbackBattleReview(ai: ReviewAiEvidence | null): BattleReview {
+  const base: BattleReview = {
+    tone: "encourage",
+    tier: "encourage",
+    source: "default",
+    highlights: [],
+    achievements: [],
+    damage: 0,
+    frags: 0,
+    sunk: false,
+    settled: false,
+    statsAvailable: false,
+  };
+  if (ai && ai.wholeGame != null && ai.coverage >= REVIEW_AI_MIN_COVERAGE) {
+    const tier = aiReviewTierOf(ai.wholeGame);
+    return tier
+      ? { ...base, tone: "praise", tier, source: "ai" }
+      : { ...base, tone: "encourage", tier: "encourage", source: "ai" };
+  }
+  return base;
 }
 
 /** The printed ratio ("1.8×"), floored to one decimal below ten and to a

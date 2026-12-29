@@ -258,7 +258,7 @@ export default defineComponent({
       { immediate: true },
     );
 
-    /** Post-battle kudos (赛后鼓励): the roster arms the player's
+    /** Post-battle review (赛后评价): the roster arms the player's
      *  pre-battle baseline (the store resolves the local player and freezes
      *  their career on the ship — only while the battle is still running),
      *  the settling replay hands the battle over for judgment. The wiring

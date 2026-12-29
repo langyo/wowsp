@@ -55,7 +55,7 @@ import { fetchRosterAccount } from "@/composables/useRosterStats";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
-import { useBattleKudosStore } from "./battleKudos";
+import { REVIEW_BASE_FALLBACK_MS, useBattleKudosStore } from "./battleKudos";
 
 const lookupShipMode = vi.mocked(api.lookupPlayerShipModeStats);
 const readReplayPositions = vi.mocked(api.readReplayPositions);
@@ -209,6 +209,14 @@ function settledStream(damage: number, frags: number): ReplayStream {
     arenaPlayers: [],
     battleResults: resultsJson(damage, frags),
   } as unknown as ReplayStream;
+}
+
+/** A settled replay stream whose BattleResults payload is absent (the parse
+ *  still yields a model, with no final row to merge). */
+function settledStreamWithoutResults(): ReplayStream {
+  const stream = settledStream(0, 0) as unknown as Record<string, unknown>;
+  delete stream.battleResults;
+  return stream as unknown as ReplayStream;
 }
 
 function deferred<T>() {
@@ -884,6 +892,118 @@ describe("battleKudos store", () => {
       damage: 100_000,
       frags: 1,
     });
+  });
+
+  it("reviews a decoded stream without BattleResults instead of staying in loading", async () => {
+    readReplayPositions.mockResolvedValue(settledStreamWithoutResults());
+    decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.5 }));
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+    kudos.settle("no-results.wowsreplay", ARENA);
+    await flush();
+
+    expect(kudos.verdict).not.toBeNull();
+    expect(kudos.verdict).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      settled: false,
+    });
+    expect(kudos.verdict?.statsAvailable).toBeUndefined();
+  });
+
+  it("ends loading with a no-figures fallback after both replay parse attempts fail", async () => {
+    vi.useFakeTimers();
+    try {
+      readReplayPositions.mockRejectedValue(new Error("corrupt replay"));
+      decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.5 }));
+      const kudos = useBattleKudosStore();
+      kudos.settle("broken.wowsreplay", ARENA);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kudos.verdict).toBeNull();
+
+      // liveSelf retries once after 2.5 s; its second failure sets self.error.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(kudos.verdict).not.toBeNull();
+      expect(kudos.verdict).toMatchObject({
+        tone: "encourage",
+        tier: "encourage",
+        source: "ai",
+        settled: false,
+        statsAvailable: false,
+        damage: 0,
+        frags: 0,
+      });
+      kudos.reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends a silent loading face at the base watchdog and upgrades when evidence arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      const replay = deferred<ReplayStream>();
+      const ai = deferred<StaticReport>();
+      readReplayPositions.mockReturnValueOnce(replay.promise);
+      decisionStaticReport.mockReturnValueOnce(ai.promise);
+      const kudos = useBattleKudosStore();
+      kudos.settle("slow.wowsreplay", ARENA);
+      await vi.advanceTimersByTimeAsync(REVIEW_BASE_FALLBACK_MS);
+
+      expect(kudos.verdict).toMatchObject({
+        tone: "encourage",
+        tier: "encourage",
+        source: "default",
+        statsAvailable: false,
+        settled: false,
+        damage: 0,
+        frags: 0,
+      });
+      expect(kudos.aiStatus).toBe("loading");
+
+      replay.resolve(settledStream(120_000, 2));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kudos.verdict).toMatchObject({
+        tone: "encourage",
+        source: "default",
+        settled: true,
+        damage: 120_000,
+        frags: 2,
+      });
+      expect(kudos.verdict?.statsAvailable).toBeUndefined();
+
+      ai.resolve(aiReport({ wholeGame: 0.9, coverage: 1 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "stellar", source: "ai" });
+      kudos.reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores an older AI response after the same card settles a new replay", async () => {
+    const firstAi = deferred<StaticReport>();
+    const secondAi = deferred<StaticReport>();
+    decisionStaticReport.mockReturnValueOnce(firstAi.promise).mockReturnValueOnce(secondAi.promise);
+    readReplayPositions.mockResolvedValue(settledStream(90_000, 1));
+    const kudos = useBattleKudosStore();
+    kudos.settle("first.wowsreplay", ARENA);
+    await flush();
+    kudos.settle("second.wowsreplay", ARENA);
+    await flush();
+
+    firstAi.resolve(aiReport({ wholeGame: 0.9, coverage: 1 }));
+    await flush();
+    expect(kudos.aiStatus).toBe("loading");
+    expect(kudos.aiSummary).toBeNull();
+    expect(kudos.verdict).toMatchObject({ tone: "encourage", source: "default" });
+
+    secondAi.resolve(aiReport({ wholeGame: 0.6, coverage: 1 }));
+    await flush();
+    expect(kudos.aiSummary?.wholeGame).toBe(0.6);
+    expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "good", source: "ai" });
   });
 
   it("dismiss latches until the next settled replay", async () => {

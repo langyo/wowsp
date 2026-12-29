@@ -139,6 +139,23 @@ describe("summarizeReviewReport", () => {
     expect(out!.moreTips).toBe(2);
   });
 
+  it("re-sorts the chosen top-3 into battle-time order, not priority order", () => {
+    const out = summarizeReviewReport(
+      report({
+        moments: [
+          moment("missedOpportunity", 300, 2.2),
+          moment("forcedShot", 100, 1.9),
+          moment("weakWindow", 200, 1.4),
+        ],
+      }),
+    );
+    expect(out!.tips.map((m) => [m.category, m.t])).toEqual([
+      ["forcedShot", 100],
+      ["weakWindow", 200],
+      ["missedOpportunity", 300],
+    ]);
+  });
+
   it("caps the display list and reports the remainder", () => {
     expect(REVIEW_MAX_TIPS).toBe(3);
     const moments = [0, 100, 200, 300, 400].map((t) =>

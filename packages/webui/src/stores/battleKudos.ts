@@ -48,6 +48,7 @@ import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
 import { fetchRosterAccount } from "@/composables/useRosterStats";
 import {
   evaluateBattleReview,
+  fallbackBattleReview,
   isKudosMode,
   kudosBaselineOf,
   type BattleReview,
@@ -70,6 +71,11 @@ export type AiReviewUnavailableReason =
   | "no-runtime"
   | "failed"
   | "no-data";
+
+/** Wait this long for the settled self parse before ending the card's
+ *  loading face with a review from whatever evidence is on hand. A late
+ *  model still upgrades the fallback in place. */
+export const REVIEW_BASE_FALLBACK_MS = 10_000;
 
 export const useBattleKudosStore = defineStore("battleKudos", () => {
   const self = useLiveSelfStore();
@@ -104,10 +110,11 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
    *  older battle (or an older replay on the same card) lands nowhere. */
   let reviewEpoch = 0;
   let aiTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The replay whose self parse + AI pass have actually been started. A
-   *  settlement that happened while the pref was off starts only when the
-   *  pref is switched back on (the card's loading face must never hang). */
-  let startedPath: string | null = null;
+  let baseTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A settlement that happened while the pref was off and still needs its
+   *  self parse + AI pass started when the pref is switched back on (the
+   *  card's loading face must never hang). */
+  let pendingStart = false;
   /** The roster captured at settle, so a deferred start can seed the feed. */
   let settleArena: ArenaInfo | null = null;
 
@@ -118,17 +125,25 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     }
   }
 
+  function clearBaseTimer(): void {
+    if (baseTimer !== null) {
+      clearTimeout(baseTimer);
+      baseTimer = null;
+    }
+  }
+
   function reset(): void {
     epoch += 1;
     reviewEpoch += 1;
     clearAiTimer();
+    clearBaseTimer();
     armedStamp.value = null;
     armedRealm = null;
     baseline.value = null;
     settledPath.value = null;
     verdict.value = null;
     dismissed.value = false;
-    startedPath = null;
+    pendingStart = false;
     settleArena = null;
     aiStatus.value = "idle";
     aiSummary.value = null;
@@ -213,20 +228,47 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
    *  lands and once the settled parse settles — the halves arrive in either
    *  order. `settle()` put the feed on the settled battle before asking it
    *  to parse, so the final model it reaches belongs to that same battle. */
+  function aiEvidence(): AiReviewSummary | null {
+    return aiStatus.value === "ready" ? aiSummary.value : null;
+  }
+
+  /** Judge the settled battle against whatever evidence is on hand. Runs
+   *  whenever the self feed's phase, model or error changes, whenever the
+   *  baseline lands, when the AI pass completes, and once the settled parse
+   *  settles — the halves arrive in either order. `settle()` put the self
+   *  feed on the settled battle before asking it to parse, so the final model
+   *  it reaches belongs to that same battle. */
   function evaluate(): void {
-    const m = self.model;
-    // Nothing to judge until a settled replay landed and its final model is
-    // on hand. The card itself is already visible (settledPath) in the
-    // meantime, showing its loading state.
-    if (!settledPath.value || !m || self.phase !== "final") return;
-    verdict.value = evaluateBattleReview(
-      m,
-      baseline.value,
-      aiStatus.value === "ready" ? aiSummary.value : null,
-    );
+    if (!settledPath.value) return;
+    // A fallback verdict may already be on screen (parse failed or the base
+    // watchdog fired); later evidence still upgrades it in place. A normal
+    // loading card only judges once the settled parse reaches phase final.
+    if (self.phase !== "final" && !verdict.value) return;
+    verdict.value = self.model
+      ? evaluateBattleReview(self.model, baseline.value, aiEvidence())
+      : fallbackBattleReview(aiEvidence());
+    clearBaseTimer();
+  }
+
+  /** End a stalled or failed base parse with the review from whatever evidence
+   *  is on hand, so the loading face can never outlive the wait. */
+  function settleBaseFallback(seq: number): void {
+    if (seq !== reviewEpoch || !settledPath.value || verdict.value) return;
+    clearBaseTimer();
+    verdict.value = self.model
+      ? evaluateBattleReview(self.model, baseline.value, aiEvidence())
+      : fallbackBattleReview(aiEvidence());
   }
 
   watch([() => self.phase, () => self.model, () => baseline.value], evaluate);
+  watch(
+    () => self.error,
+    (error) => {
+      if (error && settledPath.value && !verdict.value) {
+        settleBaseFallback(reviewEpoch);
+      }
+    },
+  );
 
   /** Fetch + summarize the local AI decision report for the settled replay.
    *  Runs for every settled battle regardless of the baseline, because the
@@ -279,29 +321,48 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
    *  is optional, and the local AI pass runs for the tips. The card shows
    *  its loading face from this call until `evaluate` produces the review. */
   /** Start the self parse and the AI pass for one settled replay. Called at
-   *  settle when the pref is on, or later when the pref is switched back on. */
+   *  settle when the pref is on, or later when the pref is switched back on.
+   *  The base watchdog guarantees the loading face ends even if the parse
+   *  never produces a final model; a late answer still upgrades the fallback. */
   function startReview(path: string, seq: number): void {
-    startedPath = path;
+    pendingStart = false;
+    clearBaseTimer();
     if (settleArena) self.setArena(settleArena);
-    void self.settle(path).then(() => {
-      if (seq === reviewEpoch) evaluate();
-    });
+    baseTimer = setTimeout(() => {
+      baseTimer = null;
+      settleBaseFallback(seq);
+    }, REVIEW_BASE_FALLBACK_MS);
+    // evaluate() is settledPath-guarded, so a late parse callback after a
+    // battle/path switch is a harmless no-op without a second epoch check.
+    void self.settle(path).then(evaluate);
     void loadAi(path, seq);
   }
 
+  /** The finished replay landed (LiveView's settling poll). `arena` is the
+   *  battle's CURRENT roster — handed to the self feed so the settled parse
+   *  resolves identity off the complete roster rather than the one the
+   *  panels mirrored at battle start — and the authoritative parse is made
+   *  to run in EITHER tab. Every settled battle is evaluated: the baseline
+   *  is optional, and the local AI pass runs for the tips. The card shows
+   *  its loading face from this call until `evaluate` (or the base watchdog)
+   *  produces the review. */
   function settle(path: string, arena: ArenaInfo | null): void {
     if (settledPath.value === path) return;
     reviewEpoch += 1;
     clearAiTimer();
+    clearBaseTimer();
     settledPath.value = path;
     settleArena = arena;
-    startedPath = null;
+    pendingStart = false;
     verdict.value = null;
     dismissed.value = false;
     aiStatus.value = "idle";
     aiSummary.value = null;
     aiUnavailable.value = null;
-    if (!prefs.prefs.kudosEnabled) return;
+    if (!prefs.prefs.kudosEnabled) {
+      pendingStart = true;
+      return;
+    }
     startReview(path, reviewEpoch);
   }
 
@@ -312,7 +373,7 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     () => prefs.prefs.kudosEnabled,
     (on) => {
       const path = settledPath.value;
-      if (!on || !path || startedPath === path) return;
+      if (!on || !path || !pendingStart) return;
       startReview(path, reviewEpoch);
     },
   );

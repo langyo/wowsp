@@ -391,7 +391,8 @@
         "forced": "L'ennemi le plus proche était à {dist} ; le modèle de tir ne donnait à cette fenêtre que {prob}% de chances de tirer, mais un tir a été enregistré. Tir peut-être précipité — à la prochaine bataille, attends un demi-temps et vérifie cap et angle avant de tirer.",
         "weak": "Le score instantané ici n'était que de {inst}% : cap réel {actual}, alors que le modèle préférait {advised} ({advisedProb}%). À la prochaine bataille, planifie tes virages plus tôt pour exposer moins le travers."
       }
-    }
+    },
+    "dataUnavailable": "Les résultats de cette bataille n'ont pas pu être lus — seule l'évaluation de base est affichée ; la prochaine bataille produira l'analyse complète."
   },
   "postbattle": {
     "loadingGlobal": "Chargement des statistiques globales de {name}",

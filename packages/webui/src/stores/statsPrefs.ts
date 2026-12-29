@@ -273,7 +273,7 @@ export const DEFAULT_STATS_PREFS: StatsPrefs = {
   // The live win-probability estimate is opt-in: it ships off (see
   // `liveWinprobEnabled`).
   liveWinprobEnabled: false,
-  // The post-battle kudos card is local and self-referential: it ships on.
+  // The post-battle review card is local and self-referential: it ships on.
   kudosEnabled: true,
   // The Tab overlay's plates emphasize battle skill in COLOR by default,
   // matching the live roster's row wash (`liveRosterPrTint`): both surfaces
@@ -754,7 +754,7 @@ export const useStatsPrefsStore = defineStore("statsPrefs", () => {
     save();
   }
 
-  /** The post-battle kudos card's switch (see `kudosEnabled`). */
+  /** The post-battle review card's switch (see `kudosEnabled`). */
   function setKudosEnabled(v: boolean) {
     prefs.value.kudosEnabled = v;
     save();

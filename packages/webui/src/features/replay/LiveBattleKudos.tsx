@@ -1,7 +1,7 @@
 /**
  * The post-battle review card (赛后评价) — the /live page's bottom dock.
  * Rides over the bottom of the page body, centred on it and clear of its
- * edge, under BOTH tab bodies (LiveView mounts it beside whichever panel
+ * edge, under BOTH tab bodies (LiveView renders it beside whichever panel
  * the 全员/我的 switch picked). For every settled battle the card appears:
  * a loading face first, then the evaluation — a praise tier when the battle
  * cleared the player's own pre-battle average (or the AI decision bar in
@@ -9,6 +9,10 @@
  * the battle figures. The AI section lists the suspicious moments the local
  * decision model flagged (missed firing windows, forced shots, low-score
  * stretches), each with a timestamp, the evidence and one concrete tip.
+ *
+ * The AI section is rendered on the loading face too, and a base watchdog
+ * ensures the card never stays loading forever: a failed/silent replay
+ * parse ends with the basic review built from whatever evidence exists.
  *
  * The × closes it for this battle; the next battle's roster clears it on its
  * own. The screen-reader live region carries the whole visible message plus
@@ -40,14 +44,20 @@ import "./LiveBattleKudos.scss";
 /** Achievements named on the card before the rest fold into an ellipsis. */
 const MAX_LISTED_ACHIEVEMENTS = 4;
 
-/** The visible battle figures, localized; unjoined settled rows carry a
- *  tilde so the reader knows the model kept its best-effort values. */
+/** The visible battle figures, localized; unjoined/estimated values carry a
+ *  tilde on BOTH figures so the reader knows they are not settled results. */
 function figuresOf(review: BattleReview, locale: string): { damage: string; frags: string } {
-  const damage = Math.round(review.damage).toLocaleString(locale);
+  const mark = review.settled ? "" : "~";
   return {
-    damage: review.settled ? damage : `~${damage}`,
-    frags: Math.round(review.frags).toLocaleString(locale),
+    damage: `${mark}${Math.round(review.damage).toLocaleString(locale)}`,
+    frags: `${mark}${Math.round(review.frags).toLocaleString(locale)}`,
   };
+}
+
+/** Percent display floored so a score below a threshold can never print as
+ *  the threshold (0.596 shows 59%, not 60%). */
+function floorPct(v: number): number {
+  return Math.floor(Math.min(1, Math.max(0, v)) * 100);
 }
 
 /** The one concrete suggestion attached to a suspicious AI moment. All
@@ -90,52 +100,28 @@ function aiUnavailableText(
   return t("replay.kudos.ai.unavailable");
 }
 
-/** The whole message as one string, in the interface locale's list grammar —
- *  what the live region reads: headline, supportive line (when present),
- *  battle figures, cleared dimensions, achievements, then the AI status or
- *  every tip. */
-function announceOf(
-  review: BattleReview,
+/** Append what the live region should read for the AI block. */
+function pushAiParts(
+  parts: string[],
   aiStatus: "idle" | "loading" | "ready" | "unavailable",
   aiSummary: AiReviewSummary | null,
   aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
   locale: string,
-): string {
-  const list = new Intl.ListFormat(locale, { type: "conjunction" });
-  const figures = figuresOf(review, locale);
-  const parts: string[] = [
-    t(`replay.kudos.title.${review.tier}`),
-    ...(review.tone === "encourage"
-      ? [t(`replay.kudos.encourage.${review.source}`)]
-      : []),
-    t("replay.kudos.summary", { damage: figures.damage, frags: figures.frags }),
-  ];
-  for (const h of review.highlights) {
-    const hf = kudosFiguresOf(h, locale);
-    parts.push(
-      `${t(`replay.kudos.dim.${h.dim}`)} ${hf.value} (${t("replay.kudos.avg", { avg: hf.avg })}, ${kudosRatioLabel(h.ratio)})`,
-    );
-  }
-  if (review.achievements.length > 0) {
-    const named = review.achievements.map((a) =>
-      a.count > 1 ? `${a.name} ×${a.count}` : a.name,
-    );
-    parts.push(`${t("replay.kudos.achievements")} ${list.format(named)}`);
-  }
+): void {
   if (aiStatus === "ready" && aiSummary) {
     parts.push(t("replay.kudos.ai.title"));
-    const coverage = Math.round(aiSummary.coverage * 100);
+    const coverage = floorPct(aiSummary.coverage);
     if (aiSummary.wholeGame != null) {
       parts.push(
         t("replay.kudos.ai.score", {
-          score: Math.round(aiSummary.wholeGame * 100),
+          score: floorPct(aiSummary.wholeGame),
           coverage,
         }),
       );
     } else {
       parts.push(t("replay.kudos.ai.coverage", { coverage }));
     }
-    if (coverage < 100) {
+    if (aiSummary.coverage < 1) {
       parts.push(t("replay.kudos.ai.lowCoverage", { coverage }));
     }
     if (aiSummary.tips.length === 0) {
@@ -156,6 +142,59 @@ function announceOf(
   } else {
     parts.push(t("replay.kudos.ai.loading"));
   }
+}
+
+/** The whole message as one string, in the interface locale's list grammar —
+ *  what the live region reads: headline, supportive line (when present),
+ *  battle figures (or the no-figures note), cleared dimensions, achievements,
+ *  then every AI status/tip. */
+function announceOf(
+  review: BattleReview,
+  aiStatus: "idle" | "loading" | "ready" | "unavailable",
+  aiSummary: AiReviewSummary | null,
+  aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
+  locale: string,
+): string {
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const parts: string[] = [
+    t(`replay.kudos.title.${review.tier}`),
+    ...(review.tone === "encourage"
+      ? [t(`replay.kudos.encourage.${review.source}`)]
+      : []),
+  ];
+  if (review.statsAvailable === false) {
+    parts.push(t("replay.kudos.dataUnavailable"));
+  } else {
+    const figures = figuresOf(review, locale);
+    parts.push(t("replay.kudos.summary", { damage: figures.damage, frags: figures.frags }));
+    for (const h of review.highlights) {
+      const hf = kudosFiguresOf(h, locale);
+      parts.push(
+        `${t(`replay.kudos.dim.${h.dim}`)} ${hf.value} (${t("replay.kudos.avg", { avg: hf.avg })}, ${kudosRatioLabel(h.ratio)})`,
+      );
+    }
+    if (review.achievements.length > 0) {
+      const named = review.achievements.map((a) =>
+        a.count > 1 ? `${a.name} ×${a.count}` : a.name,
+      );
+      parts.push(`${t("replay.kudos.achievements")} ${list.format(named)}`);
+    }
+  }
+  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, locale);
+  return list.format(parts);
+}
+
+/** Loading-face announcement: the card title/hint plus Ai status already
+ *  available (the AI section is visible during loading too). */
+function announceLoading(
+  aiStatus: "idle" | "loading" | "ready" | "unavailable",
+  aiSummary: AiReviewSummary | null,
+  aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
+  locale: string,
+): string {
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const parts = [t("replay.kudos.title.loading"), t("replay.kudos.loadingHint")];
+  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, locale);
   return list.format(parts);
 }
 
@@ -177,7 +216,7 @@ export default defineComponent({
       const locale = uiLocale.value;
       const summary = kudos.aiStatus === "ready" ? kudos.aiSummary : null;
       if (kudos.aiStatus === "ready" && summary) {
-        const coverage = Math.round(summary.coverage * 100);
+        const coverage = floorPct(summary.coverage);
         return (
           <div class="live-kudos__ai">
             <div class="live-kudos__ai-head">
@@ -185,13 +224,13 @@ export default defineComponent({
               <span class="live-kudos__ai-meta">
                 {summary.wholeGame != null
                   ? t("replay.kudos.ai.score", {
-                      score: Math.round(summary.wholeGame * 100),
+                      score: floorPct(summary.wholeGame),
                       coverage,
                     })
                   : t("replay.kudos.ai.coverage", { coverage })}
               </span>
             </div>
-            {coverage < 100 ? (
+            {summary.coverage < 1 ? (
               <p class="live-kudos__ai-low">
                 {t("replay.kudos.ai.lowCoverage", { coverage })}
               </p>
@@ -203,7 +242,7 @@ export default defineComponent({
                     <div class="live-kudos__tip-head">
                       <span class="live-kudos__tip-time">{formatClock(m.t)}</span>
                       <span class="live-kudos__tip-cat">
-                        {t(`replay.report.cat_${m.category}`)}
+                         {t(`replay.report.cat_${m.category}`)}
                       </span>
                     </div>
                     <span class="live-kudos__tip-text">{tipAdvice(m, locale)}</span>
@@ -241,11 +280,12 @@ export default defineComponent({
       const achievements = v?.achievements ?? [];
       const listed = achievements.slice(0, MAX_LISTED_ACHIEVEMENTS);
       const figures = v ? figuresOf(v, uiLocale.value) : null;
+      const hasFigures = v != null && v.statsAvailable !== false && figures != null;
       const announcement = !visible.value
         ? ""
         : v
           ? announceOf(v, kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value)
-          : `${t("replay.kudos.title.loading")} ${t("replay.kudos.loadingHint")}`;
+          : announceLoading(kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value);
       return (
         <div class={["live-kudos", v ? `live-kudos--${v.tier}` : null]}>
           <p class="live-kudos__sr" role="status" aria-live="polite" aria-atomic="true">
@@ -254,12 +294,8 @@ export default defineComponent({
           <Transition name="s-fade-slide">
             {visible.value ? (
               <div class="live-kudos__card">
-                {v ? (
-                  v.tone === "praise" ? (
-                    <Sparkles size={16} class="live-kudos__icon" aria-hidden="true" />
-                  ) : (
-                    <Heart size={16} class="live-kudos__icon" aria-hidden="true" />
-                  )
+                {v && v.tone === "encourage" ? (
+                  <Heart size={16} class="live-kudos__icon" aria-hidden="true" />
                 ) : (
                   <Sparkles size={16} class="live-kudos__icon" aria-hidden="true" />
                 )}
@@ -276,55 +312,64 @@ export default defineComponent({
                           {t(`replay.kudos.encourage.${v.source}`)}
                         </p>
                       ) : null}
-                      <p class="live-kudos__summary">
-                        {t("replay.kudos.summary", {
-                          damage: figures.damage,
-                          frags: figures.frags,
-                        })}
-                      </p>
-                      {v.highlights.length > 0 ? (
-                        <ul class="live-kudos__lines">
-                          {v.highlights.map((h) => {
-                            const hf = kudosFiguresOf(h, uiLocale.value);
-                            return (
-                              <li class="live-kudos__line" key={h.dim}>
-                                <span class="live-kudos__dim">
-                                  {t(`replay.kudos.dim.${h.dim}`)}
-                                </span>
-                                <b class="live-kudos__value">{hf.value}</b>
-                                <span class="live-kudos__avg">
-                                  {t("replay.kudos.avg", { avg: hf.avg })}
-                                </span>
-                                <span class="live-kudos__ratio">
-                                  {kudosRatioLabel(h.ratio)}
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : null}
-                      {achievements.length > 0 ? (
-                        <p class="live-kudos__ach">
-                          <span class="live-kudos__ach-label">
-                            {t("replay.kudos.achievements")}
-                          </span>
-                          {listed.map((a) => (
-                            <span class="live-kudos__ach-chip" key={a.name}>
-                              {a.name}
-                              {a.count > 1 ? <em>×{a.count}</em> : null}
-                            </span>
-                          ))}
-                          {achievements.length > listed.length ? (
-                            <span class="live-kudos__ach-more">…</span>
+                      {hasFigures ? (
+                        <>
+                          <p class="live-kudos__summary">
+                            {t("replay.kudos.summary", {
+                              damage: figures.damage,
+                              frags: figures.frags,
+                            })}
+                          </p>
+                          {v.highlights.length > 0 ? (
+                            <ul class="live-kudos__lines">
+                              {v.highlights.map((h) => {
+                                const hf = kudosFiguresOf(h, uiLocale.value);
+                                return (
+                                  <li class="live-kudos__line" key={h.dim}>
+                                    <span class="live-kudos__dim">
+                                      {t(`replay.kudos.dim.${h.dim}`)}
+                                    </span>
+                                    <span class="live-kudos__value">{hf.value}</span>
+                                    <span class="live-kudos__avg">
+                                      {t("replay.kudos.avg", { avg: hf.avg })}
+                                    </span>
+                                    <span class="live-kudos__ratio">
+                                      {kudosRatioLabel(h.ratio)}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
                           ) : null}
+                          {achievements.length > 0 ? (
+                            <p class="live-kudos__ach">
+                              <span class="live-kudos__ach-label">
+                                {t("replay.kudos.achievements")}
+                              </span>
+                              {listed.map((a) => (
+                                <span class="live-kudos__ach-chip" key={a.name}>
+                                  {a.name}
+                                  {a.count > 1 ? <em>×{a.count}</em> : null}
+                                </span>
+                              ))}
+                              {achievements.length > listed.length ? (
+                                <span class="live-kudos__ach-more">…</span>
+                              ) : null}
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p class="live-kudos__summary">
+                          {t("replay.kudos.dataUnavailable")}
                         </p>
-                      ) : null}
+                      )}
                       {renderAi()}
                     </>
                   ) : (
                     <>
                       <p class="live-kudos__title">{t("replay.kudos.title.loading")}</p>
                       <p class="live-kudos__lead">{t("replay.kudos.loadingHint")}</p>
+                      {renderAi()}
                     </>
                   )}
                 </div>

@@ -37,6 +37,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   uiLocale.value = localeBefore;
+  // The prefs blob is module-level state across store instances; clearing
+  // this card prevents stale stores from reacting to later pref changes.
+  useBattleKudosStore().reset();
 });
 
 const REVIEW: BattleReview = {
@@ -173,7 +176,11 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.loadingHint"));
     expect(wrapper.find(".live-kudos__close").exists()).toBe(true);
     expect(announcer(wrapper).text()).toBe(
-      `${t("replay.kudos.title.loading")} ${t("replay.kudos.loadingHint")}`,
+      new Intl.ListFormat(uiLocale.value, { type: "conjunction" }).format([
+        t("replay.kudos.title.loading"),
+        t("replay.kudos.loadingHint"),
+        t("replay.kudos.ai.loading"),
+      ]),
     );
   });
 
@@ -213,12 +220,62 @@ describe("LiveBattleKudos", () => {
     ]);
   });
 
-  it("marks unjoined battle figures with a tilde", () => {
-    settled({ ...ENCOURAGE, settled: false, damage: 123_456 });
+  it("marks both unjoined battle figures with a tilde", () => {
+    settled({ ...ENCOURAGE, settled: false, damage: 123_456, frags: 2 });
     const wrapper = mountCard();
-    expect(wrapper.find(".live-kudos__summary").text()).toContain("~");
-    expect(wrapper.find(".live-kudos__summary").text()).toContain(
-      Math.round(123_456).toLocaleString(uiLocale.value),
+    expect(wrapper.find(".live-kudos__summary").text()).toBe(
+      t("replay.kudos.summary", {
+        damage: `~${(123_456).toLocaleString(uiLocale.value)}`,
+        frags: "~2",
+      }),
+    );
+  });
+
+  it("shows ready AI evidence while the base review is still loading", () => {
+    const kudos = settled(null);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 123)],
+    });
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
+    expect(wrapper.find(".live-kudos__ai-title").text()).toBe(t("replay.kudos.ai.title"));
+    expect(wrapper.findAll(".live-kudos__tip")).toHaveLength(1);
+    expect(announcer(wrapper).text()).toContain(
+      t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }),
+    );
+  });
+
+  it("shows the stats-unavailable note without inventing figures and keeps the AI block", () => {
+    const kudos = settled({
+      ...ENCOURAGE,
+      source: "default",
+      statsAvailable: false,
+      damage: 0,
+      frags: 0,
+    });
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({ wholeGame: null, coverage: 1 });
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__summary").text()).toBe(
+      t("replay.kudos.dataUnavailable"),
+    );
+    expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__ai-title").exists()).toBe(true);
+    expect(announcer(wrapper).text()).toContain(t("replay.kudos.dataUnavailable"));
+    expect(wrapper.find(".live-kudos__summary").text()).not.toContain("~0");
+  });
+
+  it("floors AI percentages so a sub-threshold score never displays the threshold", () => {
+    const kudos = settled({ ...ENCOURAGE, source: "ai" });
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({ wholeGame: 0.596, coverage: 0.996 });
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
+      t("replay.kudos.ai.score", { score: 59, coverage: 99 }),
+    );
+    expect(wrapper.find(".live-kudos__ai-low").text()).toBe(
+      t("replay.kudos.ai.lowCoverage", { coverage: 99 }),
     );
   });
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ShipModeCareerRow } from "@/api";
 import {
+  fallbackBattleReview,
   KUDOS_FRAG_EXCESS,
   KUDOS_GREAT_RATIO,
   KUDOS_HIGHLIGHT_RATIO,
@@ -162,9 +163,10 @@ describe("evaluateBattleKudos", () => {
     expect(evaluateBattleKudos(unjoined, BASE)).toBeNull();
   });
 
-  it("stays silent on an average battle", () => {
-    // MUT:highlight-ratio — an average game stays off the card while the
-    // highlight ratio sits above 1; comparing with `<=` lets it through.
+  it("withholds praise on an average battle", () => {
+    // MUT:highlight-ratio — the praise verdict is withheld above the
+    // highlight ratio; comparing with `<=` lets it through. (v2 still shows
+    // the review card, with an encouragement tone instead.)
     expect(evaluateBattleKudos(modelOf({ damage: 100_000, frags: 1 }), BASE)).toBeNull();
   });
 
@@ -322,8 +324,47 @@ describe("evaluateBattleReview", () => {
     expect(REVIEW_AI_MIN_COVERAGE).toBe(0.25);
   });
 
-  it("returns null until the model carries a final BattleResults", () => {
-    expect(evaluateBattleReview(modelOf({ final: null }), BASE, null)).toBeNull();
+  it("reviews a decoded model even without merged BattleResults, never using the baseline", () => {
+    const out = evaluateBattleReview(
+      modelOf({ final: null, damage: 80_000, frags: 1 }),
+      BASE,
+      null,
+    );
+    expect(out).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
+      highlights: [],
+      damage: 80_000,
+      frags: 1,
+      settled: false,
+    });
+    expect(out.statsAvailable).toBeUndefined();
+  });
+
+  it("builds a no-figures fallback review from AI evidence when no model exists", () => {
+    const low = fallbackBattleReview({ wholeGame: 0.4, coverage: 1 });
+    expect(low).toEqual({
+      tone: "encourage",
+      tier: "encourage",
+      source: "ai",
+      highlights: [],
+      achievements: [],
+      damage: 0,
+      frags: 0,
+      sunk: false,
+      settled: false,
+      statsAvailable: false,
+    });
+    const high = fallbackBattleReview({ wholeGame: 0.9, coverage: 0.8 });
+    expect(high).toMatchObject({ tone: "praise", tier: "stellar", source: "ai" });
+    expect(high.statsAvailable).toBe(false);
+    expect(fallbackBattleReview(null)).toMatchObject({
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
+      statsAvailable: false,
+    });
   });
 
   it("praises a baseline-cleared battle and copies the figures", () => {

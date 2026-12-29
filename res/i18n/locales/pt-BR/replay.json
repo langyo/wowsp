@@ -391,7 +391,8 @@
         "forced": "O inimigo mais próximo estava a {dist}; o modelo de tiro deu a esta janela apenas {prob}% de chance de atirar, mas um tiro foi registrado. Tiro possivelmente apressado — na próxima batalha, espere meio compasso e confirme rumo e ângulo antes de atirar.",
         "weak": "A pontuação instantânea aqui foi de apenas {inst}%: rumo real {actual}, enquanto o modelo preferia {advised} ({advisedProb}%). Na próxima batalha, planeje as viradas mais cedo para expor menos a borda."
       }
-    }
+    },
+    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

@@ -391,7 +391,8 @@
         "forced": "Nearest enemy was {dist}; the fire model gave this window only a {prob}% chance to fire, yet a shot was recorded. Possibly rushed — next time wait half a beat and confirm the target's course and angle before firing.",
         "weak": "The instant score here was only {inst}%: actual course {actual}, while the model preferred {advised} ({advisedProb}%). Next time plan turns earlier to expose less broadside."
       }
-    }
+    },
+    "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

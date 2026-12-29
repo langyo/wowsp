@@ -132,9 +132,17 @@ Per-battle cost:
   arrives the card shows "Reviewing this battle…" instead of disappearing.
 - The AI request starts at settle, parallel to the self parse; it does not
   wait for the baseline and is not cancelled because the baseline failed.
+- The AI section renders on the loading face too, so evidence already ready
+  is never hidden behind a slow base parse.
 - The AI read has a 30 second timeout: after that the card shows the
   unavailable line, while a late answer may still upgrade the content in
   place (the PostBattlePanel pattern).
+- The base parse has a 10 second watchdog and also listens to the self feed's
+  error: a failed or silent replay parse ends the loading face with the basic
+  review built from whatever evidence exists (AI evidence may still set the
+  tone); with no self figures the card prints the stats-unavailable note and
+  keeps the AI section. A result decoded without BattleResults is itself a
+  review with `settled: false` and estimated figures, never waiting forever.
 - A missing model pack (`ai-models-missing:`) shows the install hint; a
   portable build without an AI inference runtime shows the no-runtime line;
   a backend fallback perspective (`fallbackFrom` set) or a missing own roster
@@ -221,7 +229,9 @@ is "Post-battle review". Switching it off hides the card, arms no new
 baseline and keeps the settled replay from being decoded for the card or
 sent for an AI review. The card only reads the player's own career and local
 replay and asks for no external credentials; the career endpoints are the
-stats endpoints the water table already reads, so it is no onboarding item.
+stats endpoints the water table already reads. It is not a versioned
+onboarding-registry question; it still renders as a plain pref row in the
+onboarding wizard's preferences step, exactly like the other display prefs.
 
 ## 8. Non-goals and later work
 
