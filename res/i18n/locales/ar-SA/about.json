@@ -112,7 +112,9 @@
     "wowscoreRole": "Game-data model (vendored)",
     "hikariRole": "UI component library",
     "devtoolsRole": "Agent-discipline infrastructure (workspace rules and toolchain)",
-    "shittimRole": "Frontend shell & build infrastructure"
+    "shittimRole": "Frontend shell & build infrastructure",
+    "piggyRole": "ملصقات الخنزير لبطاقة المراجعة",
+    "piggyNote": "ملصقات خنزير من مساهمات المجتمع (أُزيلت الخلفية)؛ الحقوق محفوظة لمؤلفيها الأصليين."
   },
   "sponsor": {
     "cardName": "afdian · langyo",

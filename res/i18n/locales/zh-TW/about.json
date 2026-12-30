@@ -98,7 +98,9 @@
     "wowscoreRole": "遊戲資料模型（vendored）",
     "hikariRole": "UI 元件庫",
     "devtoolsRole": "Agent 紀律設施（工作區規範與工具鏈）",
-    "shittimRole": "前端外殼與建置設施"
+    "shittimRole": "前端外殼與建置設施",
+    "piggyRole": "賽後評價卡豬豬表情",
+    "piggyNote": "社群投稿的豬豬表情圖（經摳圖處理），版權歸原作者所有。"
   },
   "sponsor": {
     "cardName": "愛發電 · langyo",

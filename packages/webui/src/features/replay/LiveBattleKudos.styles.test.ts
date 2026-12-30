@@ -69,6 +69,20 @@ describe("LiveBattleKudos dock geometry", () => {
     expect(rem(bottom)).toBeGreaterThan(0);
   });
 
+  it("spans the card across the dock row's full content width", () => {
+    // MUT:full-width — the card reads as part of the page, not a floating
+    // pill: it fills the dock row, whose insets already match the panels'
+    // body insets.
+    expect(decl("&__card", dock, "width")).toBe("100%");
+  });
+
+  it("anchors the representative piggy at the card's left edge", () => {
+    expect(decl("&__piggy", dock, "flex-shrink")).toBe("0");
+    const width = decl("&__piggy", dock, "width");
+    expect(width).toMatch(/^[\d.]+rem$/);
+    expect(rem(width)).toBeGreaterThan(0);
+  });
+
   it("matches the dock's insets to both tab panels' body insets", () => {
     // The roster panel pads its root left and nothing right; both bodies
     // pad their inner wrapper right and nothing left — so the body content

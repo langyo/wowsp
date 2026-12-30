@@ -209,14 +209,25 @@ never cut off and never lands in a copied image.
 
 - Centred on the body's content: the dock's left and right insets are the
   two tab panels' own body insets (pinned by a styles contract test).
-- A fixed gap above the body's bottom edge; capped width and a scrolling
-  card body for longer AI advice, so the roster is not shifted.
+- The card spans the dock row's FULL content width (also pinned by the
+  styles contract test) — it reads as part of the page, not a floating pill.
+- The battle's representative piggy anchors the card's left edge: a
+  background-removed community sticker from the PigHub image library
+  (attribution in Settings → 支持与致谢), picked per card state — praise
+  tiers celebrate, encouragement comforts, the loading face waits —
+  deterministically rotated per battle (see `features/replay/reviewPiggy`).
+- The figures render as metric tiles (icon + figure + label); cleared
+  baseline dimensions carry a trend icon, achievements an award icon, and
+  the AI block a bot icon. Type sizes run one step above the app's usual
+  card body so the numbers read at a glance.
+- A fixed gap above the body's bottom edge; a scrolling card body for
+  longer AI advice, so the roster is not shifted.
 - The dock row lets the pointer through; only the card takes it, so the
   roster beneath stays scrollable and clickable.
-- The card always contains: title, praise/encouragement line (encourage
-  only), battle damage and frags, cleared baseline dimensions (praise with
-  a baseline only), achievements (if any), and the AI block (loading,
-  unavailable, or ready).
+- The card always contains: the piggy, title, praise/encouragement line
+  (encourage only), battle damage and frags, cleared baseline dimensions
+  (praise with a baseline only), achievements (if any), and the AI block
+  (loading, unavailable, or ready).
 - Titles: `In form` / `Strong game` / `Highlight game` / `Keep going`; the
   encourage tone gets the heart icon, the others the sparkles icon.
 - The × closes this battle's card; the next settled replay re-arms it.

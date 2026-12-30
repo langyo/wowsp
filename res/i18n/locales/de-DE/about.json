@@ -112,7 +112,9 @@
     "wowscoreRole": "Game-data model (vendored)",
     "hikariRole": "UI component library",
     "devtoolsRole": "Agent-discipline infrastructure (workspace rules and toolchain)",
-    "shittimRole": "Frontend shell & build infrastructure"
+    "shittimRole": "Frontend shell & build infrastructure",
+    "piggyRole": "Schweinchen-Sticker der Schlachtauswertung",
+    "piggyNote": "Von der Community beigesteuerte Schweinchen-Memes (freigestellt); das Copyright bleibt bei den ursprünglichen Autoren."
   },
   "sponsor": {
     "cardName": "afdian · langyo",

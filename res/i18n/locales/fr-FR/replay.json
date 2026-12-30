@@ -392,7 +392,8 @@
         "weak": "Le score instantané ici n'était que de {inst}% : cap réel {actual}, alors que le modèle préférait {advised} ({advisedProb}%). À la prochaine bataille, planifie tes virages plus tôt pour exposer moins le travers."
       }
     },
-    "dataUnavailable": "Les résultats de cette bataille n'ont pas pu être lus — seule l'évaluation de base est affichée ; la prochaine bataille produira l'analyse complète."
+    "dataUnavailable": "Les résultats de cette bataille n'ont pas pu être lus — seule l'évaluation de base est affichée ; la prochaine bataille produira l'analyse complète.",
+    "piggyAlt": "Le cochon représentant de cette bataille"
   },
   "postbattle": {
     "loadingGlobal": "Chargement des statistiques globales de {name}",
