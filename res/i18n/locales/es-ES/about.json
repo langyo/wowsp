@@ -98,7 +98,9 @@
     "wowscoreRole": "Modelo de datos del juego (vendored)",
     "hikariRole": "Biblioteca de componentes de UI",
     "devtoolsRole": "Infraestructura de disciplina para agentes (reglas de workspace y toolchain)",
-    "shittimRole": "Shell del frontend e infraestructura de build"
+    "shittimRole": "Shell del frontend e infraestructura de build",
+    "piggyRole": "Pegatinas de cerdito de la valoración",
+    "piggyNote": "Memes de cerdito aportados por la comunidad (fondo eliminado); los derechos siguen siendo de sus autores."
   },
   "sponsor": {
     "cardName": "afdian · langyo",

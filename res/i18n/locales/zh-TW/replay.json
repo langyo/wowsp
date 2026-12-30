@@ -392,7 +392,8 @@
         "weak": "這一段的即時評分只有 {inst}%：實際航向 {actual}，模型更建議 {advised}（{advisedProb}%）。下一局可提前規劃轉向，減少側舷暴露。"
       }
     },
-    "dataUnavailable": "本局結算資料暫時未能讀取，這裡先給出基礎評價；下一局會重新產生完整復盤。"
+    "dataUnavailable": "本局結算資料暫時未能讀取，這裡先給出基礎評價；下一局會重新產生完整復盤。",
+    "piggyAlt": "本局的代表豬豬"
   },
   "postbattle": {
     "loadingGlobal": "載入 {name} 的全域戰績",

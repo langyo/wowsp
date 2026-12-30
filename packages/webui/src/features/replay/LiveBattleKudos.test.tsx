@@ -172,15 +172,34 @@ describe("LiveBattleKudos", () => {
     const wrapper = mountCard();
 
     expect(wrapper.find(".live-kudos__card").exists()).toBe(true);
-    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
+    expect(wrapper.find(".live-kudos__title").text()).toContain(t("replay.kudos.title.loading"));
     expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.loadingHint"));
     expect(wrapper.find(".live-kudos__close").exists()).toBe(true);
+    expect(wrapper.find(".live-kudos__piggy").attributes("alt")).toBe(
+      t("replay.kudos.piggyAlt"),
+    );
     expect(announcer(wrapper).text()).toBe(
       new Intl.ListFormat(uiLocale.value, { type: "conjunction" }).format([
         t("replay.kudos.title.loading"),
         t("replay.kudos.loadingHint"),
         t("replay.kudos.ai.loading"),
       ]),
+    );
+  });
+
+  it("renders the battle's representative piggy with a bundled URL", () => {
+    const kudos = settled(REVIEW, "battle-one.wowsreplay");
+    const wrapper = mountCard();
+    const piggy = wrapper.find(".live-kudos__piggy");
+    expect(piggy.exists()).toBe(true);
+    expect(piggy.attributes("src")).toMatch(/^\/piggy\/[a-z-]+\.webp$/);
+    expect(piggy.attributes("alt")).toBe(t("replay.kudos.piggyAlt"));
+
+    // A different battle may rotate the pool but stays within it.
+    kudos.settledPath = "battle-two.wowsreplay";
+    const second = mountCard();
+    expect(second.find(".live-kudos__piggy").attributes("src")).toMatch(
+      /^\/piggy\/[a-z-]+\.webp$/,
     );
   });
 
@@ -193,12 +212,17 @@ describe("LiveBattleKudos", () => {
     expect(root.classes()).toContain("live-kudos--great");
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.great"));
     expect(wrapper.find(".live-kudos__lead").exists()).toBe(false);
-    expect(wrapper.find(".live-kudos__summary").text()).toBe(
-      t("replay.kudos.summary", {
-        damage: Math.round(REVIEW.damage).toLocaleString(uiLocale.value),
-        frags: Math.round(REVIEW.frags).toLocaleString(uiLocale.value),
-      }),
+    // The stat tiles: one icon + figure + label per metric.
+    const stats = wrapper.findAll(".live-kudos__stat");
+    expect(stats).toHaveLength(2);
+    expect(stats[0]!.find(".live-kudos__stat-value").text()).toBe(
+      Math.round(REVIEW.damage).toLocaleString(uiLocale.value),
     );
+    expect(stats[0]!.find(".live-kudos__stat-label").text()).toBe(t("replay.kudos.dim.damage"));
+    expect(stats[1]!.find(".live-kudos__stat-value").text()).toBe(
+      Math.round(REVIEW.frags).toLocaleString(uiLocale.value),
+    );
+    expect(stats[1]!.find(".live-kudos__stat-label").text()).toBe(t("replay.kudos.dim.frags"));
 
     const lines = wrapper.findAll(".live-kudos__line");
     expect(lines).toHaveLength(2);
@@ -223,12 +247,9 @@ describe("LiveBattleKudos", () => {
   it("marks both unjoined battle figures with a tilde", () => {
     settled({ ...ENCOURAGE, settled: false, damage: 123_456, frags: 2 });
     const wrapper = mountCard();
-    expect(wrapper.find(".live-kudos__summary").text()).toBe(
-      t("replay.kudos.summary", {
-        damage: `~${(123_456).toLocaleString(uiLocale.value)}`,
-        frags: "~2",
-      }),
-    );
+    const values = wrapper.findAll(".live-kudos__stat-value").map((v) => v.text());
+    expect(values[0]).toBe(`~${(123_456).toLocaleString(uiLocale.value)}`);
+    expect(values[1]).toBe("~2");
   });
 
   it("shows ready AI evidence while the base review is still loading", () => {
@@ -239,7 +260,7 @@ describe("LiveBattleKudos", () => {
     });
     const wrapper = mountCard();
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
-    expect(wrapper.find(".live-kudos__ai-title").text()).toBe(t("replay.kudos.ai.title"));
+    expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(wrapper.findAll(".live-kudos__tip")).toHaveLength(1);
     expect(announcer(wrapper).text()).toContain(
       t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }),
@@ -261,9 +282,9 @@ describe("LiveBattleKudos", () => {
       t("replay.kudos.dataUnavailable"),
     );
     expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
-    expect(wrapper.find(".live-kudos__ai-title").exists()).toBe(true);
+    expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(announcer(wrapper).text()).toContain(t("replay.kudos.dataUnavailable"));
-    expect(wrapper.find(".live-kudos__summary").text()).not.toContain("~0");
+    expect(wrapper.text()).not.toContain("~0");
   });
 
   it("floors AI percentages with decimal semantics and floors tip rates too", async () => {
@@ -303,7 +324,8 @@ describe("LiveBattleKudos", () => {
     );
     expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ach").exists()).toBe(false);
-    expect(wrapper.find(".live-kudos__summary").text()).toContain("100,000");
+    expect(wrapper.findAll(".live-kudos__stat")).toHaveLength(2);
+    expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("100,000");
   });
 
   it.each(["baseline", "ai", "default"] as ReviewSource[])(
@@ -424,7 +446,7 @@ describe("LiveBattleKudos", () => {
     });
     const wrapper = mountCard();
 
-    expect(wrapper.find(".live-kudos__ai-title").text()).toBe(t("replay.kudos.ai.title"));
+    expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
       t("replay.kudos.ai.score", { score: 78, coverage: 50 }),
     );

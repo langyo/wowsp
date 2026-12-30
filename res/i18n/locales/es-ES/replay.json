@@ -392,7 +392,8 @@
         "weak": "La puntuación instantánea aquí fue solo {inst}%: rumbo real {actual}, mientras el modelo prefería {advised} ({advisedProb}%). En la próxima batalla planea los giros antes para exponer menos costado."
       }
     },
-    "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo."
+    "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo.",
+    "piggyAlt": "El cerdito representante de esta batalla"
   },
   "postbattle": {
     "loadingGlobal": "Cargando las estadísticas globales de {name}",

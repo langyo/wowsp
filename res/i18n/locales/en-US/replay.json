@@ -392,7 +392,8 @@
         "weak": "The instant score here was only {inst}%: actual course {actual}, while the model preferred {advised} ({advisedProb}%). Next time plan turns earlier to expose less broadside."
       }
     },
-    "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review."
+    "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review.",
+    "piggyAlt": "This battle's representative piggy"
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

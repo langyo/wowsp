@@ -14,6 +14,11 @@
  * ensures the card never stays loading forever: a failed/silent replay
  * parse ends with the basic review built from whatever evidence exists.
  *
+ * The battle's representative piggy (a background-removed community sticker
+ * picked per card state, see reviewPiggy) anchors the card's left edge; the
+ * card itself spans the body's full content width with metric tiles (icon +
+ * figure) so the numbers read at a glance.
+ *
  * The × closes it for this battle; the next battle's roster clears it on its
  * own. The screen-reader live region carries the whole visible message plus
  * every tip, while the visible body is hidden from assistive technology so
@@ -25,7 +30,16 @@
  * and this dock is that root's sibling.
  */
 import { Transition, computed, defineComponent } from "vue";
-import { Heart, Sparkles, X } from "@lucide/vue";
+import {
+  Award,
+  Bot,
+  Heart,
+  Skull,
+  Sparkles,
+  TrendingUp,
+  X,
+  Zap,
+} from "@lucide/vue";
 
 import type { StaticMoment } from "@/api";
 import { formatClock, sectorLabel } from "@/features/holographic/reportFormat";
@@ -39,6 +53,7 @@ import {
   type BattleReview,
 } from "./battleKudos";
 import type { AiReviewSummary } from "./reviewAi";
+import { piggyFor, type PiggySlot } from "./reviewPiggy";
 import "./LiveBattleKudos.scss";
 
 /** Achievements named on the card before the rest fold into an ellipsis. */
@@ -214,6 +229,17 @@ export default defineComponent({
     );
     const shown = computed(() => (visible.value ? kudos.verdict : null));
 
+    /** The battle's representative piggy: a stable per-battle pick from the
+     *  card state's pool (loading face included). */
+    const piggyUrl = computed(() =>
+      piggyFor(
+        shown.value
+          ? ({ kind: "review", review: shown.value } as PiggySlot)
+          : { kind: "loading" },
+        kudos.settledPath,
+      ),
+    );
+
     function renderAi() {
       const locale = uiLocale.value;
       const summary = kudos.aiStatus === "ready" ? kudos.aiSummary : null;
@@ -222,7 +248,10 @@ export default defineComponent({
         return (
           <div class="live-kudos__ai">
             <div class="live-kudos__ai-head">
-              <span class="live-kudos__ai-title">{t("replay.kudos.ai.title")}</span>
+              <span class="live-kudos__ai-title">
+                <Bot size={16} class="live-kudos__ai-icon" aria-hidden="true" />
+                {t("replay.kudos.ai.title")}
+              </span>
               <span class="live-kudos__ai-meta">
                 {summary.wholeGame != null
                   ? t("replay.kudos.ai.score", {
@@ -296,11 +325,12 @@ export default defineComponent({
           <Transition name="s-fade-slide">
             {visible.value ? (
               <div class="live-kudos__card">
-                {v && v.tone === "encourage" ? (
-                  <Heart size={16} class="live-kudos__icon" aria-hidden="true" />
-                ) : (
-                  <Sparkles size={16} class="live-kudos__icon" aria-hidden="true" />
-                )}
+                <img
+                  class="live-kudos__piggy"
+                  src={piggyUrl.value}
+                  alt={t("replay.kudos.piggyAlt")}
+                  draggable={false}
+                />
                 <div
                   class="live-kudos__main"
                   data-hint={t("replay.kudos.baselineHint")}
@@ -308,7 +338,14 @@ export default defineComponent({
                 >
                   {v && figures ? (
                     <>
-                      <p class="live-kudos__title">{t(`replay.kudos.title.${v.tier}`)}</p>
+                      <p class="live-kudos__title">
+                        {v.tone === "encourage" ? (
+                          <Heart size={20} class="live-kudos__title-icon" aria-hidden="true" />
+                        ) : (
+                          <Sparkles size={20} class="live-kudos__title-icon" aria-hidden="true" />
+                        )}
+                        <span>{t(`replay.kudos.title.${v.tier}`)}</span>
+                      </p>
                       {v.tone === "encourage" ? (
                         <p class="live-kudos__lead">
                           {t(`replay.kudos.encourage.${v.source}`)}
@@ -316,18 +353,33 @@ export default defineComponent({
                       ) : null}
                       {hasFigures ? (
                         <>
-                          <p class="live-kudos__summary">
-                            {t("replay.kudos.summary", {
-                              damage: figures.damage,
-                              frags: figures.frags,
-                            })}
-                          </p>
+                          <div class="live-kudos__stats">
+                            <span class="live-kudos__stat">
+                              <Zap size={16} class="live-kudos__stat-icon" aria-hidden="true" />
+                              <b class="live-kudos__stat-value">{figures.damage}</b>
+                              <span class="live-kudos__stat-label">
+                                {t("replay.kudos.dim.damage")}
+                              </span>
+                            </span>
+                            <span class="live-kudos__stat">
+                              <Skull size={16} class="live-kudos__stat-icon" aria-hidden="true" />
+                              <b class="live-kudos__stat-value">{figures.frags}</b>
+                              <span class="live-kudos__stat-label">
+                                {t("replay.kudos.dim.frags")}
+                              </span>
+                            </span>
+                          </div>
                           {v.highlights.length > 0 ? (
                             <ul class="live-kudos__lines">
                               {v.highlights.map((h) => {
                                 const hf = kudosFiguresOf(h, uiLocale.value);
                                 return (
                                   <li class="live-kudos__line" key={h.dim}>
+                                    <TrendingUp
+                                      size={14}
+                                      class="live-kudos__line-icon"
+                                      aria-hidden="true"
+                                    />
                                     <span class="live-kudos__dim">
                                       {t(`replay.kudos.dim.${h.dim}`)}
                                     </span>
@@ -346,6 +398,7 @@ export default defineComponent({
                           {achievements.length > 0 ? (
                             <p class="live-kudos__ach">
                               <span class="live-kudos__ach-label">
+                                <Award size={14} class="live-kudos__ach-icon" aria-hidden="true" />
                                 {t("replay.kudos.achievements")}
                               </span>
                               {listed.map((a) => (
@@ -369,7 +422,10 @@ export default defineComponent({
                     </>
                   ) : (
                     <>
-                      <p class="live-kudos__title">{t("replay.kudos.title.loading")}</p>
+                      <p class="live-kudos__title">
+                        <Sparkles size={20} class="live-kudos__title-icon" aria-hidden="true" />
+                        <span>{t("replay.kudos.title.loading")}</span>
+                      </p>
                       <p class="live-kudos__lead">{t("replay.kudos.loadingHint")}</p>
                       {renderAi()}
                     </>

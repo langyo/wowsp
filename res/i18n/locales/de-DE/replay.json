@@ -392,7 +392,8 @@
         "weak": "Die Momentbewertung war hier nur {inst}%: tatsächlicher Kurs {actual}, empfohlen war {advised} ({advisedProb}%). Plane in der nächsten Partie Dreher früher, um weniger Breitseite zu zeigen."
       }
     },
-    "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung."
+    "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung.",
+    "piggyAlt": "Das Schweinchen dieser Schlacht"
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

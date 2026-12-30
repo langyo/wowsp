@@ -392,7 +392,8 @@
         "weak": "A pontuação instantânea aqui foi de apenas {inst}%: rumo real {actual}, enquanto o modelo preferia {advised} ({advisedProb}%). Na próxima batalha, planeje as viradas mais cedo para expor menos a borda."
       }
     },
-    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa."
+    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa.",
+    "piggyAlt": "O porquinho representante desta batalha"
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

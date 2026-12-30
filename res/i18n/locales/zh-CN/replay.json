@@ -392,7 +392,8 @@
         "weak": "这一段的即时评分只有 {inst}%：实际航向 {actual}，模型更建议 {advised}（{advisedProb}%）。下一局可提前规划转向，减少侧舷暴露。"
       }
     },
-    "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。"
+    "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。",
+    "piggyAlt": "本局的代表猪猪"
   },
   "postbattle": {
     "loadingGlobal": "加载 {name} 全局战绩",
