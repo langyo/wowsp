@@ -211,11 +211,15 @@ never cut off and never lands in a copied image.
   two tab panels' own body insets (pinned by a styles contract test).
 - The card spans the dock row's FULL content width (also pinned by the
   styles contract test) — it reads as part of the page, not a floating pill.
-- The battle's representative piggy anchors the card's left edge: a
-  background-removed community sticker from the PigHub image library
-  (attribution in Settings → 支持与致谢), picked per card state — praise
-  tiers celebrate, encouragement comforts, the loading face waits —
-  deterministically rotated per battle (see `features/replay/reviewPiggy`).
+- The battle's representative piggy anchors the card's left edge, picked
+  per card state: praise celebrates with a background-removed community
+  sticker from the PigHub image library (attribution in Settings →
+  Supporters & credits), encouragement speaks as the app's own piggy
+  mascot, and the loading face waits (see `features/replay/reviewPiggy`).
+  The sticker set is deliberately small — only cutouts that survived
+  adversarial asset review ship (≤ 420 px RGBA webp under `src/res/piggy/`,
+  with a contract test pinning every pool entry to a real file); the pick
+  is stable per battle.
 - The figures render as metric tiles (icon + figure + label); cleared
   baseline dimensions carry a trend icon, achievements an award icon, and
   the AI block a bot icon. Type sizes run one step above the app's usual

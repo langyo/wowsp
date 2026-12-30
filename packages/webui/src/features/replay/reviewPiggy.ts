@@ -1,14 +1,16 @@
 /**
  * The review card's representative piggy (本场代表猪猪) — a deterministic
- * sticker pick from the bundled PigHub sticker set. Pools are keyed by what
- * the card is saying: praise tiers celebrate, the encouragement voice
- * comforts, and the loading face waits. Within a pool the pick is a stable
- * hash of the settled replay path, so one battle keeps its piggy across
- * re-renders while different battles rotate through the pool.
+ * sticker pick from the bundled curated sticker set. Pools are keyed by
+ * what the card is saying: praise celebrates with the verified community
+ * sticker, encouragement speaks with the app's own mascot, and the loading
+ * face waits. The pick is a stable hash of the settled replay path, so one
+ * battle keeps its piggy across re-renders.
  *
- * Assets: `src/res/piggy/*.webp`, background-removed community memes from
- * the PigHub image library (see RESOURCE_ATTRIBUTIONS' piggy entry). Served
- * at `/piggy/<name>.webp` (src/res is Vite's publicDir).
+ * Assets: `src/res/piggy/*.webp` — background-removed community memes from
+ * the PigHub image library for praise and loading (see
+ * RESOURCE_ATTRIBUTIONS' piggy entry), plus the app's own piggy mascot
+ * (`pig-mascot.webp`, a copy of logo.webp) for the encouragement voice.
+ * Served at `/piggy/<name>.webp` (src/res is Vite's publicDir).
  */
 import type { BattleReview } from "./battleKudos";
 
@@ -16,18 +18,29 @@ export type PiggySlot =
   | { kind: "loading" }
   | { kind: "review"; review: BattleReview };
 
-const POOLS: Record<string, string[]> = {
-  loading: ["pig-boot", "pig-sleepy", "pig-drowsy"],
-  "praise:stellar": ["pig-saiyan"],
-  "praise:great": ["pig-call", "pig-like-cloud"],
-  "praise:good": ["pig-like", "pig-thumb"],
-  "praise:ai": ["pig-call", "pig-saiyan", "pig-like-cloud", "pig-thumb"],
-  "encourage:baseline": ["pig-pat", "pig-hug"],
-  "encourage:ai": ["pig-pat", "pig-hug"],
-  "encourage:default": ["pig-hug", "pig-pat"],
+/** Pool key → bundled sticker names (without the `/piggy/` prefix or the
+ *  `.webp` extension). Exported for the asset-existence contract test. */
+export const POOLS: Record<string, string[]> = {
+  // A deliberately SMALL curated set: only stickers whose cutout survived
+  // adversarial asset review (clean silhouette, transparent corners, no
+  // template decorations) ship at all — one verified image per voice beats
+  // a wider pool with visibly damaged entries. All praise voices share the
+  // same verified sticker; the tier still differs in the headline.
+  loading: ["pig-boot"],
+  "praise:stellar": ["pig-like-cloud"],
+  "praise:great": ["pig-like-cloud"],
+  "praise:good": ["pig-like-cloud"],
+  "praise:ai": ["pig-like-cloud"],
+  // Encouragement speaks as the app's OWN piggy mascot (pig-mascot.webp,
+  // a copy of logo.webp): the community memes that fit a comforting tone
+  // could not be background-removed cleanly, and the mascot is the one
+  // pig whose comfort reads as the app speaking.
+  "encourage:baseline": ["pig-mascot"],
+  "encourage:ai": ["pig-mascot"],
+  "encourage:default": ["pig-mascot"],
 };
 
-/** A tiny stable string hash (FNV-1a) — good enough to rotate stickers
+/** A tiny stable string hash (FNV-1a) — good enough to pick stickers
  *  deterministically per battle, no crypto needed. */
 export function piggyHash(text: string): number {
   let h = 0x811c9dc5;
@@ -38,13 +51,14 @@ export function piggyHash(text: string): number {
   return h >>> 0;
 }
 
-/** The pool key a card state maps to, or null when nothing fits (an
- *  unknown tier falls back to the plain praise pool through the caller). */
+/** The pool key a card state maps to. Praise cards split per tier unless
+ *  their praise came from the AI bar (one shared pool); encouragement cards
+ *  split by the voice's evidence source. */
 export function piggyPoolKey(slot: PiggySlot): string {
   if (slot.kind === "loading") return "loading";
   const { tone, tier, source } = slot.review;
   if (tone === "praise") {
-    return tier === "encourage" ? "praise:ai" : source === "ai" ? "praise:ai" : `praise:${tier}`;
+    return source === "ai" ? "praise:ai" : `praise:${tier}`;
   }
   return `encourage:${source}`;
 }
