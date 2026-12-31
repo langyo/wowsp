@@ -42,15 +42,19 @@
     --kudos-accent: var(--color-primary);
 
     pointer-events: auto;
+    /* The × dismiss anchors to this box's top-right corner. */
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 0.9rem;
+    /* Roomier piggy-to-text separation: the sticker reads as a poster on
+     *  its own, not as the text block's icon. */
+    gap: 1.35rem;
     /* The card spans the dock row's FULL content width — the dock's left
        and right insets already match the panels' body insets, so the card
        reads as part of the page, not a floating pill. */
     width: 100%;
     min-width: 0;
-    padding: 0.9rem 0.75rem 0.95rem 0.9rem;
+    padding: 1rem 1.05rem 1.05rem 1rem;
     color: rgb(var(--color-text));
 
     @include glass-panel;
@@ -88,7 +92,7 @@
   &__main {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.5rem;
     min-width: 0;
     flex: 1;
     max-height: min(62vh, 32rem);
@@ -98,7 +102,8 @@
     scrollbar-width: none;
     &::-webkit-scrollbar { display: none; }
     overscroll-behavior: contain;
-    padding-right: 0.15rem;
+    /* Keep every row clear of the × in the card's top-right corner. */
+    padding-right: 1.9rem;
   }
 
   &__title {
@@ -121,14 +126,19 @@
   &__stats {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.4rem;
+    gap: 0.45rem;
   }
 
   &__stat {
     display: inline-flex;
     align-items: baseline;
-    gap: 0.4rem;
     min-width: 0;
+    gap: 0.45rem;
+    padding: 0.28rem 0.7rem;
+    border-radius: var(--radius-md);
+    /* Real tiles: the accent wash reads as one plate per figure. */
+    background: rgb(var(--kudos-accent) / 8%);
+    border: 1px solid rgb(var(--kudos-accent) / 16%);
   }
 
   &__stat-icon {
@@ -163,8 +173,8 @@
   }
 
   &__ai {
-    margin-top: 0.25rem;
-    padding-top: 0.4rem;
+    margin-top: 0.35rem;
+    padding-top: 0.5rem;
     border-top: 1px solid rgb(var(--color-border) / 35%);
     display: flex;
     flex-direction: column;
@@ -184,6 +194,8 @@
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
+    /* Title left, agreement/coverage right — one scan line. */
+    justify-content: space-between;
     column-gap: 0.5rem;
     row-gap: 0.1rem;
   }
@@ -224,20 +236,34 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
+    /* One row, three situation cards — the card's content width splits
+     *  evenly; below the narrow-window floor they stack to one column. */
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+
+    @media (max-width: 48rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   &__tip {
     display: flex;
     flex-direction: column;
-    gap: 0.08rem;
+    gap: 0.32rem;
+    width: 100%;
+    max-width: 13rem;
+    margin-inline: auto;
+    padding: 0.42rem 0.45rem 0.45rem;
+    border-radius: var(--radius-md);
+    background: rgb(var(--color-text) / 4%);
+    border: 1px solid rgb(var(--color-border) / 35%);
   }
 
   &__tip-head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.35rem;
   }
 
@@ -256,8 +282,88 @@
     white-space: nowrap;
   }
 
-  &__tip-text {
+  /* The WHERE badge: the marker's in-game grid cell (E6), right-aligned. */
+  &__tip-pos {
+    margin-left: auto;
+    padding: 0 0.4rem;
+    border-radius: var(--radius-full);
+    background: rgb(var(--kudos-accent) / 16%);
     color: rgb(var(--color-text));
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  /* The situation map itself: real map art under a 10x10 grid, every
+   *  rostered ship's last-minute track, the own-ship marker on top.
+   *  Strokes are non-scaling — the viewBox is world meters. */
+  &__tipmap {
+    display: block;
+    width: 100%;
+    /* Square regardless of each plot's fitted-box aspect — three equal
+     *  cards in a row, the world letterboxed inside (meet). */
+    aspect-ratio: 1 / 1;
+    border-radius: calc(var(--radius-md) - 2px);
+    overflow: hidden;
+  }
+
+  &__tipmap-sea {
+    fill: rgb(var(--color-background) / 45%);
+  }
+
+  &__tipmap-art {
+    opacity: 0.55;
+  }
+
+  &__tipmap-grid {
+    stroke: rgb(var(--color-text) / 9%);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  &__tipmap-track {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6px;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.85;
+
+    &--self {
+      stroke: rgb(var(--kudos-accent));
+      stroke-width: 2.2px;
+      opacity: 1;
+    }
+
+    &--ally {
+      stroke: rgb(var(--color-success));
+    }
+
+    &--enemy {
+      stroke: rgb(var(--color-error));
+    }
+
+    &--unknown {
+      stroke: rgb(var(--color-muted));
+    }
+  }
+
+  &__tipmap-marker-ring {
+    fill: none;
+    stroke: rgb(var(--kudos-accent));
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  &__tipmap-marker-dot {
+    fill: rgb(var(--kudos-accent));
+  }
+
+  &__tipmap-enemy {
+    fill: none;
+    stroke: rgb(var(--color-error));
+    stroke-width: 1.5px;
+    vector-effect: non-scaling-stroke;
   }
 
   &__lines {
@@ -349,13 +455,16 @@
 
   /* The quiet × dismiss affordance — the toast cards' close grammar. */
   &__close {
+    /* Pinned to the card's TOP-RIGHT corner, over the glass panel; the
+     *  content column's right inset keeps every row clear of it. */
+    position: absolute;
+    top: 0.6rem;
+    right: 0.65rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
-    width: 1.4rem;
-    height: 1.4rem;
-    margin-left: 0.2rem;
+    width: 1.55rem;
+    height: 1.55rem;
     padding: 0;
     border: 1px solid rgb(var(--color-border) / 45%);
     border-radius: var(--radius-sm);

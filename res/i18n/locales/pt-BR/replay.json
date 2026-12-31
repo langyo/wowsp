@@ -385,11 +385,7 @@
       "notice": "Problemas suspeitos apontados pelo modelo local de IA a partir da replay — apenas referência, não é um veredito.",
       "noIssues": "A IA não encontrou janelas claras de possível erro nesta batalha.",
       "more": "O relatório completo de IA tem mais {count} janelas suspeitas.",
-      "tip": {
-        "missed": "O inimigo mais próximo estava a {dist}; o modelo de tiro deu a esta janela {prob}% de chance de atirar, mas nenhum tiro foi registrado. Provável janela de dano perdida — na próxima batalha, faça a pontaria antecipada pelo rumo provável do inimigo antes de completar o recarregamento.",
-        "forced": "O inimigo mais próximo estava a {dist}; o modelo de tiro deu a esta janela apenas {prob}% de chance de atirar, mas um tiro foi registrado. Tiro possivelmente apressado — na próxima batalha, espere meio compasso e confirme rumo e ângulo antes de atirar.",
-        "weak": "A pontuação instantânea aqui foi de apenas {inst}%: rumo real {actual}, enquanto o modelo preferia {advised} ({advisedProb}%). Na próxima batalha, planeje as viradas mais cedo para expor menos a borda."
-      }
+      "pos": "no quadrante {pos}"
     },
     "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa.",
     "piggyAlt": "O porquinho representante desta batalha"

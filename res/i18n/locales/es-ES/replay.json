@@ -385,11 +385,7 @@
       "notice": "Posibles fallos detectados por el modelo local de IA al leer la repetición; solo como referencia, no es un veredicto.",
       "noIssues": "La IA no encontró ventanas claras de posible fallo en esta batalla.",
       "more": "En el informe completo de IA hay {count} ventanas sospechosas más.",
-      "tip": {
-        "missed": "El enemigo más cercano estaba a {dist}; el modelo de disparo dio a esta ventana un {prob}% de probabilidad de disparar, pero no se registró ningún disparo. Probable ventana de daño perdida: en la próxima batalla, apunta con antelación sobre el rumbo probable del enemigo antes de terminar la recarga.",
-        "forced": "El enemigo más cercano estaba a {dist}; el modelo de disparo dio a esta ventana solo un {prob}% de probabilidad de disparar, pero se registró un disparo. Puede que fuera apresurado: en la próxima batalla espera medio compás y confirma rumbo y ángulo antes de disparar.",
-        "weak": "La puntuación instantánea aquí fue solo {inst}%: rumbo real {actual}, mientras el modelo prefería {advised} ({advisedProb}%). En la próxima batalla planea los giros antes para exponer menos costado."
-      }
+      "pos": "en la casilla {pos}"
     },
     "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo.",
     "piggyAlt": "El cerdito representante de esta batalla"

@@ -30,7 +30,11 @@ makes the card appear after EVERY settled battle:
 3. **Advice comes from an actual replay review.** The card also lists the
    suspected misplay windows the local AI decision model flagged in the
    replay (missed firing chances, low-probability forced shots, low-score
-   stretches), each with a timestamp, its evidence, and one concrete tip.
+   stretches), each rendered as a SITUATION CARD (three to a row): the
+   last minute of every rostered ship's track over the real map rectangle,
+   the own ship's position at the moment marked, and the marker's in-game
+   grid cell ("E6") named — WHERE, not prose (three to a row, stacking to
+   one column under the narrow-window floor).
    When there is no evidence, no tip is invented.
 
 Random battles and ranked still compare against the player's OWN career
@@ -186,14 +190,39 @@ no network, no new privacy surface.
 5. With no negative windows, no fake tip is produced: the card says the AI
    did not flag any clear misplay windows.
 
-The UI localizes every tip and uses only figures from the report:
+Each tip renders as a situation card (`LiveKudosTipMap` plus a one-line
+head), built by `features/replay/tipTracks.ts` from the settled stream's
+trajectories — the card shows WHERE, never prose advice:
 
-- Missed window: nearest enemy distance, firing probability; tip to pre-aim
-  along the enemy's likely course before reload completes.
-- Forced shot: nearest enemy distance, firing probability; tip to wait half
-  a beat and confirm course and angle before firing.
-- Weak window: instant score, actual course, preferred course and its
-  probability; tip to plan turns earlier and expose less broadside.
+- The viewport is the REAL map rectangle from the baked `minimaps.json`
+  when it knows the map: the game's own minimap art underneath (opacity
+  softened), the 10x10 game grid on top, north up. Unknown maps fall back
+  to a fitted box of the window's own points and drop the grid-cell label —
+  the map art goes with it (the designed dark-sea grid stands in).
+- The track window is the LAST MINUTE before the flagged moment (clamped
+  at battle start), never the whole battle — a full-battle track is
+  unreadable at card size. Rostered ships are drawn when the arena
+  broadcast exists (its side table decides ally/enemy/self) — every OTHER
+  entity renders side-neutral when it does not (the recorder's own row
+  still draws as self), and the recorder's own track survives even when
+  its roster row is missing (a join gap never drops the marker's track);
+  ships sunk before the window are absent, and a track ends at its wreck
+  when the ship sank mid-window. Long paths stride down to a per-ship
+  stride target, keeping the endpoint.
+- The marker is the own ship's position AT the moment (ring + dot in the
+  tier accent); the nearest-enemy snapshot gets a small hollow dot when
+  that ship is in the track data.
+- The head names the WHEN (battle clock), the WHAT (category), and the
+  WHERE (the marker's grid cell over the real bounds, e.g. "E6"; hidden
+  when no real bounds exist or the own-ship marker is missing). The
+  screen-reader live region reads the same three facts as text.
+- A tip renders head-only when there is NO track slice at all (the AI
+  report landed before any parse produced one, or the parse failed): no
+  map, no cell, no invented geometry. A live-decoded slice without a map
+  name still draws the fitted-box map — just without the real-map art or
+  the cell.
+- Plot payloads are pure data (no i18n, no Vue); every slicing rule is
+  pinned in `tipTracks.test.ts`.
 
 The card always carries the note that these are suspected issues from the
 local AI model reading the replay, for reference and not a verdict.
@@ -222,8 +251,8 @@ never cut off and never lands in a copied image.
   baseline dimensions carry a trend icon, achievements an award icon, and
   the AI block a bot icon. Type sizes run one step above the app's usual
   card body so the numbers read at a glance.
-- A fixed gap above the body's bottom edge; a scrolling card body for
-  longer AI advice, so the roster is not shifted.
+- A fixed gap above the body's bottom edge; a scrolling card body for the
+  situation cards, so the roster is not shifted.
 - The dock row lets the pointer through; only the card takes it, so the
   roster beneath stays scrollable and clickable.
 - The card always contains: the piggy, title, praise/encouragement line
@@ -235,8 +264,9 @@ never cut off and never lands in a copied image.
 - The × closes this battle's card; the next settled replay re-arms it.
 - Screen readers get the whole message from the dock's own live region:
   title, supportive line, battle figures, cleared dimensions, achievements,
-  and the AI status or every tip (time + advice). Visible text is hidden
-  from assistive technology and the × sits outside the region.
+  and the AI status or every tip (time, category, and the grid cell when a
+  real-bounds view and the marker exist). Visible text is hidden from assistive technology and
+  the × sits outside the region.
 
 ## 7. Preference and consent
 
