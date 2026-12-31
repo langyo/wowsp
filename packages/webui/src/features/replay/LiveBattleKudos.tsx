@@ -319,6 +319,9 @@ export default defineComponent({
                 >
                   {v && figures ? (
                     <>
+                    {/* ROW 1 — title + metric tiles + (ratio chips | lead |
+                        the no-figures note). One scan line, no sparse rows. */}
+                    <div class="live-kudos__head">
                       <p class="live-kudos__title">
                         {v.tone === "encourage" ? (
                           <Heart size={20} class="live-kudos__title-icon" aria-hidden="true" />
@@ -327,78 +330,80 @@ export default defineComponent({
                         )}
                         <span>{t(`replay.kudos.title.${v.tier}`)}</span>
                       </p>
+                      {hasFigures ? (
+                        <div class="live-kudos__stats">
+                          <span class="live-kudos__stat">
+                            <Zap size={16} class="live-kudos__stat-icon" aria-hidden="true" />
+                            <b class="live-kudos__stat-value">{figures.damage}</b>
+                            <span class="live-kudos__stat-label">
+                              {t("replay.kudos.dim.damage")}
+                            </span>
+                          </span>
+                          <span class="live-kudos__stat">
+                            <Skull size={16} class="live-kudos__stat-icon" aria-hidden="true" />
+                            <b class="live-kudos__stat-value">{figures.frags}</b>
+                            <span class="live-kudos__stat-label">
+                              {t("replay.kudos.dim.frags")}
+                            </span>
+                          </span>
+                        </div>
+                      ) : null}
                       {v.tone === "encourage" ? (
                         <p class="live-kudos__lead">
                           {t(`replay.kudos.encourage.${v.source}`)}
                         </p>
                       ) : null}
-                      {hasFigures ? (
-                        <>
-                          <div class="live-kudos__stats">
-                            <span class="live-kudos__stat">
-                              <Zap size={16} class="live-kudos__stat-icon" aria-hidden="true" />
-                              <b class="live-kudos__stat-value">{figures.damage}</b>
-                              <span class="live-kudos__stat-label">
-                                {t("replay.kudos.dim.damage")}
-                              </span>
-                            </span>
-                            <span class="live-kudos__stat">
-                              <Skull size={16} class="live-kudos__stat-icon" aria-hidden="true" />
-                              <b class="live-kudos__stat-value">{figures.frags}</b>
-                              <span class="live-kudos__stat-label">
-                                {t("replay.kudos.dim.frags")}
-                              </span>
-                            </span>
-                          </div>
-                          {v.highlights.length > 0 ? (
-                            <ul class="live-kudos__lines">
-                              {v.highlights.map((h) => {
-                                const hf = kudosFiguresOf(h, uiLocale.value);
-                                return (
-                                  <li class="live-kudos__line" key={h.dim}>
-                                    <TrendingUp
-                                      size={14}
-                                      class="live-kudos__line-icon"
-                                      aria-hidden="true"
-                                    />
-                                    <span class="live-kudos__dim">
-                                      {t(`replay.kudos.dim.${h.dim}`)}
-                                    </span>
-                                    <span class="live-kudos__value">{hf.value}</span>
-                                    <span class="live-kudos__avg">
-                                      {t("replay.kudos.avg", { avg: hf.avg })}
-                                    </span>
-                                    <span class="live-kudos__ratio">
-                                      {kudosRatioLabel(h.ratio)}
-                                    </span>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          ) : null}
-                          {achievements.length > 0 ? (
-                            <p class="live-kudos__ach">
-                              <span class="live-kudos__ach-label">
-                                <Award size={14} class="live-kudos__ach-icon" aria-hidden="true" />
-                                {t("replay.kudos.achievements")}
-                              </span>
-                              {listed.map((a) => (
-                                <span class="live-kudos__ach-chip" key={a.name}>
-                                  {a.name}
-                                  {a.count > 1 ? <em>×{a.count}</em> : null}
+                      {hasFigures
+                        ? v.highlights.map((h) => {
+                            // The cleared dimension folds into one accent
+                            // chip — the avg detail rides the tooltip and
+                            // the live region, the headline reads 3.5×.
+                            const hf = kudosFiguresOf(h, uiLocale.value);
+                            return (
+                              <span
+                                class="live-kudos__ratio-chip"
+                                key={h.dim}
+                                data-hint={`${t(`replay.kudos.dim.${h.dim}`)} ${hf.value} · ${t("replay.kudos.avg", { avg: hf.avg })}`}
+                              >
+                                <TrendingUp
+                                  size={12}
+                                  class="live-kudos__ratio-icon"
+                                  aria-hidden="true"
+                                />
+                                <span class="live-kudos__dim">
+                                  {t(`replay.kudos.dim.${h.dim}`)}
                                 </span>
-                              ))}
-                              {achievements.length > listed.length ? (
-                                <span class="live-kudos__ach-more">…</span>
-                              ) : null}
-                            </p>
-                          ) : null}
-                        </>
-                      ) : (
+                                <span class="live-kudos__ratio">
+                                  {kudosRatioLabel(h.ratio)}
+                                </span>
+                              </span>
+                            );
+                          })
+                        : null}
+                      {hasFigures ? null : (
                         <p class="live-kudos__summary">
                           {t("replay.kudos.dataUnavailable")}
                         </p>
                       )}
+                    </div>
+                    {/* ROW 2 — achievements (only when the battle earned any). */}
+                    {hasFigures && achievements.length > 0 ? (
+                      <p class="live-kudos__ach">
+                        <span class="live-kudos__ach-label">
+                          <Award size={14} class="live-kudos__ach-icon" aria-hidden="true" />
+                          {t("replay.kudos.achievements")}
+                        </span>
+                        {listed.map((a) => (
+                          <span class="live-kudos__ach-chip" key={a.name}>
+                            {a.name}
+                            {a.count > 1 ? <em>×{a.count}</em> : null}
+                          </span>
+                        ))}
+                        {achievements.length > listed.length ? (
+                          <span class="live-kudos__ach-more">…</span>
+                        ) : null}
+                      </p>
+                    ) : null}
                       {renderAi()}
                     </>
                   ) : (

@@ -194,11 +194,14 @@ Each tip renders as a situation card (`LiveKudosTipMap` plus a one-line
 head), built by `features/replay/tipTracks.ts` from the settled stream's
 trajectories — the card shows WHERE, never prose advice:
 
-- The viewport is the REAL map rectangle from the baked `minimaps.json`
-  when it knows the map: the game's own minimap art underneath (opacity
-  softened), the 10x10 game grid on top, north up. Unknown maps fall back
-  to a fitted box of the window's own points and drop the grid-cell label —
-  the map art goes with it (the designed dark-sea grid stands in).
+- The card is a CANVAS painted by `tipMapPainter.ts` through the replay
+  renderer's own 2D facilities. The viewport is the REAL map rectangle
+  from the baked `minimaps.json` when it knows the map: the game's own
+  minimap art at full strength underneath, the 10x10 game grid on top,
+  north up. Unknown maps fall back to a fitted box of the window's own
+  points and drop the grid-cell label — the map art goes with it (the
+  designed dark-sea grid stands in). The art/bounds loaders try the pack
+  cache first and fall back to the bundled same-origin copies.
 - The track window is the LAST MINUTE before the flagged moment (clamped
   at battle start), never the whole battle — a full-battle track is
   unreadable at card size. Rostered ships are drawn when the arena
@@ -209,9 +212,12 @@ trajectories — the card shows WHERE, never prose advice:
   ships sunk before the window are absent, and a track ends at its wreck
   when the ship sank mid-window. Long paths stride down to a per-ship
   stride target, keeping the endpoint.
-- The marker is the own ship's position AT the moment (ring + dot in the
-  tier accent); the nearest-enemy snapshot gets a small hollow dot when
-  that ship is in the track data.
+- Every ship renders as the replay renderer's OWN HUD class glyph
+  (`drawShipGlyph`, tinted by team: white recorder, green allies, red
+  enemies) rotated to the hull's yaw at the window's end, with a small
+  chevron at the bow pointing along the heading. The flagged own pose
+  carries an accent ring; the nearest-enemy snapshot a hollow red ring
+  around its glyph.
 - The head names the WHEN (battle clock), the WHAT (category), and the
   WHERE (the marker's grid cell over the real bounds, e.g. "E6"; hidden
   when no real bounds exist or the own-ship marker is missing). The

@@ -1221,7 +1221,7 @@ describe("battleKudos tipPlots (situation maps)", () => {
     };
     const plots = kudos.tipPlots;
     expect(plots).toHaveLength(1);
-    expect(plots![0].marker).toEqual({ x: 150, z: 250 });
+    expect(plots![0].marker).toEqual({ x: 150, z: 250, yaw: 0 });
     expect(plots![0].tracks[0]!.side).toBe("self");
   });
 
@@ -1318,6 +1318,23 @@ describe("battleKudos map layer (bounds/art gating)", () => {
     await flush(); await flush();
     expect(kudos.mapArt).toBeNull();
     expect(kudos.tipPlots![0]!.cell).toBeNull(); // stale bounds never land
+  });
+
+  it("falls back to the arena broadcast's mapName when the stream has none", async () => {
+    // A client build whose 0x28 method id is not pinned leaves the stream
+    // name null while the arena (the live map-name tag's source) reliably
+    // names the map — the map layer must still load off that fallback.
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map([["map_15_2", BOUNDS]]));
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/15.webp" } as HTMLImageElement);
+    // setArena FIRST (the sync watch wipes the slice on a fresh stamp),
+    // then the track slice with the null stream name.
+    const self = useLiveSelfStore();
+    self.setArena({ ...ARENA, mapName: "spaces/map_15_2" } as ArenaInfo);
+    trackWith(null);
+    const kudos = tipsOn();
+    await flush(); await flush();
+    expect(kudos.mapArt).toBe("/m/15.webp");
+    expect(kudos.tipPlots![0]!.cell).toBe("C3");
   });
 
   it("drops the resolved map layer on reset", async () => {

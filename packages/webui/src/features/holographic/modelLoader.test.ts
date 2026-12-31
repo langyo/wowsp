@@ -514,6 +514,15 @@ describe("minimap pack era fallback", () => {
   });
 
   it("loadMapMinimapImage locks the family only after the .png retry loads", async () => {
+    // PROD semantics for THIS test: the two-stage chain opens with the PACK
+    // layer (the file-level beforeAll wired the cache root + asset
+    // protocol), so the .png retry's successful load is a PACK hit and
+    // flips the era lock. The dev-shaped variant — where every candidate is
+    // a bundled same-origin URL and a .png hit must NOT flip the lock — is
+    // pinned by the urlFor ordering tests above (bundled never flips).
+    vi.stubEnv("MODE", "production");
+    vi.stubEnv("PROD", true);
+    vi.stubEnv("DEV", false);
     const instances: Array<{ src: string; onload: (() => void) | null; onerror: (() => void) | null }> = [];
     class FakeImage {
       src = "";
@@ -527,15 +536,34 @@ describe("minimap pack era fallback", () => {
 
     const pending = loadMapMinimapImage(STEM);
     await Promise.resolve();
-    instances[0]!.onerror!(); // .webp miss (a real pre-WebP pack)
+    // Each extension walks BOTH layers before the cross-extension retry:
+    // [pack .webp, bundled .webp, pack .png, bundled .png].
+    expect(decodeURIComponent(instances[0]!.src)).toContain(
+      `C:/cache-root/models/maps/minimaps/${STEM}.webp`,
+    );
+    instances[0]!.onerror!(); // pack .webp miss
     await Promise.resolve();
-    expect(instances.length).toBe(2);
-    expect(instances[1]!.src).toBe(`/models/maps/minimaps/${STEM}.png`);
+    expect(decodeURIComponent(instances[1]!.src)).toContain(
+      `/models/maps/minimaps/${STEM}.webp`,
+    );
+    instances[1]!.onerror!(); // bundled .webp miss — NOW retry the other era
+    await Promise.resolve();
+    expect(instances.length).toBe(3);
+    expect(decodeURIComponent(instances[2]!.src)).toContain(
+      `C:/cache-root/models/maps/minimaps/${STEM}.png`,
+    );
 
-    instances[1]!.onload!();
-    await expect(pending).resolves.toBe(instances[1] as never);
-    // Only NOW the family flips — later loads go straight to .png.
-    expect(resolveMapMinimapUrl(STEM)).toBe(`/models/maps/minimaps/${STEM}.png`);
+    instances[2]!.onload!(); // the pack .png LOADED — now the family flips
+    await expect(pending).resolves.toBe(instances[2] as never);
+    // Only NOW the family flips — later loads go straight to the pack .png.
+    expect(decodeURIComponent(resolveMapMinimapUrl(STEM)!)).toContain(
+      `C:/cache-root/models/maps/minimaps/${STEM}.png`,
+    );
+  });
+
+  afterEach(() => {
+    // The PROD-semantics stub above must not leak into sibling tests.
+    vi.unstubAllEnvs();
   });
 
   it("probeMinimapPackEra flips the family when the pack answers .png", async () => {

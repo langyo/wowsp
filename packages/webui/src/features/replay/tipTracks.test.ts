@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { StaticMoment } from "@/api";
+import { shipTypeOf } from "@/utils/shipClass";
 
 import {
   gridCellOf,
@@ -13,8 +14,8 @@ import {
 /** A 1 km square map with the game's 10x10 grid semantics. */
 const BOUNDS = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
 
-function sample(time: number, x: number, z: number, entityId = 1) {
-  return { time, entityId, vehicleId: entityId, x, y: 0, z, yaw: 0 };
+function sample(time: number, x: number, z: number, entityId = 1, yaw = 0) {
+  return { time, entityId, vehicleId: entityId, x, y: 0, z, yaw };
 }
 
 function moment(t: number, enemyId?: number): StaticMoment {
@@ -80,9 +81,9 @@ describe("tipTrackPlots", () => {
     const plots = tipTrackPlots(source, [moment(100)], BOUNDS);
     const byId = new Map(plots![0].tracks.map((t) => [t.entityId, t]));
     // Own ship: only the in-window samples (t=30 predates the window).
-    expect(byId.get(1)!.points).toEqual([{ x: 5, z: 0 }, { x: 10, z: 0 }]);
+    expect(byId.get(1)!.points).toEqual([{ x: 5, z: 0, yaw: 0 }, { x: 10, z: 0, yaw: 0 }]);
     // Entity 2: sunk at 72 s — drawn up to the wreck, never past it.
-    expect(byId.get(2)!.points).toEqual([{ x: 0, z: 50 }, { x: 5, z: 50 }]);
+    expect(byId.get(2)!.points).toEqual([{ x: 0, z: 50, yaw: 0 }, { x: 5, z: 50, yaw: 0 }]);
     // Entity 3: sunk before the window opened (36 <= 40) — absent.
     expect(byId.has(3)).toBe(false);
   });
@@ -95,8 +96,8 @@ describe("tipTrackPlots", () => {
       ],
     });
     const plots = tipTrackPlots(source, [moment(100, 3)], BOUNDS);
-    expect(plots![0].marker).toEqual({ x: 110, z: 210 });
-    expect(plots![0].enemyMarker).toEqual({ x: 400, z: 500 });
+    expect(plots![0].marker).toEqual({ x: 110, z: 210, yaw: 0 });
+    expect(plots![0].enemyMarker).toEqual({ x: 400, z: 500, yaw: 0 });
     expect(plots![0].tracks.map((t) => t.side).sort()).toEqual(["enemy", "self"]);
   });
 
@@ -155,7 +156,7 @@ describe("tipTrackPlots", () => {
     });
     const drawn = tipTrackPlots(dense, [moment(200)], BOUNDS)![0].tracks[0].points;
     expect(drawn.length).toBeLessThanOrEqual(81);
-    expect(drawn[drawn.length - 1]).toEqual({ x: 200, z: 0 }); // endpoint kept
+    expect(drawn[drawn.length - 1]).toEqual({ x: 200, z: 0, yaw: 0 }); // endpoint kept
   });
 
   it("clamps the window at battle start and strides sub-second-dense tracks", () => {
@@ -175,7 +176,25 @@ describe("tipTrackPlots", () => {
     });
     const drawn = tipTrackPlots(dense, [moment(300)], BOUNDS)![0].tracks[0]!.points;
     expect(drawn.length).toBeLessThanOrEqual(81);
-    expect(drawn[drawn.length - 1]).toEqual({ x: 300, z: 0 });
+    expect(drawn[drawn.length - 1]).toEqual({ x: 300, z: 0, yaw: 0 });
+  });
+
+  it("resolves each ship's class for the replay renderer's glyph", () => {
+    const source = src({
+      arenaPlayers: [
+        { entityId: 1, teamId: 0, isSelf: true, shipParamsId: 4292851696 },
+        { entityId: 2, teamId: 0 },
+      ],
+      trajectories: [
+        { entityId: 1, samples: [sample(10, 0, 0)] },
+        { entityId: 2, samples: [sample(10, 0, 0)] },
+      ],
+    });
+    const tracks = tipTrackPlots(source, [moment(10)], BOUNDS)![0].tracks;
+    const byId = new Map(tracks.map((tr) => [tr.entityId, tr.type]));
+    expect(byId.get(1)).toBe(shipTypeOf(4292851696));
+    expect(byId.get(1)).toBe("AirCarrier");
+    expect(byId.get(2)).toBe(""); // no shipParamsId — the cruiser fallback
   });
 
   it("renders an empty plot when the window holds no samples", () => {
