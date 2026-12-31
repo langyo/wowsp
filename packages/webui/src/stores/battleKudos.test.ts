@@ -19,6 +19,7 @@ import type {
   StaticReport,
 } from "@/api";
 import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
+import { loadMapBounds, loadMapMinimapImage } from "@/features/holographic/modelLoader";
 
 vi.mock("@/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api")>();
@@ -40,6 +41,11 @@ vi.mock("@/i18n/useLanguage", () => ({
 
 vi.mock("@/composables/useRosterStats", () => ({
   fetchRosterAccount: vi.fn(),
+}));
+
+vi.mock("@/features/holographic/modelLoader", () => ({
+  loadMapBounds: vi.fn(),
+  loadMapMinimapImage: vi.fn(),
 }));
 
 const { enqueue } = vi.hoisted(() => ({
@@ -1152,5 +1158,212 @@ describe("battleKudos store", () => {
 
     expect(accountOf).toHaveBeenCalledTimes(2);
     expect(kudos.baseline).toEqual(BASELINE);
+  });
+});
+
+describe("battleKudos tipPlots (situation maps)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    // The watch hits the loaders whenever a track names a map; default
+    // them to the empty-index fallback (bounds null, no art).
+    vi.mocked(loadMapBounds).mockResolvedValue(new Map());
+    vi.mocked(loadMapMinimapImage).mockResolvedValue(null as unknown as HTMLImageElement);
+  });
+
+  it("builds one plot per tip from the self feed's track slice", () => {
+    const kudos = useBattleKudosStore();
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        {
+          entityId: 7,
+          samples: [
+            { time: 30, entityId: 7, vehicleId: 7, x: 100, y: 0, z: 200, yaw: 0 },
+            { time: 100, entityId: 7, vehicleId: 7, x: 150, y: 0, z: 250, yaw: 0 },
+          ],
+        },
+      ],
+      arenaPlayers: [{ entityId: 7, teamId: 0, isSelf: true }],
+      selfTeam: 0,
+      recorderVehicleId: 7,
+      mapName: "spaces/map_1",
+    };
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = {
+      wholeGame: 0.7,
+      wholeFire: 0.7,
+      wholeMove: 0.7,
+      coverage: 1,
+      fireApplicable: true,
+      tips: [
+        {
+          t: 100,
+          category: "missedOpportunity",
+          weight: 2,
+          hpFrac: null,
+          speedKt: null,
+          enemiesObserved: 1,
+          nearestEnemy: null,
+          fired: false,
+          fireProb: 0.7,
+          moveSector: 2,
+          advisedSector: 6,
+          advisedProb: 0.6,
+          inst: 0.3,
+          fireAlignment: null,
+          moveAlignment: 0.4,
+          confidence: 0.7,
+          hpLostWindow: null,
+          hpFracAfter: null,
+        },
+      ],
+      moreTips: 0,
+    };
+    const plots = kudos.tipPlots;
+    expect(plots).toHaveLength(1);
+    expect(plots![0].marker).toEqual({ x: 150, z: 250 });
+    expect(plots![0].tracks[0]!.side).toBe("self");
+  });
+
+  it("stays null while the AI pass has no tips", () => {
+    const kudos = useBattleKudosStore();
+    expect(kudos.tipPlots).toBeNull();
+  });
+});
+
+describe("battleKudos map layer (bounds/art gating)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.mocked(loadMapBounds).mockReset();
+    vi.mocked(loadMapMinimapImage).mockReset();
+  });
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((ok) => { resolve = ok; });
+    return { promise, resolve };
+  }
+
+  const BOUNDS = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
+  function trackWith(mapName: string | null) {
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        { entityId: 7, samples: [{ time: 100, entityId: 7, vehicleId: 7, x: 250, y: 0, z: 750, yaw: 0 }] },
+      ],
+      arenaPlayers: [{ entityId: 7, teamId: 0, isSelf: true }],
+      selfTeam: 0,
+      recorderVehicleId: 7,
+      mapName,
+    };
+    return self;
+  }
+  function tipsOn() {
+    const kudos = useBattleKudosStore();
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = {
+      wholeGame: 0.7, wholeFire: 0.7, wholeMove: 0.7, coverage: 1,
+      fireApplicable: true,
+      tips: [{
+        t: 100, category: "missedOpportunity", weight: 2, hpFrac: null,
+        speedKt: null, enemiesObserved: 1, nearestEnemy: null, fired: false,
+        fireProb: 0.7, moveSector: 2, advisedSector: 6, advisedProb: 0.6,
+        inst: 0.3, fireAlignment: null, moveAlignment: 0.4, confidence: 0.7,
+        hpLostWindow: null, hpFracAfter: null,
+      }],
+      moreTips: 0,
+    };
+    return kudos;
+  }
+
+  it("exposes art only on a real-bounds viewport", async () => {
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map([["map_15_2", BOUNDS]]));
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/15.webp" } as HTMLImageElement);
+    trackWith("spaces/map_15_2");
+    const kudos = tipsOn();
+    await flush(); await flush();
+    expect(kudos.mapArt).toBe("/m/15.webp");
+    expect(kudos.tipPlots![0]!.cell).toBe("C3");
+
+    // Bounds miss on the next map: the art resolves fine but MUST stay
+    // hidden — a real map stretched over a fitted local box is wrong.
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map());
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/22.webp" } as HTMLImageElement);
+    trackWith("spaces/map_22");
+    await flush(); await flush();
+    expect(kudos.mapArt).toBeNull();
+    expect(kudos.tipPlots![0]!.cell).toBeNull();
+  });
+
+  it("discards in-flight loads when the map name clears", async () => {
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map([["map_15_2", BOUNDS]]));
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/15.webp" } as HTMLImageElement);
+    trackWith("spaces/map_15_2");
+    const kudos = tipsOn();
+    await flush(); await flush();
+    expect(kudos.tipPlots![0]!.cell).toBe("C3");
+
+    // The NEXT map's loads are still in flight when its name clears:
+    // the unconditional epoch bump must drop their late writes.
+    const staleBounds = deferred<Map<string, { minX: number; maxX: number; minZ: number; maxZ: number }>>();
+    const staleArt = deferred<HTMLImageElement>();
+    vi.mocked(loadMapBounds).mockReturnValueOnce(staleBounds.promise);
+    vi.mocked(loadMapMinimapImage).mockReturnValueOnce(staleArt.promise);
+    trackWith("spaces/map_22");
+    await flush();
+    trackWith(null);
+    await flush();
+    staleBounds.resolve(new Map([["map_22", { minX: 0, maxX: 10, minZ: 0, maxZ: 10 }]]));
+    staleArt.resolve({ src: "/m/stale.webp" } as HTMLImageElement);
+    await flush(); await flush();
+    expect(kudos.mapArt).toBeNull();
+    expect(kudos.tipPlots![0]!.cell).toBeNull(); // stale bounds never land
+  });
+
+  it("drops the resolved map layer on reset", async () => {
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map([["map_15_2", BOUNDS]]));
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/15.webp" } as HTMLImageElement);
+    trackWith("spaces/map_15_2");
+    const kudos = tipsOn();
+    await flush(); await flush();
+    expect(kudos.mapArt).toBe("/m/15.webp");
+    expect(kudos.tipPlots![0]!.cell).toBe("C3");
+    kudos.reset();
+    await flush();
+    // The reset clears the AI side too — bring the tips back so the plot
+    // pipeline proves the map layer itself was dropped: a surviving bound
+    // would still compute the grid cell, a surviving art URL would show.
+    tipsOn();
+    await flush(); await flush();
+    expect(kudos.mapArt).toBeNull();
+    expect(kudos.tipPlots![0]!.cell).toBeNull();
+  });
+
+  it("discards in-flight map loads after reset", async () => {
+    vi.mocked(loadMapBounds).mockResolvedValueOnce(new Map([["map_15_2", BOUNDS]]));
+    vi.mocked(loadMapMinimapImage).mockResolvedValueOnce({ src: "/m/15.webp" } as HTMLImageElement);
+    trackWith("spaces/map_15_2");
+    const kudos = tipsOn();
+    await flush(); await flush();
+    expect(kudos.tipPlots![0]!.cell).toBe("C3");
+
+    // A next map's loads are still in flight when the card resets: the
+    // epoch bump in reset() must drop their late writes (a surviving epoch
+    // would let the stale bounds/art land, flipping both assertions).
+    const staleBounds = deferred<Map<string, { minX: number; maxX: number; minZ: number; maxZ: number }>>();
+    const staleArt = deferred<HTMLImageElement>();
+    vi.mocked(loadMapBounds).mockReturnValueOnce(staleBounds.promise);
+    vi.mocked(loadMapMinimapImage).mockReturnValueOnce(staleArt.promise);
+    trackWith("spaces/map_22");
+    await flush();
+    kudos.reset();
+    await flush();
+    staleBounds.resolve(new Map([["map_22", BOUNDS]]));
+    staleArt.resolve({ src: "/m/stale.webp" } as HTMLImageElement);
+    await flush(); await flush();
+    tipsOn();
+    await flush(); await flush();
+    expect(kudos.mapArt).toBeNull();
+    expect(kudos.tipPlots![0]!.cell).toBeNull();
   });
 });

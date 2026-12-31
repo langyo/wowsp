@@ -1,10 +1,11 @@
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
+import { ref, shallowRef, watch } from "vue";
 
 import { api, type ArenaInfo, type PlayerBuild } from "@/api";
 import { useLanguage } from "@/i18n/useLanguage";
 import { buildSelfStats, type SelfStatsModel } from "@/features/replay/liveSelfStats";
 import { sanitizeReplayStream } from "@/features/replay/streamSanitize";
+import type { ReplayTrackSource } from "@/features/replay/tipTracks";
 
 /** Snapshot poll cadence while the mine tab is open. The decode itself is
  *  seconds-scale CPU work on late-battle streams, so the interval is
@@ -42,6 +43,15 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
   const allyBuilds = ref<PlayerBuild[]>([]);
   const allyBuildsBattle = ref<string | null>(null);
 
+  /** The current parse's track slice (trajectories + roster side table) —
+   *  what the review card's situation maps draw from. Replaced by every
+   *  successful parse; the shell/torpedo/explosion arrays stay
+   *  collectable, and a new battle's roster wipes it like the model. */
+  /* shallowRef: the slice is replaced wholesale per parse and never read
+   *  property-by-property on the reactive proxy — a 46k-sample track pays
+   *  deep-proxy cost for nothing (the ReplayView precedent). */
+  const track = shallowRef<ReplayTrackSource | null>(null);
+
   /** Temp-file size at last decode — the growth gate. */
   let lastSize: number | null = null;
   /** The settled replay path already parsed (re-arm per battle). */
@@ -51,6 +61,11 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
   let inFlight: number | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
   let consumers = 0;
+  /** The settled parse has claimed the track slice (set where parseSettled
+   *  writes it). The live tick's slim projection (no mapName) may write the
+   *  slice BEFORE that claim, never after — a settled stream that yields no
+   *  stats model still owns its map layer. */
+  let settledTrack = false;
 
   /** New battle → wipe the previous model (the roster panel re-arms the
    *  same way on a fresh dateTime). */
@@ -67,6 +82,8 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
         settledPath = null;
         allyBuilds.value = [];
         allyBuildsBattle.value = null;
+        track.value = null;
+        settledTrack = false;
       } else if (stamp == null && battleStamp.value != null) {
         // Roster cleared (battle-cap guard / next-battle transition): keep
         // the last model on screen — the ended battle's report stays useful.
@@ -98,6 +115,8 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
     settledPath = null;
     allyBuilds.value = [];
     allyBuildsBattle.value = null;
+    track.value = null;
+    settledTrack = false;
   }
 
   /** Read phase behind a call so control-flow narrowing from tick()'s
@@ -153,6 +172,24 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
         // older live snapshot — the settle pass is idempotent and would
         // never re-run.
         if (phaseIsFinal() && !next.final) return;
+        // Same non-regression rule for the card's track slice: the live
+        // slim projection carries no mapName (sides still derive from the
+        // broadcast's isSelf), and the real map arrives with the settled
+        // parse — so once THAT parse has claimed the slice, it owns the
+        // field. The claim is the explicit settledTrack flag rather than
+        // phaseIsFinal(): a settled stream with no stats model leaves the
+        // phase non-final while its map layer must still survive. A live
+        // snapshot carrying a parseable BattleResults may still upgrade the
+        // model, but its slim projection must never downgrade the map layer.
+        if (!settledTrack) {
+          track.value = {
+            trajectories: stream.trajectories,
+            arenaPlayers: stream.arenaPlayers ?? null,
+            selfTeam: null,
+            recorderVehicleId: stream.recorderVehicleId ?? null,
+            mapName: null,
+          };
+        }
         model.value = next;
         error.value = null;
         phase.value = next.final ? "final" : "live";
@@ -198,6 +235,14 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
         allyBuilds.value = stream.allyBuilds;
         allyBuildsBattle.value = battleStamp.value;
       }
+      track.value = {
+        trajectories: stream.trajectories,
+        arenaPlayers: stream.arenaPlayers ?? null,
+        selfTeam: stream.selfTeam ?? null,
+        recorderVehicleId: stream.recorderVehicleId ?? null,
+        mapName: stream.mapName ?? null,
+      };
+      settledTrack = true;
       const next = buildSelfStats({
         stream,
         roster: roster?.vehicles ?? [],
@@ -273,6 +318,7 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
     model,
     phase,
     error,
+    track,
     allyBuilds,
     allyBuildsBattle,
     setArena,

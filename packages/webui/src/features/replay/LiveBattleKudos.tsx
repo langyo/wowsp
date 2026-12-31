@@ -8,7 +8,8 @@
  * modes without a baseline), otherwise a supportive encouragement line with
  * the battle figures. The AI section lists the suspicious moments the local
  * decision model flagged (missed firing windows, forced shots, low-score
- * stretches), each with a timestamp, the evidence and one concrete tip.
+ * stretches), each a situation card naming the battle clock, the category
+ * and the flagged position's map grid cell, over a last-minute track map.
  *
  * The AI section is rendered on the loading face too, and a base watchdog
  * ensures the card never stays loading forever: a failed/silent replay
@@ -41,8 +42,7 @@ import {
   Zap,
 } from "@lucide/vue";
 
-import type { StaticMoment } from "@/api";
-import { formatClock, sectorLabel } from "@/features/holographic/reportFormat";
+import { formatClock } from "@/features/holographic/reportFormat";
 import { t } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useBattleKudosStore } from "@/stores/battleKudos";
@@ -54,6 +54,8 @@ import {
 } from "./battleKudos";
 import type { AiReviewSummary } from "./reviewAi";
 import { piggyFor, type PiggySlot } from "./reviewPiggy";
+import type { TipPlot } from "./tipTracks";
+import LiveKudosTipMap from "./LiveKudosTipMap";
 import "./LiveBattleKudos.scss";
 
 /** Achievements named on the card before the rest fold into an ellipsis. */
@@ -77,38 +79,6 @@ function floorPct(v: number): number {
   return Math.floor(Math.min(1, Math.max(0, v)) * 100 + 1e-9);
 }
 
-/** The one concrete suggestion attached to a suspicious AI moment. All
- *  numbers come from the model's static report — nothing is invented. */
-function tipAdvice(m: StaticMoment, locale: string): string {
-  const dist = m.nearestEnemy
-    ? `${(m.nearestEnemy.distM / 1000).toLocaleString(locale, {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      })} km`
-    : "—";
-  switch (m.category) {
-    case "missedOpportunity":
-      return t("replay.kudos.ai.tip.missed", {
-        dist,
-        prob: floorPct(m.fireProb ?? 0),
-      });
-    case "forcedShot":
-      return t("replay.kudos.ai.tip.forced", {
-        dist,
-        prob: floorPct(m.fireProb ?? 0),
-      });
-    case "weakWindow":
-      return t("replay.kudos.ai.tip.weak", {
-        inst: floorPct(m.inst),
-        actual: sectorLabel(m.moveSector),
-        advised: sectorLabel(m.advisedSector),
-        advisedProb: floorPct(m.advisedProb),
-      });
-    default:
-      return "";
-  }
-}
-
 function aiUnavailableText(
   reason: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
 ): string {
@@ -123,7 +93,7 @@ function pushAiParts(
   aiStatus: "idle" | "loading" | "ready" | "unavailable",
   aiSummary: AiReviewSummary | null,
   aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
-  locale: string,
+  plots: TipPlot[] | null,
 ): void {
   if (aiStatus === "ready" && aiSummary) {
     parts.push(t("replay.kudos.ai.title"));
@@ -144,9 +114,12 @@ function pushAiParts(
     if (aiSummary.tips.length === 0) {
       parts.push(t("replay.kudos.ai.noIssues"));
     } else {
-      for (const m of aiSummary.tips) {
+      // The situation maps carry the detail; the live region reads the
+      // same facts as text — when, what kind, and the map grid cell.
+      for (const [i, m] of aiSummary.tips.entries()) {
+        const cell = plots?.[i]?.cell ?? null;
         parts.push(
-          `${formatClock(m.t)} ${t(`replay.report.cat_${m.category}`)} ${tipAdvice(m, locale)}`,
+          `${formatClock(m.t)} ${t(`replay.report.cat_${m.category}`)}${cell ? ` ${t("replay.kudos.ai.pos", { pos: cell })}` : ""}`,
         );
       }
     }
@@ -171,6 +144,7 @@ function announceOf(
   aiSummary: AiReviewSummary | null,
   aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
   locale: string,
+  plots: TipPlot[] | null,
 ): string {
   const list = new Intl.ListFormat(locale, { type: "conjunction" });
   const parts: string[] = [
@@ -197,7 +171,7 @@ function announceOf(
       parts.push(`${t("replay.kudos.achievements")} ${list.format(named)}`);
     }
   }
-  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, locale);
+  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, plots);
   return list.format(parts);
 }
 
@@ -208,10 +182,11 @@ function announceLoading(
   aiSummary: AiReviewSummary | null,
   aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
   locale: string,
+  plots: TipPlot[] | null,
 ): string {
   const list = new Intl.ListFormat(locale, { type: "conjunction" });
   const parts = [t("replay.kudos.title.loading"), t("replay.kudos.loadingHint")];
-  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, locale);
+  pushAiParts(parts, aiStatus, aiSummary, aiUnavailable, plots);
   return list.format(parts);
 }
 
@@ -221,6 +196,7 @@ export default defineComponent({
     const kudos = useBattleKudosStore();
     const prefs = useStatsPrefsStore();
     const { uiLocale } = useLanguage();
+    const plots = computed(() => kudos.tipPlots);
 
     /** The dock is visible for the whole settled-battle window (loading
      *  face included), unless the pref is off or this battle was dismissed. */
@@ -241,7 +217,6 @@ export default defineComponent({
     );
 
     function renderAi() {
-      const locale = uiLocale.value;
       const summary = kudos.aiStatus === "ready" ? kudos.aiSummary : null;
       if (kudos.aiStatus === "ready" && summary) {
         const coverage = floorPct(summary.coverage);
@@ -268,17 +243,23 @@ export default defineComponent({
             ) : null}
             {summary.tips.length > 0 ? (
               <ul class="live-kudos__tips">
-                {summary.tips.map((m) => (
-                  <li class="live-kudos__tip" key={`${m.t}-${m.category}`}>
-                    <div class="live-kudos__tip-head">
-                      <span class="live-kudos__tip-time">{formatClock(m.t)}</span>
-                      <span class="live-kudos__tip-cat">
-                         {t(`replay.report.cat_${m.category}`)}
-                      </span>
-                    </div>
-                    <span class="live-kudos__tip-text">{tipAdvice(m, locale)}</span>
-                  </li>
-                ))}
+                {summary.tips.map((m, i) => {
+                  const plot = plots.value?.[i] ?? null;
+                  return (
+                    <li class="live-kudos__tip" key={`${m.t}-${m.category}`}>
+                      <LiveKudosTipMap plot={plot} art={kudos.mapArt} />
+                      <div class="live-kudos__tip-head">
+                        <span class="live-kudos__tip-time">{formatClock(m.t)}</span>
+                        <span class="live-kudos__tip-cat">
+                          {t(`replay.report.cat_${m.category}`)}
+                        </span>
+                        {plot?.cell ? (
+                          <span class="live-kudos__tip-pos">{plot.cell}</span>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p class="live-kudos__ai-empty">{t("replay.kudos.ai.noIssues")}</p>
@@ -315,8 +296,8 @@ export default defineComponent({
       const announcement = !visible.value
         ? ""
         : v
-          ? announceOf(v, kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value)
-          : announceLoading(kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value);
+          ? announceOf(v, kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value, plots.value)
+          : announceLoading(kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value, plots.value);
       return (
         <div class={["live-kudos", v ? `live-kudos--${v.tier}` : null]}>
           <p class="live-kudos__sr" role="status" aria-live="polite" aria-atomic="true">

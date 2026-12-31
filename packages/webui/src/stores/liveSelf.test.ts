@@ -143,21 +143,80 @@ describe("liveSelf store", () => {
     readReplayPositions.mockResolvedValue({
       ...DAMAGE_STREAM,
       damageStats: [{ time: 20, weapon: 1, category: 0, count: 6, total: 6000 }],
+      mapName: "spaces/map_15_2",
     } as ReplayStream);
     const store = useLiveSelfStore();
     store.setArena(ARENA);
     store.attach();
     await store.settle("finished.wowsreplay");
     store.setArena(null);
-    pending.resolve(DAMAGE_STREAM);
+    // Roster clearing keeps the settled report on screen.
+    expect(store.model?.damage).toBe(6000);
+    // A DIFFERENT track slice on the wire: if the late live tick ever
+    // overwrote the settled slice, the review card's situation maps
+    // would lose the real map (mapName) — the regression the guard owns.
+    // A REAL parseable BattleResults (playersPublicInfo row, the shape
+    // parsePostBattle accepts): with it next.final is truthy, so the old
+    // early return for non-final payloads would NOT fire — this payload
+    // really exercises the track gate, and the model itself still upgrades.
+    pending.resolve({
+      ...DAMAGE_STREAM,
+      damageStats: [{ time: 20, weapon: 1, category: 0, count: 6, total: 6000 }],
+      trajectories: [{ entityId: 999, samples: [] }],
+      battleResults: JSON.stringify({ playersPublicInfo: { "1": ["", "Me"] } }),
+    } as LiveSelfStream);
     await vi.advanceTimersByTimeAsync(1);
     store.detach();
     store.attach();
     await vi.advanceTimersByTimeAsync(5000);
 
-    expect(store.model?.damage).toBe(6000);
     expect(store.phase).toBe("final");
+    // The late payload's final block was parsed: the tick reached and
+    // passed the old guard's early return (proves the payload is parseable).
+    // By design a FINAL live payload upgrades the model — what must
+    // survive is the settled track slice, not the settled model.
+    expect(store.model?.final).not.toBeNull();
+    // The settled slice survives the late live snapshot: the sanitized
+    // settled trajectories (empty here) are kept, not the tick's wire
+    // payload with its off-roster entity 999.
+    expect(store.track?.trajectories).toHaveLength(0);
+    expect(store.track?.mapName).toBe("spaces/map_15_2");
     expect(liveTempReplay).toHaveBeenCalledTimes(1);
+    store.detach();
+  });
+
+  it("keeps the settled track slice even when the settled stream yields no stats model", async () => {
+    // The settled parse claims the track slice where it writes it — a
+    // settled stream with no ship trajectories/damage stats returns a null
+    // model (phase never turns final), and the map layer must still be
+    // owned by that parse: a later live tick with a final payload must not
+    // downgrade it (the settledTrack flag, not phaseIsFinal).
+    const pending = deferred<LiveSelfStream>();
+    liveTempReplay.mockResolvedValue({ path: "temp.wowsreplay", size: 100 });
+    readLiveReplaySnapshot.mockReturnValue(pending.promise);
+    readReplayPositions.mockResolvedValue({
+      ...EMPTY_STREAM,
+      mapName: "spaces/map_15_2",
+    } as ReplayStream);
+    const store = useLiveSelfStore();
+    store.setArena(ARENA);
+    store.attach();
+    await store.settle("no-stats.wowsreplay");
+    expect(store.model).toBeNull();
+    expect(store.track?.mapName).toBe("spaces/map_15_2");
+    store.setArena(null);
+    pending.resolve({
+      ...DAMAGE_STREAM,
+      battleResults: JSON.stringify({ playersPublicInfo: { "1": ["", "Me"] } }),
+    } as LiveSelfStream);
+    await vi.advanceTimersByTimeAsync(1);
+    store.detach();
+    store.attach();
+    await vi.advanceTimersByTimeAsync(5000);
+    // The late live payload parsed a final block and upgraded the model,
+    // but the settled slice kept the real map.
+    expect(store.model?.final).not.toBeNull();
+    expect(store.track?.mapName).toBe("spaces/map_15_2");
     store.detach();
   });
 

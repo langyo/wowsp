@@ -41,7 +41,7 @@
  * (docs/en/designs/battle-kudos.md, section 4).
  */
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { api, type ArenaInfo, type VehicleEntry } from "@/api";
 import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
@@ -57,6 +57,8 @@ import {
 } from "@/features/replay/battleKudos";
 import { isModelPackMissing } from "@/features/replay/modelMissing";
 import { summarizeReviewReport, type AiReviewSummary } from "@/features/replay/reviewAi";
+import { mapSpaceIdOf, tipTrackPlots, type TipPlot } from "@/features/replay/tipTracks";
+import { loadMapBounds, loadMapMinimapImage, type MapBounds } from "@/features/holographic/modelLoader";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
@@ -100,6 +102,44 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
   const aiStatus = ref<AiReviewStatus>("idle");
   const aiSummary = ref<AiReviewSummary | null>(null);
   const aiUnavailable = ref<AiReviewUnavailableReason | null>(null);
+  /** The settled battle's real map rectangle (baked minimaps.json) and
+   *  the game's own minimap art — the situation maps' base layer. Null
+   *  until loaded (or for unknown maps): plots then fit the window's own
+   *  box and the card drops the grid-cell label. */
+  const mapBounds = ref<MapBounds | null>(null);
+  const mapArtSrc = ref<string | null>(null);
+  let mapEpoch = 0;
+  /** The art rides ONLY on a real-bounds viewport: without the baked
+   *  rectangle the plot view is a fitted local box and the real map would
+   *  stretch over it — the sea+grid fallback is the designed look there. */
+  const mapArt = computed(() => (mapBounds.value != null ? mapArtSrc.value : null));
+  watch(
+    () => self.track?.mapName ?? null,
+    (mapName) => {
+      // Bump FIRST: an in-flight callback for the previous map must never
+      // write its bounds/art back after this watch cleared (or skipped)
+      // the layer for a null/unknown name.
+      const spaceId = mapSpaceIdOf(mapName);
+      const seq = ++mapEpoch;
+      mapBounds.value = null;
+      mapArtSrc.value = null;
+      if (!spaceId) return;
+      void loadMapBounds().then((all) => {
+        if (seq !== mapEpoch) return;
+        const key = spaceId.toLowerCase();
+        mapBounds.value =
+          all.get(spaceId) ??
+          all.get(key) ??
+          [...all.entries()].find(([k]) => k.toLowerCase() === key)?.[1] ??
+          null;
+      });
+      void loadMapMinimapImage(spaceId).then((img) => {
+        if (seq !== mapEpoch) return;
+        mapArtSrc.value = img?.src ?? null;
+      });
+    },
+    { immediate: true },
+  );
   /** The user closed this battle's card. */
   const dismissed = ref(false);
   /** Bumped by every reset AND every re-arm: a snapshot still in flight
@@ -135,6 +175,11 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
   function reset(): void {
     epoch += 1;
     reviewEpoch += 1;
+    // The map layer belongs to the dismissed battle: kill in-flight
+    // loads with the epoch and drop the resolved bounds/art with it.
+    mapEpoch += 1;
+    mapBounds.value = null;
+    mapArtSrc.value = null;
     clearAiTimer();
     clearBaseTimer();
     armedStamp.value = null;
@@ -385,6 +430,16 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     dismissed.value = true;
   }
 
+  /** One situation plot per AI tip (see features/replay/tipTracks): the
+   *  last minute of every rostered ship's track plus the own-ship marker,
+   *  over the real map when its bounds are known. Display-only — the AI
+   *  evidence never colors the verdict. */
+  const tipPlots = computed<TipPlot[] | null>(() => {
+    const tips = aiSummary.value?.tips;
+    if (!tips || tips.length === 0) return null;
+    return tipTrackPlots(self.track, tips, mapBounds.value);
+  });
+
   return {
     armedStamp,
     baseline,
@@ -393,6 +448,8 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     aiStatus,
     aiSummary,
     aiUnavailable,
+    tipPlots,
+    mapArt,
     dismissed,
     arm,
     settle,

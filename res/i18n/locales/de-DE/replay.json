@@ -385,11 +385,7 @@
       "notice": "Vermutete Fehler des lokalen KI-Modells anhand des Replays – nur zur Orientierung, kein Urteil.",
       "noIssues": "Die KI hat keine klaren verdächtigen Fehlerfenster gefunden.",
       "more": "Im vollständigen KI-Schlachtbericht stehen {count} weitere verdächtige Fenster.",
-      "tip": {
-        "missed": "Der nächste Gegner war {dist} entfernt; das Feuermodell gab diesem Fenster eine {prob}%-Wahrscheinlichkeit zu feuern, aber es wurde kein Schuss aufgezeichnet. Vermutlich ein verpasstes Schadensfenster – nimm in der nächsten Partie vor dem Nachladeende die Vorhaltelinie entlang des Gegnerkurses.",
-        "forced": "Der nächste Gegner war {dist} entfernt; das Feuermodell gab diesem Fenster nur {prob}% Chance zu feuern, dennoch wurde ein Schuss aufgezeichnet. Möglicherweise zu hastig – warte in der nächsten Partie einen halben Takt und prüfe Kurs und Winkel, bevor du abfeuerst.",
-        "weak": "Die Momentbewertung war hier nur {inst}%: tatsächlicher Kurs {actual}, empfohlen war {advised} ({advisedProb}%). Plane in der nächsten Partie Dreher früher, um weniger Breitseite zu zeigen."
-      }
+      "pos": "im Feld {pos}"
     },
     "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung.",
     "piggyAlt": "Das Schweinchen dieser Schlacht"

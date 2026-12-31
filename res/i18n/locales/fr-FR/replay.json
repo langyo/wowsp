@@ -385,11 +385,7 @@
       "notice": "Problèmes suspects détectés par le modèle IA local d'après le replay — à titre indicatif, pas un verdict.",
       "noIssues": "L'IA n'a trouvé aucune fenêtre d'erreur évidente dans cette bataille.",
       "more": "Le rapport IA complet contient {count} autres fenêtres suspectes.",
-      "tip": {
-        "missed": "L'ennemi le plus proche était à {dist} ; le modèle de tir donnait à cette fenêtre {prob}% de chances de tirer, mais aucun tir n'a été enregistré. Fenêtre de dégâts probablement manquée — à la prochaine bataille, prévise le long de la trajectoire probable de l'ennemi avant la fin du rechargement.",
-        "forced": "L'ennemi le plus proche était à {dist} ; le modèle de tir ne donnait à cette fenêtre que {prob}% de chances de tirer, mais un tir a été enregistré. Tir peut-être précipité — à la prochaine bataille, attends un demi-temps et vérifie cap et angle avant de tirer.",
-        "weak": "Le score instantané ici n'était que de {inst}% : cap réel {actual}, alors que le modèle préférait {advised} ({advisedProb}%). À la prochaine bataille, planifie tes virages plus tôt pour exposer moins le travers."
-      }
+      "pos": "case {pos}"
     },
     "dataUnavailable": "Les résultats de cette bataille n'ont pas pu être lus — seule l'évaluation de base est affichée ; la prochaine bataille produira l'analyse complète.",
     "piggyAlt": "Le cochon représentant de cette bataille"

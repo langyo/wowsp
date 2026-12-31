@@ -262,8 +262,11 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
     expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(wrapper.findAll(".live-kudos__tip")).toHaveLength(1);
+    // No track data in this harness: the tip renders text-only, and the
+    // live region reads when + what kind (the grid cell needs real bounds).
+    expect(wrapper.find(".live-kudos__tipmap").exists()).toBe(false);
     expect(announcer(wrapper).text()).toContain(
-      t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }),
+      t("replay.report.cat_missedOpportunity"),
     );
   });
 
@@ -287,13 +290,13 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.text()).not.toContain("~0");
   });
 
-  it("floors AI percentages with decimal semantics and floors tip rates too", async () => {
+  it("floors AI percentages with decimal semantics", async () => {
     const kudos = settled({ ...ENCOURAGE, source: "default" });
     kudos.aiStatus = "ready";
     kudos.aiSummary = aiSummaryOf({
       wholeGame: 0.29,
       coverage: 0.58,
-      tips: [momentOf("forcedShot", 123, { fireProb: 0.596, advisedProb: 0.57 })],
+      tips: [momentOf("forcedShot", 123)],
     });
     const wrapper = mountCard();
     expect(wrapper.find(".live-kudos__ai-meta").text()).toBe(
@@ -302,9 +305,8 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__ai-low").text()).toBe(
       t("replay.kudos.ai.lowCoverage", { coverage: 58 }),
     );
-    expect(wrapper.find(".live-kudos__tip-text").text()).toBe(
-      t("replay.kudos.ai.tip.forced", { dist: "11.2 km", prob: 59 }),
-    );
+    // No track data here, so no plot → no grid-cell badge.
+    expect(wrapper.find(".live-kudos__tip-pos").exists()).toBe(false);
 
     kudos.aiSummary = aiSummaryOf({ wholeGame: 0.57, coverage: 0.59 });
     await nextTick();
@@ -463,31 +465,20 @@ describe("LiveBattleKudos", () => {
     expect(tips[0]!.find(".live-kudos__tip-cat").text()).toBe(
       t("replay.report.cat_missedOpportunity"),
     );
-    expect(tips[0]!.find(".live-kudos__tip-text").text()).toBe(
-      t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }),
-    );
-    expect(tips[1]!.find(".live-kudos__tip-text").text()).toBe(
-      t("replay.kudos.ai.tip.forced", { dist: "11.2 km", prob: 20 }),
-    );
-    expect(tips[2]!.find(".live-kudos__tip-text").text()).toBe(
-      t("replay.kudos.ai.tip.weak", {
-        inst: 32,
-        actual: "45°",
-        advised: "23°",
-        advisedProb: 58,
-      }),
-    );
+    // Without track data the maps stay away and no grid cell is claimed.
+    expect(wrapper.findAll(".live-kudos__tipmap")).toHaveLength(0);
+    expect(wrapper.find(".live-kudos__tip-pos").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ai-more").text()).toBe(
       t("replay.kudos.ai.more", { count: 2 }),
     );
     expect(wrapper.find(".live-kudos__ai-notice").text()).toBe(
       t("replay.kudos.ai.notice"),
     );
-    // The live region names every tip, its time and advice.
+    // The live region names every tip by time and kind.
     const read = announcer(wrapper).text();
     expect(read).toContain(t("replay.kudos.ai.title"));
     expect(read).toContain("02:03");
-    expect(read).toContain(t("replay.kudos.ai.tip.missed", { dist: "11.2 km", prob: 70 }));
+    expect(read).toContain(t("replay.report.cat_missedOpportunity"));
     expect(read).toContain(t("replay.kudos.ai.more", { count: 2 }));
   });
 
