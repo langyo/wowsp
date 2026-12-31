@@ -294,9 +294,10 @@
     white-space: nowrap;
   }
 
-  /* The situation map itself: real map art under a 10x10 grid, every
-   *  rostered ship's last-minute track, the own-ship marker on top.
-   *  Strokes are non-scaling — the viewBox is world meters. */
+  /* The situation map itself: a CANVAS painted by tipMapPainter through
+   *  the replay renderer's own 2D facilities (map art terrain, 10x10
+   *  grid, class glyphs with bow arrows). Only sizing lives here —
+   *  every color/shape comes out of the painter. */
   &__tipmap {
     display: block;
     width: 100%;
@@ -307,84 +308,28 @@
     overflow: hidden;
   }
 
-  &__tipmap-sea {
-    fill: rgb(var(--color-background) / 45%);
-  }
-
-  &__tipmap-art {
-    opacity: 0.55;
-  }
-
-  &__tipmap-grid {
-    stroke: rgb(var(--color-text) / 9%);
-    stroke-width: 1px;
-    vector-effect: non-scaling-stroke;
-  }
-
-  &__tipmap-track {
-    fill: none;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 1.6px;
-    vector-effect: non-scaling-stroke;
-    opacity: 0.85;
-
-    &--self {
-      stroke: rgb(var(--kudos-accent));
-      stroke-width: 2.2px;
-      opacity: 1;
-    }
-
-    &--ally {
-      stroke: rgb(var(--color-success));
-    }
-
-    &--enemy {
-      stroke: rgb(var(--color-error));
-    }
-
-    &--unknown {
-      stroke: rgb(var(--color-muted));
-    }
-  }
-
-  &__tipmap-marker-ring {
-    fill: none;
-    stroke: rgb(var(--kudos-accent));
-    stroke-width: 2px;
-    vector-effect: non-scaling-stroke;
-  }
-
-  &__tipmap-marker-dot {
-    fill: rgb(var(--kudos-accent));
-  }
-
-  &__tipmap-enemy {
-    fill: none;
-    stroke: rgb(var(--color-error));
-    stroke-width: 1.5px;
-    vector-effect: non-scaling-stroke;
-  }
-
-  &__lines {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  /* ROW 1 — title, metric tiles and the cleared-dimension chips ride one
+   *  wrapping flex line: three visual rows for the whole upper half. */
+  &__head {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  &__line {
-    display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
-    column-gap: 0.4rem;
-    font-size: var(--text-sm);
-    line-height: 1.55;
+    gap: 0.4rem 0.6rem;
   }
 
-  &__line-icon {
+  &__ratio-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: var(--radius-full);
+    background: rgb(var(--kudos-accent) / 10%);
+    border: 1px solid rgb(var(--kudos-accent) / 18%);
+    font-size: var(--text-sm);
+    cursor: help;
+  }
+
+  &__ratio-icon {
     align-self: center;
     flex-shrink: 0;
     color: rgb(var(--kudos-accent));
@@ -394,18 +339,8 @@
     color: rgb(var(--color-muted));
   }
 
-  &__value {
-    font-size: var(--text-base);
-    font-variant-numeric: tabular-nums;
-    font-weight: 700;
-  }
 
-  &__avg {
-    color: rgb(var(--color-muted));
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* The ratio is the line's point: accent ink, tabular, a hair heavier. */
+  /* The ratio is the chip's point: accent ink, tabular, a hair heavier. */
   &__ratio {
     color: rgb(var(--kudos-accent));
     font-weight: 800;

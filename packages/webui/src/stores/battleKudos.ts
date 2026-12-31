@@ -114,7 +114,11 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
    *  stretch over it — the sea+grid fallback is the designed look there. */
   const mapArt = computed(() => (mapBounds.value != null ? mapArtSrc.value : null));
   watch(
-    () => self.track?.mapName ?? null,
+    () => self.track?.mapName || self.arena?.mapName || null,
+    // Primary source: the settled stream's Map packet name. Fallback: the
+    // arena broadcast's own mapName — a client build whose 0x28 method id
+    // is not pinned leaves the stream name null, while the arena (which
+    // the live map-name tag already renders from) reliably names the map.
     (mapName) => {
       // Bump FIRST: an in-flight callback for the previous map must never
       // write its bounds/art back after this watch cleared (or skipped)

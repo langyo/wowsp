@@ -15,6 +15,7 @@ import { useLanguage } from "@/i18n/useLanguage";
 import { useBattleKudosStore } from "@/stores/battleKudos";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import {
+  fallbackBattleReview,
   kudosFiguresOf,
   kudosRatioLabel,
   type BattleReview,
@@ -224,18 +225,16 @@ describe("LiveBattleKudos", () => {
     );
     expect(stats[1]!.find(".live-kudos__stat-label").text()).toBe(t("replay.kudos.dim.frags"));
 
-    const lines = wrapper.findAll(".live-kudos__line");
-    expect(lines).toHaveLength(2);
+    const chips = wrapper.findAll(".live-kudos__ratio-chip");
+    expect(chips).toHaveLength(2);
     const damage = kudosFiguresOf(REVIEW.highlights[0]!, uiLocale.value);
-    expect(lines[0]!.find(".live-kudos__dim").text()).toBe(t("replay.kudos.dim.damage"));
-    expect(lines[0]!.find(".live-kudos__value").text()).toBe(damage.value);
-    expect(lines[0]!.find(".live-kudos__avg").text()).toBe(
-      t("replay.kudos.avg", { avg: damage.avg }),
+    expect(chips[0]!.find(".live-kudos__dim").text()).toBe(t("replay.kudos.dim.damage"));
+    // The avg detail rides the chip's tooltip, never the visible text.
+    expect(chips[0]!.attributes("data-hint")).toBe(
+      `${t("replay.kudos.dim.damage")} ${damage.value} · ${t("replay.kudos.avg", { avg: damage.avg })}`,
     );
-    expect(lines[0]!.find(".live-kudos__ratio").text()).toBe("1.8×");
-    const frags = kudosFiguresOf(REVIEW.highlights[1]!, uiLocale.value);
-    expect(lines[1]!.find(".live-kudos__value").text()).toBe(frags.value);
-    expect(lines[1]!.find(".live-kudos__ratio").text()).toBe("2.5×");
+    expect(chips[0]!.find(".live-kudos__ratio").text()).toBe("1.8×");
+    expect(chips[1]!.find(".live-kudos__ratio").text()).toBe("2.5×");
 
     expect(wrapper.find(".live-kudos__ach-label").text()).toBe(t("replay.kudos.achievements"));
     expect(wrapper.findAll(".live-kudos__ach-chip").map((c) => c.text())).toEqual([
@@ -262,8 +261,9 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.loading"));
     expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(wrapper.findAll(".live-kudos__tip")).toHaveLength(1);
-    // No track data in this harness: the tip renders text-only, and the
-    // live region reads when + what kind (the grid cell needs real bounds).
+    // No track data in this harness: the tips render HEAD-ONLY (no map,
+    // no reserved blank square), and the live region reads when + what
+    // kind (the grid cell needs real bounds).
     expect(wrapper.find(".live-kudos__tipmap").exists()).toBe(false);
     expect(announcer(wrapper).text()).toContain(
       t("replay.report.cat_missedOpportunity"),
@@ -271,20 +271,19 @@ describe("LiveBattleKudos", () => {
   });
 
   it("shows the stats-unavailable note without inventing figures and keeps the AI block", () => {
-    const kudos = settled({
-      ...ENCOURAGE,
-      source: "default",
-      statsAvailable: false,
-      damage: 0,
-      frags: 0,
-    });
+    // The REAL watchdog fallback card (settled:false, statsAvailable:false,
+    // zero placeholders) — the exact shape a failed/silent replay parse
+    // produces, not a hand-made approximation of it.
+    const kudos = settled({ ...fallbackBattleReview(), source: "default" });
     kudos.aiStatus = "ready";
     kudos.aiSummary = aiSummaryOf({ wholeGame: null, coverage: 1 });
     const wrapper = mountCard();
     expect(wrapper.find(".live-kudos__summary").text()).toBe(
       t("replay.kudos.dataUnavailable"),
     );
-    expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__ratio-chip").exists()).toBe(false);
+    // No invented figures: no stat tiles at all, not even ~0 placeholders.
+    expect(wrapper.find(".live-kudos__stats").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ai-title").text()).toContain(t("replay.kudos.ai.title"));
     expect(announcer(wrapper).text()).toContain(t("replay.kudos.dataUnavailable"));
     expect(wrapper.text()).not.toContain("~0");
@@ -324,7 +323,7 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__lead").text()).toBe(
       t("replay.kudos.encourage.baseline"),
     );
-    expect(wrapper.find(".live-kudos__lines").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__ratio-chip").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ach").exists()).toBe(false);
     expect(wrapper.findAll(".live-kudos__stat")).toHaveLength(2);
     expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("100,000");
@@ -376,7 +375,11 @@ describe("LiveBattleKudos", () => {
 
     const damage = kudosFiguresOf(REVIEW.highlights[0]!, "fr-FR");
     expect(damage.value).not.toBe("180,000");
-    expect(wrapper.findAll(".live-kudos__value")[0]!.text()).toBe(damage.value);
+    // The raw value lives in the chip's tooltip (the visible headline is
+    // the ratio); the live region also carries it via the announcement.
+    expect(
+      wrapper.findAll(".live-kudos__ratio-chip")[0]!.attributes("data-hint"),
+    ).toContain(damage.value);
   });
 
   it("folds achievements past the fourth into an ellipsis", () => {
@@ -465,8 +468,8 @@ describe("LiveBattleKudos", () => {
     expect(tips[0]!.find(".live-kudos__tip-cat").text()).toBe(
       t("replay.report.cat_missedOpportunity"),
     );
-    // Without track data the maps stay away and no grid cell is claimed.
-    expect(wrapper.findAll(".live-kudos__tipmap")).toHaveLength(0);
+    // Without track data the three canvases stay blank and no grid cell
+    // is claimed — the painter never receives a fabricated geometry.
     expect(wrapper.find(".live-kudos__tip-pos").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ai-more").text()).toBe(
       t("replay.kudos.ai.more", { count: 2 }),
@@ -539,6 +542,7 @@ describe("LiveBattleKudos", () => {
 
     expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--stellar");
     expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.stellar"));
-    expect(wrapper.findAll(".live-kudos__lines")).toHaveLength(1);
+    // The stellar tier keeps its cleared-dimension chips on row 1.
+    expect(wrapper.findAll(".live-kudos__ratio-chip")).toHaveLength(1);
   });
 });

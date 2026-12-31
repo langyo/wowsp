@@ -318,6 +318,7 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
     model,
     phase,
     error,
+    arena,
     track,
     allyBuilds,
     allyBuildsBattle,

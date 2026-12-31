@@ -726,39 +726,70 @@ export function loadMapMinimapImage(
     // aims at the other one — even when the family is already png-locked.
     const firstExt = minimapEraExt(spaceId ?? undefined);
     if (!firstExt) return resolve(null); // unknown space — no art either era
+    // Per extension BOTH layers in order: the pack cache when wired, then
+    // the bundled same-origin asset. A pack that lags the repo's minimap
+    // set (or a map the pack dropped) must not blank a card the binary
+    // actually embeds — the bundled copy is the designed last resort.
+    const urlsFor = (ext: string): string[] => {
+      const urls: string[] = [];
+      const packUrl = resolveMapMinimapUrlForExt(spaceId ?? undefined, ext);
+      if (packUrl) urls.push(packUrl);
+      const clean = (spaceId ?? "").replace(/^spaces\//, "").toLowerCase();
+      const cased = minimapCasedByLower.get(clean);
+      if (cased) {
+        const bundled = `/models/maps/minimaps/${cased}${ext}`;
+        if (!urls.includes(bundled)) urls.push(bundled);
+      }
+      return urls;
+    };
     const attempt = (ext: string, retried: boolean): void => {
-      const url = resolveMapMinimapUrlForExt(spaceId ?? undefined, ext);
-      if (!url) return resolve(null);
-      const img = new Image();
-      img.onload = () => {
-        // The cross-era retry hit: the pack really holds .png — lock the
-        // family so later loads skip the doomed .webp miss.
-        if (retried && ext === ".png") minimapPackPng.value = true;
-        resolve(img);
-      };
-      img.onerror = () => {
-        if (!retried) {
-          // Retry the other extension WITHOUT flipping the family first —
-          // a transient miss (the pack mid-update) must resolve null for
-          // THIS map only, not 404 every later map's art too.
-          attempt(ext === ".png" ? ".webp" : ".png", true);
-        } else {
-          resolve(null);
+      const urls = urlsFor(ext);
+      if (urls.length === 0) return resolve(null);
+      // Whether this extension's chain opens with the PACK layer: when it
+      // does, a bundled .png hit must NOT flip the era lock (the pack may
+      // legitimately hold .webp while a bundled .png sibling exists).
+      const opensWithPack = !urls[0]!.startsWith("/models/maps/minimaps/");
+      let i = 0;
+      const tryNext = (): void => {
+        const url = urls[i++];
+        if (url == null) {
+          if (!retried) {
+            // Retry the other extension WITHOUT flipping the family first —
+            // a transient miss (the pack mid-update) must resolve null for
+            // THIS map only, not 404 every later map's art too.
+            return attempt(ext === ".png" ? ".webp" : ".png", true);
+          }
+          return resolve(null);
         }
+        // Whether THIS candidate is the pack layer (the bundled fallback
+        // must never flip the era lock — the repo ships .webp today).
+        const isPackUrl = !url.startsWith("/models/maps/minimaps/");
+        const img = new Image();
+        img.onload = () => {
+          // The cross-era retry hit a .png: lock the family so later
+          // loads skip the doomed .webp miss — EXCEPT when the pack is
+          // wired and the hit was its BUNDLED sibling (a bundled .png must
+          // not claim the pack era; the pack may hold .webp). Every other
+          // .png hit (dev, unwired deployments, the pack itself) locks.
+          if (retried && ext === ".png" && (!opensWithPack || isPackUrl)) minimapPackPng.value = true;
+          resolve(img);
+        };
+        img.onerror = tryNext;
+        // Canvas-clean load: in the packaged app the pack URL lives on a
+        // DIFFERENT origin (http://asset.localhost vs the webview's
+        // http://tauri.localhost), so a plain load cross-origin-taints every
+        // canvas the art lands on — the replay clip's GIF/WebP encoders
+        // (getImageData) and every share-shot toBlob then die with "The canvas
+        // has been tainted by cross-origin data" (2026-11-29 GIF-export
+        // report). The asset protocol answers every asset response with
+        // Access-Control-Allow-Origin: <window origin>, so the request
+        // succeeds and the decoded image stays origin-clean; the attribute
+        // is a no-op for the same-origin dev / embedded-copy URLs.
+        // It MUST precede src — the load's CORS mode is fixed when it starts.
+        img.crossOrigin = "anonymous";
+        img.src = url;
       };
-      // Canvas-clean load: in the packaged app the pack URL lives on a
-      // DIFFERENT origin (http://asset.localhost vs the webview's
-      // http://tauri.localhost), so a plain load cross-origin-taints every
-      // canvas the art lands on — the replay clip's GIF/WebP encoders
-      // (getImageData) and every share-shot toBlob then die with "The canvas
-      // has been tainted by cross-origin data" (2026-11-29 GIF-export
-      // report). The asset protocol answers every asset response with
-      // Access-Control-Allow-Origin: <window origin>, so the request
-      // succeeds and the decoded image stays origin-clean; the attribute
-      // is a no-op for the same-origin dev / embedded-copy URLs.
-      // It MUST precede src — the load's CORS mode is fixed when it starts.
-      img.crossOrigin = "anonymous";
-      img.src = url;
+      tryNext();
     };
     attempt(firstExt, false);
   });
@@ -775,15 +806,28 @@ export function resolveMapBoundsUrl(): string {
     : "/models/maps/minimaps.json";
 }
 
-/** Lazy-load `minimaps.json` (space id → world bounds). Missing file or
- *  parse failure yields an empty map — callers fall back to data bounds. */
+/** Lazy-load `minimaps.json` (space id → world bounds). BOTH layers are
+ *  tried in order — the pack cache when wired, then the bundled same-origin
+ *  copy — and a missing file or parse failure at every layer yields an
+ *  empty map: callers fall back to data bounds. */
 export function loadMapBounds(): Promise<Map<string, MapBounds>> {
   if (!_mapBoundsPromise) {
-    const url = resolveMapBoundsUrl();
-    _mapBoundsPromise = fetchModelResource(url)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((j) => new Map(Object.entries(j) as [string, MapBounds][]))
-      .catch(() => new Map<string, MapBounds>());
+    const urls = [resolveMapBoundsUrl()];
+    const bundled = "/models/maps/minimaps.json";
+    if (!urls.includes(bundled)) urls.push(bundled);
+    _mapBoundsPromise = (async () => {
+      for (const url of urls) {
+        try {
+          const r = await fetchModelResource(url);
+          if (r.ok) {
+            return new Map(Object.entries((await r.json()) as Record<string, MapBounds>));
+          }
+        } catch {
+          // try the next source
+        }
+      }
+      return new Map<string, MapBounds>();
+    })();
   }
   return _mapBoundsPromise;
 }

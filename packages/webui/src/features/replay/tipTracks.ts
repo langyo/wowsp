@@ -13,6 +13,7 @@
  */
 import type { ArenaPlayer, EntityTrajectory, PositionSample, StaticMoment } from "@/api";
 import type { MapBounds } from "@/features/holographic/modelLoader";
+import { shipTypeOf } from "@/utils/shipClass";
 
 /** How far back a plot looks, in battle seconds. */
 export const TIP_TRACK_WINDOW_S = 60;
@@ -31,24 +32,32 @@ export interface ReplayTrackSource {
   mapName?: string | null;
 }
 
-/** One ship's recent path, in world coordinates, ready to draw. */
+/** One ship's recent path, in world coordinates, ready to draw. Each
+ *  point carries the hull's yaw at that sample — the painter draws the
+ *  replay renderer's own class glyph rotated to the LAST point's yaw,
+ *  with a small bow arrow indicating the heading. */
 export interface TipTrack {
   entityId: number;
   /** "self" = the recorder (the marker anchor); "ally" / "enemy" split
    *  by the recorder's team; "unknown" when no roster side is derivable. */
   side: "self" | "ally" | "enemy" | "unknown";
-  points: { x: number; z: number }[];
+  /** Ship-class string for the replay renderer's glyph (shipTypeOf),
+   *  "" when the roster carries no shipParamsId (glyphClassOf falls
+   *  back to the cruiser shape, the same unknown-hull rule as the map). */
+  type: string;
+  points: { x: number; z: number; yaw: number }[];
 }
 
 /** One tip's drawable situation. */
 export interface TipPlot {
   /** The flagged battle second (the marker's clock). */
   t: number;
-  /** The own ship's position at `t` — the problem location marker. */
-  marker: { x: number; z: number } | null;
+  /** The own ship's position AND heading at `t` — the problem location
+   *  marker (the bow arrow doubles as the heading indicator). */
+  marker: { x: number; z: number; yaw: number } | null;
   /** The nearest-enemy snapshot's position at `t`, when that ship is in
    *  the track data — the small secondary marker. */
-  enemyMarker: { x: number; z: number } | null;
+  enemyMarker: { x: number; z: number; yaw: number } | null;
   tracks: TipTrack[];
   /** The viewport the plot was fitted to: the REAL map rectangle when
    *  `bounds` knows this map, otherwise the window points' own box. */
@@ -101,11 +110,11 @@ function fittedView(points: { x: number; z: number }[]): MapBounds {
 
 /** Sample a trajectory's position at `t`: the last sample at or before
  *  the moment. Null when the entity has no sample yet. */
-function positionAt(samples: PositionSample[], t: number): { x: number; z: number } | null {
-  let found: { x: number; z: number } | null = null;
+function positionAt(samples: PositionSample[], t: number): { x: number; z: number; yaw: number } | null {
+  let found: { x: number; z: number; yaw: number } | null = null;
   for (const s of samples) {
     if (s.time > t) break;
-    found = { x: s.x, z: s.z };
+    found = { x: s.x, z: s.z, yaw: s.yaw };
   }
   return found;
 }
@@ -123,6 +132,7 @@ export function tipTrackPlots(
   // Roster side table: the arena broadcast is authoritative (it also
   // carries isSelf).
   const sideByEntity = new Map<number, TipTrack["side"]>();
+  const typeByEntity = new Map<number, string>();
   let selfTeam: number | null = source.selfTeam ?? null;
   for (const p of source.arenaPlayers ?? []) {
     if (p.isSelf && selfTeam == null) selfTeam = p.teamId;
@@ -139,8 +149,12 @@ export function tipTrackPlots(
         ? "self"
         : selfTeam == null ? "unknown"
         : p.teamId === selfTeam ? "ally"
-        : "enemy";
+    : "enemy";
     sideByEntity.set(p.entityId, side);
+    // The replay renderer's class glyph needs the hull-class string
+    // (shipTypeOf over the broadcast's shipParamsId; "" = cruiser
+    // fallback, the map's own unknown-hull rule).
+    typeByEntity.set(p.entityId, shipTypeOf(p.shipParamsId ?? -1));
   }
 
   return tips.map((tip) => {
@@ -164,13 +178,13 @@ export function tipTrackPlots(
       if (tr.deathTime != null && tr.deathTime <= from) continue;
       // Streams without the broadcast (none in practice) stay neutral.
       const side: TipTrack["side"] = sideByEntity.get(tr.entityId) ?? "unknown";
-      const pts: { x: number; z: number }[] = [];
+      const pts: { x: number; z: number; yaw: number }[] = [];
       for (const s of tr.samples) {
         if (s.time < from) continue;
         if (s.time > tip.t) break;
         // Sunk mid-window: the track ends at the wreck, never past it.
         if (tr.deathTime != null && s.time > tr.deathTime) break;
-        pts.push({ x: s.x, z: s.z });
+        pts.push({ x: s.x, z: s.z, yaw: s.yaw });
       }
       if (pts.length === 0) continue;
       windowPoints.push(...pts);
@@ -182,7 +196,12 @@ export function tipTrackPlots(
         stride === 1
           ? pts
           : pts.filter((_, i) => i % stride === 0 || i === pts.length - 1);
-      tracks.push({ entityId: tr.entityId, side: finalSide, points: drawn });
+      tracks.push({
+        entityId: tr.entityId,
+        side: finalSide,
+        type: typeByEntity.get(tr.entityId) ?? "",
+        points: drawn,
+      });
       if (finalSide === "self") marker = positionAt(tr.samples, tip.t);
       if (enemyId != null && tr.entityId === enemyId) {
         enemyMarker = positionAt(tr.samples, tip.t);
