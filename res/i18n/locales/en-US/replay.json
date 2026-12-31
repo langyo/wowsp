@@ -371,7 +371,6 @@
     "summary": "This battle: {damage} damage · {frags} ships sunk",
     "encourage": {
       "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle.",
-      "ai": "Some moments didn't come together this time. Don't be discouraged — try the review notes below next battle.",
       "default": "That one's done. Take a breath, reset, and go again next battle."
     },
     "ai": {

@@ -288,7 +288,7 @@ describe("LiveBattleKudos", () => {
   });
 
   it("floors AI percentages with decimal semantics and floors tip rates too", async () => {
-    const kudos = settled({ ...ENCOURAGE, source: "ai" });
+    const kudos = settled({ ...ENCOURAGE, source: "default" });
     kudos.aiStatus = "ready";
     kudos.aiSummary = aiSummaryOf({
       wholeGame: 0.29,
@@ -328,7 +328,7 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("100,000");
   });
 
-  it.each(["baseline", "ai", "default"] as ReviewSource[])(
+  it.each(["baseline", "default"] as ReviewSource[])(
     "picks the %s encouragement line",
     (source) => {
       settled({ ...ENCOURAGE, source });

@@ -30,13 +30,13 @@ export const POOLS: Record<string, string[]> = {
   "praise:stellar": ["pig-like-cloud"],
   "praise:great": ["pig-like-cloud"],
   "praise:good": ["pig-like-cloud"],
-  "praise:ai": ["pig-like-cloud"],
   // Encouragement speaks as the app's OWN piggy mascot (pig-mascot.webp,
   // a copy of logo.webp): the community memes that fit a comforting tone
   // could not be background-removed cleanly, and the mascot is the one
-  // pig whose comfort reads as the app speaking.
+  // pig whose comfort reads as the app speaking. Non-baseline battles take
+  // the neutral default voice — the AI score is informational, never a tone
+  // signal (models trained on random-battle play misjudge PvE families).
   "encourage:baseline": ["pig-mascot"],
-  "encourage:ai": ["pig-mascot"],
   "encourage:default": ["pig-mascot"],
 };
 
@@ -51,15 +51,12 @@ export function piggyHash(text: string): number {
   return h >>> 0;
 }
 
-/** The pool key a card state maps to. Praise cards split per tier unless
- *  their praise came from the AI bar (one shared pool); encouragement cards
- *  split by the voice's evidence source. */
+/** The pool key a card state maps to. Praise cards split per tier;
+ *  encouragement cards split by the voice's evidence source. */
 export function piggyPoolKey(slot: PiggySlot): string {
   if (slot.kind === "loading") return "loading";
   const { tone, tier, source } = slot.review;
-  if (tone === "praise") {
-    return source === "ai" ? "praise:ai" : `praise:${tier}`;
-  }
+  if (tone === "praise") return `praise:${tier}`;
   return `encourage:${source}`;
 }
 

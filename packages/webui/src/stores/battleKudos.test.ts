@@ -550,7 +550,7 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toEqual({
       tone: "encourage",
       tier: "encourage",
-      source: "ai",
+      source: "default",
       highlights: [],
       achievements: [],
       damage: 180_000,
@@ -670,7 +670,7 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toEqual({
       tone: "encourage",
       tier: "encourage",
-      source: "ai",
+      source: "default",
       highlights: [],
       achievements: [],
       damage: 180_000,
@@ -680,7 +680,7 @@ describe("battleKudos store", () => {
     });
   });
 
-  it("uses the AI whole-game score outside the baseline modes and exposes tip moments", async () => {
+  it("keeps the neutral voice outside the baseline modes while exposing AI tip moments", async () => {
     decisionStaticReport.mockResolvedValue(
       aiReport({
         wholeGame: 0.78,
@@ -701,10 +701,11 @@ describe("battleKudos store", () => {
     kudos.settle("pve.wowsreplay", ARENA);
     await flush();
 
+    // The AI score is informational only — it never promotes the tone.
     expect(kudos.verdict).toEqual({
-      tone: "praise",
-      tier: "great",
-      source: "ai",
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
       highlights: [],
       achievements: [],
       damage: 90_000,
@@ -731,7 +732,7 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toMatchObject({
       tone: "encourage",
       tier: "encourage",
-      source: "ai",
+      source: "default",
       damage: 70_000,
       frags: 0,
     });
@@ -821,7 +822,9 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(kudos.aiStatus).toBe("ready");
       expect(kudos.aiSummary?.wholeGame).toBe(0.8);
-      expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "great", source: "ai" });
+      // The AI score is informational: it lands in the summary but never
+      // picks the tone.
+      expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
     } finally {
       vi.useRealTimers();
     }
@@ -885,10 +888,12 @@ describe("battleKudos store", () => {
 
     expect(readReplayPositions).toHaveBeenCalledTimes(1);
     expect(decisionStaticReport).toHaveBeenCalledTimes(1);
+    // No baseline was armed for this battle, so the review is the neutral
+    // default voice — the AI score never picks the tone.
     expect(kudos.verdict).toMatchObject({
-      tone: "praise",
-      tier: "good",
-      source: "ai",
+      tone: "encourage",
+      tier: "encourage",
+      source: "default",
       damage: 100_000,
       frags: 1,
     });
@@ -907,7 +912,7 @@ describe("battleKudos store", () => {
     expect(kudos.verdict).toMatchObject({
       tone: "encourage",
       tier: "encourage",
-      source: "ai",
+      source: "default",
       settled: false,
     });
     expect(kudos.verdict?.statsAvailable).toBeUndefined();
@@ -929,7 +934,7 @@ describe("battleKudos store", () => {
       expect(kudos.verdict).toMatchObject({
         tone: "encourage",
         tier: "encourage",
-        source: "ai",
+        source: "default",
         settled: false,
         statsAvailable: false,
         damage: 0,
@@ -976,7 +981,9 @@ describe("battleKudos store", () => {
 
       ai.resolve(aiReport({ wholeGame: 0.9, coverage: 1 }));
       await vi.advanceTimersByTimeAsync(0);
-      expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "stellar", source: "ai" });
+      // The late AI evidence lands in the summary for display, but the
+      // verdict stays the neutral default (no baseline was armed).
+      expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
       kudos.reset();
     } finally {
       vi.useRealTimers();
@@ -1003,7 +1010,8 @@ describe("battleKudos store", () => {
     secondAi.resolve(aiReport({ wholeGame: 0.6, coverage: 1 }));
     await flush();
     expect(kudos.aiSummary?.wholeGame).toBe(0.6);
-    expect(kudos.verdict).toMatchObject({ tone: "praise", tier: "good", source: "ai" });
+    // The AI evidence is display-only: it never flips the neutral voice.
+    expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
   });
 
   it("does not reuse the previous battle's model when the settle arena has no dateTime", async () => {
@@ -1026,7 +1034,7 @@ describe("battleKudos store", () => {
       expect(kudos.verdict).toMatchObject({
         tone: "encourage",
         tier: "encourage",
-        source: "ai",
+        source: "default",
         settled: false,
         statsAvailable: false,
         damage: 0,
@@ -1059,7 +1067,7 @@ describe("battleKudos store", () => {
       expect(kudos.verdict).toMatchObject({
         tone: "encourage",
         tier: "encourage",
-        source: "ai",
+        source: "default",
         settled: false,
         statsAvailable: false,
         damage: 0,

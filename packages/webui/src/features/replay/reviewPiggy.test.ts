@@ -32,14 +32,14 @@ describe("piggyPoolKey", () => {
   it("maps praise tiers to per-tier pools", () => {
     for (const tier of ["good", "great", "stellar"] as const) {
       expect(piggyPoolKey({ kind: "review", review: review({ tier }) })).toBe(`praise:${tier}`);
+      expect(piggyPoolKey({ kind: "review", review: review({ tier, source: "baseline" }) })).toBe(
+        `praise:${tier}`,
+      );
     }
   });
 
-  it("routes AI-sourced praise and every encouragement to voice pools", () => {
-    expect(
-      piggyPoolKey({ kind: "review", review: review({ source: "ai" }) }),
-    ).toBe("praise:ai");
-    for (const source of ["baseline", "ai", "default"] as const) {
+  it("routes every encouragement to its voice pool", () => {
+    for (const source of ["baseline", "default"] as const) {
       expect(
         piggyPoolKey({ kind: "review", review: review({ tone: "encourage", tier: "encourage", source }) }),
       ).toBe(`encourage:${source}`);
@@ -71,7 +71,7 @@ describe("piggyFor", () => {
   });
 
   it("picks the app mascot for every encouragement voice", () => {
-    for (const source of ["baseline", "ai", "default"] as const) {
+    for (const source of ["baseline", "default"] as const) {
       const slot: PiggySlot = {
         kind: "review",
         review: review({ tone: "encourage", tier: "encourage", source }),
