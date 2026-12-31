@@ -219,17 +219,8 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
       })
       .catch(() => {
         /* a refused lookup leaves this battle without a baseline; the
-         * card still evaluates from the settled result and AI evidence */
+         * card still evaluates from the settled result */
       });
-  }
-
-  /** Judge the settled battle against whatever evidence is on hand. Runs
-   *  whenever the self feed's phase or model changes, whenever the baseline
-   *  lands and once the settled parse settles — the halves arrive in either
-   *  order. `settle()` put the feed on the settled battle before asking it
-   *  to parse, so the final model it reaches belongs to that same battle. */
-  function aiEvidence(): AiReviewSummary | null {
-    return aiStatus.value === "ready" ? aiSummary.value : null;
   }
 
   /** Judge the settled battle against whatever evidence is on hand. Runs
@@ -237,7 +228,8 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
    *  baseline lands, when the AI pass completes, and once the settled parse
    *  settles — the halves arrive in either order. `settle()` put the self
    *  feed on the settled battle before asking it to parse, so the final model
-   *  it reaches belongs to that same battle. */
+   *  it reaches belongs to that same battle. The AI evidence never colors
+   *  the verdict — it is display-only (score + tips). */
   function evaluate(): void {
     if (!settledPath.value) return;
     // A fallback verdict may already be on screen (parse failed or the base
@@ -245,8 +237,8 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     // loading card only judges once the settled parse reaches phase final.
     if (self.phase !== "final" && !verdict.value) return;
     verdict.value = self.model
-      ? evaluateBattleReview(self.model, baseline.value, aiEvidence())
-      : fallbackBattleReview(aiEvidence());
+      ? evaluateBattleReview(self.model, baseline.value)
+      : fallbackBattleReview();
     clearBaseTimer();
   }
 
@@ -256,8 +248,8 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     if (seq !== reviewEpoch || !settledPath.value || verdict.value) return;
     clearBaseTimer();
     verdict.value = self.model
-      ? evaluateBattleReview(self.model, baseline.value, aiEvidence())
-      : fallbackBattleReview(aiEvidence());
+      ? evaluateBattleReview(self.model, baseline.value)
+      : fallbackBattleReview();
   }
 
   watch([() => self.phase, () => self.model, () => baseline.value], evaluate);

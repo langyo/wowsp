@@ -2,8 +2,8 @@
  * Post-battle review evaluation (赛后评价) — the pure decision layer behind
  * the /live page's bottom dock card (LiveBattleKudos). Every settled battle
  * gets a `BattleReview`: praise when it cleared the player's OWN pre-battle
- * average (random/ranked) or the AI whole-game bar (other modes), otherwise
- * a supportive encouragement — never a bad grade and never silence. The
+ * average (random/ranked), otherwise a supportive encouragement — never a
+ * bad grade and never silence. The
  * original praise-only `evaluateBattleKudos` remains underneath; the v1
  * highlight rules, tier rules and achievement fold are unchanged (see
  * docs/en/designs/battle-kudos.md).
@@ -18,8 +18,7 @@
  *    BattleResults figures (features/replay/liveSelfStats);
  *  - a `KudosBaseline` frozen BEFORE the battle ended, off the player's
  *    career counters on that ship in the battle's own battle type (one
- *    `KudosBaseline` read — the backend picks the documents);
- *  - the local AI whole-game agreement score (features/replay/reviewAi).
+ *    `KudosBaseline` read — the backend picks the documents).
  */
 import type { ShipModeCareerRow } from "@/api";
 import { foldAchievementNames } from "./achievementFold";
@@ -28,7 +27,7 @@ import type { SelfStatsModel } from "./liveSelfStats";
 /** The battle types that carry an own career baseline, named as
  *  `lookupPlayerShipModeStats` takes them: random battles ("pvp") and ranked.
  *  Every other mode (co-op, operations, brawls, events, training rooms) has
- *  no matching career bucket and is evaluated from the AI score instead. */
+ *  no matching career bucket and takes the neutral supportive voice. */
 export type KudosMode = "pvp" | "ranked";
 
 /** Pre-battle career averages on one ship, in one mode bucket. */
@@ -46,18 +45,19 @@ export type KudosDim = "damage" | "frags";
 export type KudosTier = "good" | "great" | "stellar";
 
 /** The card's voice. `praise` marks a battle that cleared the player's own
- *  usual level (or the AI decision bar where no own baseline exists);
- *  `encourage` is the supportive voice for every other settled battle — the
- *  card always appears for a settled battle and never grades it as a loss. */
+ *  usual level; `encourage` is the supportive voice for every other settled
+ *  battle — the card always appears for a settled battle and never grades it
+ *  as a loss. */
 export type ReviewTone = "praise" | "encourage";
 
 /** The displayed tier: a praise tier, or the single encouragement tier. */
 export type ReviewTier = KudosTier | "encourage";
 
-/** Which evidence chose the tone: the player's own pre-battle average, the
- *  AI whole-game score (used only when no own baseline exists), or neither
- *  (the neutral supportive fallback). */
-export type ReviewSource = "baseline" | "ai" | "default";
+/** Which evidence chose the tone: the player's own pre-battle average (the
+ *  only grounded praise/encouragement signal), or neither — the neutral
+ *  supportive fallback used for non-baseline battles. The AI score is
+ *  display-only and never picks the voice. */
+export type ReviewSource = "baseline" | "default";
 
 /** One dimension that cleared the player's usual level. */
 export interface KudosHighlight {
@@ -114,18 +114,6 @@ export const KUDOS_GREAT_RATIO = 1.5;
 /** The `stellar` tier's ratio mark. */
 export const KUDOS_STELLAR_RATIO = 2;
 
-/** The AI whole-game agreement bar used for the tone ONLY when the player
- *  has no own baseline for this battle type. It is a supportive heuristic,
- *  not a player rating: the report itself calls the score an AI model
- *  agreement, and the card prints the score beside the tone. */
-export const REVIEW_AI_GOOD_SCORE = 0.6;
-export const REVIEW_AI_GREAT_SCORE = 0.75;
-export const REVIEW_AI_STELLAR_SCORE = 0.85;
-/** The minimum recorder observation coverage before the AI score may choose
- *  the tone; below it the card uses the neutral supportive voice and only
- *  shows the tips that were observed. */
-export const REVIEW_AI_MIN_COVERAGE = 0.25;
-
 /** Achievement grades that earn a line on the card: the game's combat
  *  achievements (heroic) and its honorable mentions. Battle medals,
  *  service badges and squad ribbons stay on the full self report. */
@@ -174,14 +162,6 @@ export function kudosTierOf(ratio: number): KudosTier {
   if (ratio >= KUDOS_STELLAR_RATIO) return "stellar";
   if (ratio >= KUDOS_GREAT_RATIO) return "great";
   return "good";
-}
-
-/** The praise tier of an AI whole-game score, or null below the good bar. */
-export function aiReviewTierOf(score: number): KudosTier | null {
-  if (score >= REVIEW_AI_STELLAR_SCORE) return "stellar";
-  if (score >= REVIEW_AI_GREAT_SCORE) return "great";
-  if (score >= REVIEW_AI_GOOD_SCORE) return "good";
-  return null;
 }
 
 /** The battle's notable achievements, duplicates folded into `name ×n` —
@@ -245,15 +225,6 @@ export function evaluateBattleKudos(
   };
 }
 
-/** The AI evidence the review tone may read. `wholeGame` is null for ships
- *  the fire model does not cover (carriers / submarines): their movement-only
- *  score is not a whole-battle verdict, the same rule postBattleAiScore
- *  applies. */
-export interface ReviewAiEvidence {
-  wholeGame: number | null;
-  coverage: number;
-}
-
 /** Evaluate one finished battle for the /live card — every decoded model
  *  yields a review, never null (a model without a merged BattleResults is
  *  still a review, marked `settled: false`, never a baseline verdict). The
@@ -263,10 +234,8 @@ export interface ReviewAiEvidence {
  *      the strongest ratio (the original kudos contract);
  *   2. a valid baseline that was NOT cleared → encouragement (never a bad
  *      grade), with the battle's figures still shown;
- *   3. no baseline (other battle types, missing career data, or an unjoined
- *      result) → AI whole-game score when the recorder was covered enough:
- *      at/above the good bar it praises, below it it encourages;
- *   4. no usable evidence at all → the neutral supportive fallback.
+ *   3. no usable baseline or no settled self row → the neutral supportive
+ *      fallback.
  *
  * Praise via the baseline still requires the server-settled self row; a
  * result whose recorder row failed to join is never praised as a beat over
@@ -274,11 +243,18 @@ export interface ReviewAiEvidence {
  * the card never renders empty. A model decoded without a final results
  * payload is still reviewed (estimated figures, no baseline verdict) — the
  * card must never hang in its loading state waiting for a final row that
- * will never arrive. */
+ * will never arrive.
+ *
+ * The AI whole-game score is deliberately NOT a tone signal anywhere: it
+ * measures agreement with model-expected decisions, not performance, and
+ * the decision models are trained on human random-battle play — in PvE
+ * families (asymmetric included) a low agreement is the model's blind spot,
+ * not the player's fault. A 199k-damage PvE game must never read as
+ * "keep going" because a PvP-trained model disagreed with the routing.
+ * The score stays on the card as informational context beside the tips. */
 export function evaluateBattleReview(
   model: SelfStatsModel,
   baseline: KudosBaseline | null,
-  ai: ReviewAiEvidence | null,
 ): BattleReview {
   const achievements = kudosAchievementsOf(model);
   const settled = model.final?.selfSettled ?? false;
@@ -305,22 +281,14 @@ export function evaluateBattleReview(
     return { ...base, tone: "encourage", tier: "encourage", source: "baseline" };
   }
 
-  if (ai && ai.wholeGame != null && ai.coverage >= REVIEW_AI_MIN_COVERAGE) {
-    const tier = aiReviewTierOf(ai.wholeGame);
-    if (tier) {
-      return { ...base, tone: "praise", tier, source: "ai" };
-    }
-    return { ...base, tone: "encourage", tier: "encourage", source: "ai" };
-  }
-
   return { ...base, tone: "encourage", tier: "encourage", source: "default" };
 }
 
 /** The no-model fallback when neither the replay parse produced a model nor
- *  the watchdog received one: the card still appears and still gives a
- *  supportive/AI-toned review, with no invented battle figures. */
-export function fallbackBattleReview(ai: ReviewAiEvidence | null): BattleReview {
-  const base: BattleReview = {
+ *  the watchdog received one: the card still appears with the neutral
+ *  supportive review and no invented battle figures. */
+export function fallbackBattleReview(): BattleReview {
+  return {
     tone: "encourage",
     tier: "encourage",
     source: "default",
@@ -332,13 +300,6 @@ export function fallbackBattleReview(ai: ReviewAiEvidence | null): BattleReview 
     settled: false,
     statsAvailable: false,
   };
-  if (ai && ai.wholeGame != null && ai.coverage >= REVIEW_AI_MIN_COVERAGE) {
-    const tier = aiReviewTierOf(ai.wholeGame);
-    return tier
-      ? { ...base, tone: "praise", tier, source: "ai" }
-      : { ...base, tone: "encourage", tier: "encourage", source: "ai" };
-  }
-  return base;
 }
 
 /** The printed ratio ("1.8×"), floored to one decimal below ten and to a
@@ -365,3 +326,4 @@ export function kudosFiguresOf(
       : whole(h.avg);
   return { value: whole(h.value), avg };
 }
+

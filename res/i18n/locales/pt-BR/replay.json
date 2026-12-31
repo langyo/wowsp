@@ -371,7 +371,6 @@
     "summary": "Nesta batalha: {damage} de dano · {frags} navios afundados",
     "encourage": {
       "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha.",
-      "ai": "Algumas coisas não encaixaram desta vez. Não desanime: teste as notas abaixo na próxima batalha.",
       "default": "A batalha acabou. Respire, reajuste o foco e vá para a próxima."
     },
     "ai": {

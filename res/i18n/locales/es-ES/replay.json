@@ -371,7 +371,6 @@
     "summary": "Esta batalla: {damage} de daño · {frags} barcos hundidos",
     "encourage": {
       "baseline": "Esta vez no superaste tu propia media. No te desanimes: recupera el ritmo en la próxima batalla.",
-      "ai": "Algunas cosas no salieron redondas. No te desanimes: prueba las notas de abajo en la próxima batalla.",
       "default": "La batalla ya terminó. Respira, vuelve a concentrarte y a por la siguiente."
     },
     "ai": {

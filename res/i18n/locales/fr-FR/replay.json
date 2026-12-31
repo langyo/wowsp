@@ -371,7 +371,6 @@
     "summary": "Cette bataille : {damage} dégâts · {frags} navires coulés",
     "encourage": {
       "baseline": "Cette fois tu n'as pas dépassé ta propre moyenne. Ne te décourage pas : retrouve ton rythme à la prochaine bataille.",
-      "ai": "Certaines choses n'ont pas collé cette fois. Ne te décourage pas : essaie les conseils ci-dessous à la prochaine bataille.",
       "default": "La bataille est terminée. Respire, remets-toi dans le bain et repars pour la suivante."
     },
     "ai": {

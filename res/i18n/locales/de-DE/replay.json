@@ -371,7 +371,6 @@
     "summary": "Diese Partie: {damage} Schaden · {frags} versenkte Schiffe",
     "encourage": {
       "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder.",
-      "ai": "Diesmal lief nicht alles rund. Lass dich nicht entmutigen – probiere die Hinweise unten in der nächsten Partie aus.",
       "default": "Die Partie ist vorbei. Durchatmen, neu sortieren und in der nächsten Partie wieder angreifen."
     },
     "ai": {

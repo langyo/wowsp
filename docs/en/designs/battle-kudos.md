@@ -34,8 +34,8 @@ makes the card appear after EVERY settled battle:
    When there is no evidence, no tip is invented.
 
 Random battles and ranked still compare against the player's OWN career
-average first; every other mode has no matching career bucket, so the local
-AI whole-game agreement picks the voice and is printed on the card.
+average first; every other mode has no matching career bucket, so the card
+falls back to the neutral supportive voice there (see 2.2).
 
 ## 2. Evaluation rules
 
@@ -64,28 +64,26 @@ counters, ranked its three ranked splits combined.
 
 ### 2.2 Without a personal baseline (other modes, baseline failure, or unavailable)
 
-Use the local decision model's whole-game agreement `wholeGame` (0–1, the
-fire + movement combination; see the AI models docs).
+The review takes the NEUTRAL supportive voice (source `default`) — and the
+AI whole-game agreement score is deliberately NEVER a tone signal anywhere:
 
-- The AI score may choose the voice only when the fire model covers the ship
-  (`fireApplicable`: a carrier/submarine's movement-only score is not a
-  whole-battle verdict) AND observation coverage `coverage` ≥ **0.25**.
-- Agreement ≥ 0.60 / 0.75 / 0.85 → `praise` at `good` / `great` /
-  `stellar` (source `ai`).
-- Agreement below 0.60 → `encourage` (source `ai`).
-- AI score unavailable (coverage too low, hull not applicable, model pack
-  missing, or report not returned) → `encourage` (source `default`) with the
-  neutral supportive line.
+- It measures agreement with model-expected decisions, not performance.
+  A 199k-damage PvE game must not read as "keep going" just because the
+  PvP-trained models disagree with PvE routing; the models have blind spots
+  in every mode the training corpus does not cover (asymmetric, co-op,
+  operations, brawls).
+- The score stays on the card as informational context beside the tips
+  ("AI agreement {score}% · data coverage {coverage}%"), with the standing
+  note that it is not a verdict and not a long-term player rating.
 
-These thresholds are a supportive presentation heuristic, not a long-term
-player rating; the card prints "AI agreement {score}% · data coverage
-{coverage}%".
+The AI evidence still drives the tips block; only the praise/encouragement
+voice is off-limits to it.
 
 ### 2.3 Achievements never decide the tone alone
 
 The battle's heroic and honorable **achievements** are listed as supporting
 lines, but they never flip the voice on their own: only the baseline
-comparison or AI whole-game agreement chooses praise vs encouragement. The
+comparison (for random/ranked) chooses praise vs encouragement. The
 detonation medal (`PCH019_Detonated`) is excluded — it is issued to the ship
 that blew up and does not belong on an encouragement card.
 
@@ -141,8 +139,8 @@ Per-battle cost:
   place (the PostBattlePanel pattern).
 - The base parse has a 10 second watchdog and also listens to the self feed's
   error: a failed or silent replay parse ends the loading face with the basic
-  review built from whatever evidence exists (AI evidence may still set the
-  tone); with no self figures the card prints the stats-unavailable note and
+  review built from whatever evidence exists; with no self figures the card
+  prints the stats-unavailable note and
   keeps the AI section. A result decoded without BattleResults is itself a
   review with `settled: false` and estimated figures, never waiting forever.
 - A missing model pack (`ai-models-missing:`) shows the install hint; a
