@@ -358,6 +358,7 @@
       "great": "Gran partida",
       "stellar": "Partida memorable",
       "encourage": "A por la siguiente",
+      "neutral": "Informe de batalla",
       "loading": "Analizando esta batalla…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "Barcos hundidos"
     },
     "avg": "tu media {avg}",
-    "baselineHint": "Comparado con tu propia media previa a la batalla en este barco y modo cuando exista; si no, la coincidencia de la IA local marca el tono. Los avisos de IA son orientativos y solo se comparan tus datos.",
+    "baselineHint": "Comparado con tu propio historial en este barco y en este modo (al menos 10 batallas). Si hay poco historial, solo se muestran los datos, sin valoración. Los avisos de IA son orientativos y nunca forman parte de la valoración; solo se te compara con tu propio historial.",
+    "historyHint": "Tu historial (este modo · este barco, {battles} batallas): daño medio {damage} · barcos hundidos de media {frags} · PR medio {pr}",
+    "historyHintNoPr": "Tu historial (este modo · este barco, {battles} batallas): daño medio {damage} · barcos hundidos de media {frags}",
     "achievements": "Logros obtenidos",
     "loadingHint": "Leyendo el resultado y generando el análisis de IA; un momento.",
     "summary": "Esta batalla: {damage} de daño · {frags} barcos hundidos",
     "encourage": {
-      "baseline": "Esta vez no superaste tu propia media. No te desanimes: recupera el ritmo en la próxima batalla.",
-      "default": "La batalla ya terminó. Respira, vuelve a concentrarte y a por la siguiente."
+      "baseline": "Esta vez no superaste tu propia media. No te desanimes: recupera el ritmo en la próxima batalla."
+    },
+    "neutral": {
+      "lead": "Aún no hay suficiente historial para este barco en este modo: mostramos los datos sin valoración."
     },
     "ai": {
       "title": "Revisión de fallos por IA",

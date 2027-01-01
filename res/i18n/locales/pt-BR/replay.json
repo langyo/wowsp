@@ -358,6 +358,7 @@
       "great": "Grande partida",
       "stellar": "Partida memorável",
       "encourage": "Bola pra frente",
+      "neutral": "Relatório da batalha",
       "loading": "Revisando esta batalha…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "Navios afundados"
     },
     "avg": "sua média {avg}",
-    "baselineHint": "Comparado com a sua própria média antes da batalha neste navio e modo quando disponível; caso contrário, a concordância da IA local define o tom. As dicas de IA são referência, apenas o seu histórico.",
+    "baselineHint": "Comparado com o seu próprio histórico neste navio e neste modo (pelo menos 10 batalhas). Quando há pouco histórico, só mostramos os números, sem avaliação. As dicas de IA são apenas referência e nunca entram na avaliação; a comparação é só com o seu próprio histórico.",
+    "historyHint": "Seu histórico (este modo · este navio, {battles} batalhas): dano médio {damage} · navios afundados em média {frags} · PR médio {pr}",
+    "historyHintNoPr": "Seu histórico (este modo · este navio, {battles} batalhas): dano médio {damage} · navios afundados em média {frags}",
     "achievements": "Conquistas obtidas",
     "loadingHint": "Lendo o resultado e gerando a revisão da IA — um instante.",
     "summary": "Nesta batalha: {damage} de dano · {frags} navios afundados",
     "encourage": {
-      "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha.",
-      "default": "A batalha acabou. Respire, reajuste o foco e vá para a próxima."
+      "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha."
+    },
+    "neutral": {
+      "lead": "Ainda não há histórico suficiente deste navio neste modo — mostramos os números sem avaliação."
     },
     "ai": {
       "title": "Revisão de erros da IA",
