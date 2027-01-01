@@ -98,9 +98,7 @@
     "wowscoreRole": "ゲームデータモデル（vendored）",
     "hikariRole": "UI コンポーネントライブラリ",
     "devtoolsRole": "エージェント規律インフラ（ワークスペース規約とツールチェーン）",
-    "shittimRole": "フロントエンド外装とビルド基盤",
-    "piggyRole": "戦闘後レビューのぶたさんスタンプ",
-    "piggyNote": "コミュニティ投稿のぶたさん画像（背景削除済み）。著作権は各作者に帰属します。"
+    "shittimRole": "フロントエンド外装とビルド基盤"
   },
   "sponsor": {
     "cardName": "afdian · langyo",

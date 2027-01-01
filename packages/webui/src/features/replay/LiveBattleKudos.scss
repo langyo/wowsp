@@ -46,9 +46,6 @@
     position: relative;
     display: flex;
     align-items: center;
-    /* Roomier piggy-to-text separation: the sticker reads as a poster on
-     *  its own, not as the text block's icon. */
-    gap: 1.35rem;
     /* The card spans the dock row's FULL content width — the dock's left
        and right insets already match the panels' body insets, so the card
        reads as part of the page, not a floating pill. */
@@ -61,16 +58,6 @@
     /* The recipe's hairline is the generic surface edge; the tier accent
        takes the border colour instead. */
     border-color: rgb(var(--kudos-accent) / 40%);
-  }
-
-  /* The battle's representative piggy — anchored at the card's left edge,
-     sized to set the card's visual height, never a drag source. */
-  &__piggy {
-    flex-shrink: 0;
-    width: 7.5rem;
-    align-self: center;
-    user-select: none;
-    -webkit-user-drag: none;
   }
 
   &--good &__card {
@@ -233,11 +220,9 @@
     margin: 0;
   }
 
-  &__ai-notice {
-    font-size: var(--text-xs);
-  }
-
   &__tips {
+    position: relative;
+    z-index: 1;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -252,6 +237,92 @@
     }
   }
 
+  /* The tips block wrapper: maps + leader lines + the keyframe axis, one
+   *  relative box so the overlay SVG can span the maps AND the lane. The
+   *  axis is the AI report's editor-style timeline at card scale — same
+   *  ruler + keyframe-diamond grammar, colors from the app theme. */
+  &__tipwrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    width: 100%;
+  }
+
+  &__tiplines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  &__tipline {
+    stroke-width: 1;
+    stroke-opacity: 0.55;
+
+    &.tone-bad { stroke: rgb(var(--color-error)); }
+    &.tone-warn { stroke: rgb(var(--color-warning)); }
+    &.tone-ok { stroke: rgb(var(--color-info)); }
+    &.tone-good { stroke: rgb(var(--color-success)); }
+  }
+
+  &__axis {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 0.45rem;
+    max-width: 42rem;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  &__axis-ruler {
+    position: relative;
+    height: 1.05rem;
+  }
+
+  &__axis-tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    color: rgb(var(--color-muted));
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  &__axis-lane {
+    position: relative;
+    height: 0.7rem;
+
+    /* The lane hairline. */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 50% 0 auto;
+      border-top: 1px solid rgb(var(--color-border) / 60%);
+    }
+  }
+
+  &__axis-key {
+    position: absolute;
+    top: 50%;
+    width: 0.45rem;
+    height: 0.45rem;
+    /* The keyframe diamond: the rotated square the AI report's lane uses. */
+    transform: translate(-50%, -50%) rotate(45deg);
+    border-radius: 1px;
+
+    &.tone-bad { background: rgb(var(--color-error)); }
+    &.tone-warn { background: rgb(var(--color-warning)); }
+    &.tone-ok { background: rgb(var(--color-info)); }
+    &.tone-good { background: rgb(var(--color-success)); }
+  }
+
   &__tip {
     display: flex;
     flex-direction: column;
@@ -263,6 +334,35 @@
     border-radius: var(--radius-md);
     background: rgb(var(--color-text) / 4%);
     border: 1px solid rgb(var(--color-border) / 35%);
+  }
+
+  /* The both-teams score AT the tip moment, above the map: own side in the
+   *  success ink, enemy in the error ink, the ceiling muted (domination
+   *  /1000). Hidden entirely when the stream carries no score timeline. */
+  &__tip-score {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.3rem;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    cursor: help;
+  }
+
+  &__tip-score-side {
+    font-weight: 800;
+
+    &.self { color: rgb(var(--color-success)); }
+    &.enemy { color: rgb(var(--color-error)); }
+  }
+
+  &__tip-score-sep {
+    color: rgb(var(--color-muted));
+  }
+
+  &__tip-score-win {
+    color: rgb(var(--color-muted));
+    font-size: var(--text-xs);
   }
 
   &__tip-head {

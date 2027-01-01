@@ -188,6 +188,8 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
             selfTeam: null,
             recorderVehicleId: stream.recorderVehicleId ?? null,
             mapName: null,
+            scoreEvents: stream.scoreEvents ?? null,
+            teamWinScore: stream.teamWinScore ?? null,
           };
         }
         model.value = next;
@@ -241,6 +243,8 @@ export const useLiveSelfStore = defineStore("liveSelf", () => {
         selfTeam: stream.selfTeam ?? null,
         recorderVehicleId: stream.recorderVehicleId ?? null,
         mapName: stream.mapName ?? null,
+        scoreEvents: stream.scoreEvents ?? null,
+        teamWinScore: stream.teamWinScore ?? null,
       };
       settledTrack = true;
       const next = buildSelfStats({

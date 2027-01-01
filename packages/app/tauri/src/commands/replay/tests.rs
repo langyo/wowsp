@@ -2235,3 +2235,37 @@ fn replay_stream_msgpack_wire_round_trip() {
     // The packer's whole point: bytes, not a JSON string.
     assert!(!packed.is_empty());
 }
+
+/// Corpus check: the full replay command projection carries the BattleLogic
+/// score timeline under the camelCase wire keys the evaluation card consumes.
+#[test]
+fn battle_scores_survive_stream_ipc_json() {
+    let Some(path) = std::env::var("WOWSP_TEST_REPLAY").ok() else {
+        return;
+    };
+    let stream = decode_replay_stream_sync(&path).expect("real replay must decode");
+    let v = serde_json::to_value(&stream).expect("wire JSON");
+    let events = v
+        .get("scoreEvents")
+        .and_then(|x| x.as_array())
+        .expect("scoreEvents key");
+    let win = v.get("teamWinScore").and_then(|x| x.as_i64());
+    eprintln!(
+        "IPC scores: events={} teamWinScore={:?} snake_case_leak={}",
+        events.len(),
+        win,
+        v.get("score_events").is_some() || v.get("team_win_score").is_some()
+    );
+    for e in events.iter().take(4) {
+        eprintln!("  {}", serde_json::to_string(e).unwrap_or_default());
+    }
+    assert!(!events.is_empty(), "this replay should expose scoreEvents");
+    for e in events {
+        assert!(e.get("time").and_then(|x| x.as_f64()).is_some());
+        assert!(e.get("teamId").and_then(|x| x.as_i64()).is_some());
+        assert!(e.get("score").and_then(|x| x.as_i64()).is_some());
+    }
+    assert!(win.is_some(), "this replay should expose teamWinScore");
+    assert!(v.get("score_events").is_none());
+    assert!(v.get("team_win_score").is_none());
+}

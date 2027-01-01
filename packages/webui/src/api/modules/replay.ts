@@ -1328,6 +1328,25 @@ export interface ReplayStream {
   /** Gun overheat transitions (vehicle setGunOverheated, 15.10+). Absent
    *  on older versions and on battles where no gun overheated. */
   gunOverheats?: GunOverheatEvent[];
+  /** Team-score timeline (BattleLogic state.missions.teamsScore, one event
+   *  per element update; domination modes — absent on versions whose
+   *  layout is not pinned or modes without a score). `score` runs toward
+   *  `teamWinScore` (1000 in domination). */
+  scoreEvents?: ScoreTimelineEvent[] | null;
+  /** The mode's score ceiling (BattleLogic state.missions.teamWinScore,
+   *  e.g. 1000 in domination), when the stream carried it. */
+  teamWinScore?: number | null;
+}
+
+/** One team-score element update (BattleLogic missions stream). Mirrors
+ *  the replay core's score event. */
+export interface ScoreTimelineEvent {
+  /** Battle seconds of the update. */
+  time: number;
+  /** Team slot (0/1). */
+  teamId: number;
+  /** The team's score AFTER this update (running value, not a delta). */
+  score: number;
 }
 
 /**
@@ -1459,6 +1478,9 @@ export interface LiveSelfStream {
   /** Ally ship builds decoded off the live container's create states (the
    *  same ally-only surface as ReplayStream). */
   allyBuilds?: PlayerBuild[];
+  /** Team-score timeline + ceiling — see `ReplayStream.scoreEvents`. */
+  scoreEvents?: ScoreTimelineEvent[] | null;
+  teamWinScore?: number | null;
 }
 
 /** One global-weather change window — mirrors

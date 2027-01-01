@@ -98,9 +98,7 @@
     "wowscoreRole": "게임 데이터 모델 (vendored)",
     "hikariRole": "UI 컴포넌트 라이브러리",
     "devtoolsRole": "에이전트 규율 인프라 (워크스페이스 규칙 및 툴체인)",
-    "shittimRole": "프런트엔드 셸 및 빌드 인프라",
-    "piggyRole": "전투 후 평가 카드 돼지 스티커",
-    "piggyNote": "커뮤니티 기여 돼지 짤(배경 제거). 저작권은 원작자에게 있습니다."
+    "shittimRole": "프런트엔드 셸 및 빌드 인프라"
   },
   "sponsor": {
     "cardName": "afdian · langyo",

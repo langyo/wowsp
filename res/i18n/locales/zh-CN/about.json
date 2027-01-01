@@ -98,9 +98,7 @@
     "wowscoreRole": "游戏数据模型（vendored）",
     "hikariRole": "UI 组件库",
     "devtoolsRole": "Agent 纪律设施（工作区规范与工具链）",
-    "shittimRole": "前端外壳与构建设施",
-    "piggyRole": "赛后评价卡猪猪表情",
-    "piggyNote": "社区投稿的猪猪表情图（经抠图处理），版权归原作者所有。"
+    "shittimRole": "前端外壳与构建设施"
   },
   "sponsor": {
     "cardName": "爱发电 · langyo",

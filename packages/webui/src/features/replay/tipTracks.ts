@@ -30,6 +30,12 @@ export interface ReplayTrackSource {
   selfTeam?: number | null;
   recorderVehicleId?: number | null;
   mapName?: string | null;
+  /** The BattleLogic team-score timeline (the settled stream's decoded
+   *  missions events; domination modes only). The plot resolves each tip
+   *  moment against it for the score-at-that-instant readout. */
+  scoreEvents?: { time: number; teamId: number; score: number }[] | null;
+  /** The score ceiling the stream carried (1000 in domination). */
+  teamWinScore?: number | null;
 }
 
 /** One ship's recent path, in world coordinates, ready to draw. Each
@@ -66,6 +72,11 @@ export interface TipPlot {
    *  columns A..J west to east, row 1 north), null when no real bounds
    *  exist (a battle-fitted box has no honest grid to speak of). */
   cell: string | null;
+  /** Both teams' score AT `t` (the last event at or before the moment),
+   *  split relative to the recorder's team, with the mode's ceiling —
+   *  null when the stream carried no score timeline (non-domination
+   *  modes, unpinned client versions) or the recorder's team is unknown. */
+  score?: { self: number | null; enemy: number | null; win: number | null } | null;
 }
 
 /** The game grid cell ("A1".."J10") of a point over `view`, or null when
@@ -106,6 +117,28 @@ function fittedView(points: { x: number; z: number }[]): MapBounds {
   const mx = Math.max((maxX - minX) * 0.12, 25);
   const mz = Math.max((maxZ - minZ) * 0.12, 25);
   return { minX: minX - mx, maxX: maxX + mx, minZ: minZ - mz, maxZ: maxZ + mz };
+}
+
+/** Both teams' score at `t`: the last score event at or before the moment
+ *  per team slot, split relative to the recorder's team (self first), with
+ *  the mode's ceiling. Null when no timeline exists or the recorder's team
+ *  is unknown — the readout must never guess which side is "self". */
+function scoreAt(
+  events: { time: number; teamId: number; score: number }[] | null | undefined,
+  selfTeam: number | null,
+  win: number | null,
+  t: number,
+): TipPlot["score"] {
+  if (!events || events.length === 0 || selfTeam == null) return null;
+  let self: number | null = null;
+  let enemy: number | null = null;
+  for (const e of events) {
+    if (e.time > t) break;
+    if (e.teamId === selfTeam) self = e.score;
+    else enemy = e.score;
+  }
+  if (self === null && enemy === null) return null;
+  return { self, enemy, win };
 }
 
 /** Sample a trajectory's position at `t`: the last sample at or before
@@ -210,6 +243,12 @@ export function tipTrackPlots(
 
     const view = bounds ?? fittedView(windowPoints);
     const cell = bounds && marker ? gridCellOf(marker.x, marker.z, bounds) : null;
-    return { t: tip.t, marker, enemyMarker, tracks, view, cell };
+    const score = scoreAt(
+      source.scoreEvents,
+      selfTeam,
+      source.teamWinScore ?? null,
+      tip.t,
+    );
+    return { t: tip.t, marker, enemyMarker, tracks, view, cell, score };
   });
 }

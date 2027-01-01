@@ -377,6 +377,13 @@ pub struct DecodedReplay {
     /// per add or field change. Empty on non-operation battles and on
     /// versions without a pinned BattleLogic nested layout.
     pub battle_tasks: Vec<wowsp_tauri_shared::BattleTaskEvent>,
+    /// Team-score timeline (`BattleLogic.state.missions.teamsScore` nested
+    /// updates plus the create-state baseline): current score snapshots in
+    /// time order. Empty on versions without a pinned BattleLogic layout.
+    pub score_events: Vec<wowsp_tauri_shared::ScoreTimelineEvent>,
+    /// Latest `BattleLogic.state.missions.teamWinScore` from the same stream
+    /// (e.g. 1000 in Domination); `None` when unpinned or absent.
+    pub win_score: Option<i64>,
     /// Recorder control-input timeline (CruiseState, 0x32) — engine telegraph
     /// and rudder presets (experiment E2). Recorder-scoped, like `camera`.
     pub cruise: Vec<wowsp_tauri_shared::CruiseSample>,
@@ -819,6 +826,7 @@ fn read_bytes<const N: usize>(data: &[u8], off: usize) -> Option<[u8; N]> {
 mod build;
 mod events;
 mod frames;
+mod missions;
 mod outcome;
 mod payloads;
 mod pickle;

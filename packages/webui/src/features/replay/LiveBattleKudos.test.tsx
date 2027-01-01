@@ -4,15 +4,17 @@
  *  message, the pref-off / dismissed hidden states, and the × dismissal.
  *  Rendered against the REAL locale messages (initLocaleMessages), so every
  *  assertion compares with `t(...)`. */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { nextTick } from "vue";
 
 import type { StaticMoment } from "@/api";
+import { rulerTicks, timelineFrac } from "@/features/holographic/ReportTimeline";
 import { initLocaleMessages, t, type Locale } from "@/i18n";
 import { useLanguage } from "@/i18n/useLanguage";
 import { useBattleKudosStore } from "@/stores/battleKudos";
+import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
 import {
   fallbackBattleReview,
@@ -188,9 +190,6 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__title").text()).toContain(t("replay.kudos.title.loading"));
     expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.loadingHint"));
     expect(wrapper.find(".live-kudos__close").exists()).toBe(true);
-    expect(wrapper.find(".live-kudos__piggy").attributes("alt")).toBe(
-      t("replay.kudos.piggyAlt"),
-    );
     expect(announcer(wrapper).text()).toBe(
       new Intl.ListFormat(uiLocale.value, { type: "conjunction" }).format([
         t("replay.kudos.title.loading"),
@@ -200,20 +199,11 @@ describe("LiveBattleKudos", () => {
     );
   });
 
-  it("renders the battle's representative piggy with a bundled URL", () => {
-    const kudos = settled(REVIEW, "battle-one.wowsreplay");
+  it("carries no mascot logo — the card is figures + review only", () => {
+    settled(REVIEW, "battle-one.wowsreplay");
     const wrapper = mountCard();
-    const piggy = wrapper.find(".live-kudos__piggy");
-    expect(piggy.exists()).toBe(true);
-    expect(piggy.attributes("src")).toMatch(/^\/piggy\/[a-z-]+\.webp$/);
-    expect(piggy.attributes("alt")).toBe(t("replay.kudos.piggyAlt"));
-
-    // A different battle may rotate the pool but stays within it.
-    kudos.settledPath = "battle-two.wowsreplay";
-    const second = mountCard();
-    expect(second.find(".live-kudos__piggy").attributes("src")).toMatch(
-      /^\/piggy\/[a-z-]+\.webp$/,
-    );
+    expect(wrapper.find(".live-kudos__piggy").exists()).toBe(false);
+    expect(wrapper.find("img").exists()).toBe(false);
   });
 
   it("renders the praise tier, battle figures, cleared dimensions and achievements", () => {
@@ -277,8 +267,59 @@ describe("LiveBattleKudos", () => {
     // no reserved blank square), and the live region reads when + what
     // kind (the grid cell needs real bounds).
     expect(wrapper.find(".live-kudos__tipmap").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__tip-score").exists()).toBe(false);
     expect(announcer(wrapper).text()).toContain(
       t("replay.report.cat_missedOpportunity"),
+    );
+  });
+
+  it("prints both teams' score above each situation map", () => {
+    // The settled track slice carries the decoded BattleLogic score
+    // timeline; the plot resolves the flag moment's own/enemy split.
+    const kudos = settled(null);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 123)],
+    });
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        { entityId: 7, samples: [{ time: 100, entityId: 7, vehicleId: 7, x: 100, y: 0, z: 200, yaw: 0 }] },
+      ],
+      arenaPlayers: [{ entityId: 7, teamId: 0, isSelf: true }],
+      selfTeam: 0,
+      recorderVehicleId: 7,
+      mapName: null,
+      scoreEvents: [
+        { time: 40, teamId: 0, score: 985 },
+        { time: 40, teamId: 1, score: 990 },
+        { time: 110, teamId: 0, score: 960 },
+        { time: 110, teamId: 1, score: 955 },
+      ],
+      teamWinScore: 1000,
+    };
+    const wrapper = mountCard();
+    const row = wrapper.find(".live-kudos__tip-score");
+    expect(row.exists()).toBe(true);
+    // At t=123 the last events ≤ t are the 110 s pair (tip t=123 > 110).
+    const sides = row.findAll(".live-kudos__tip-score-side");
+    expect(sides[0]!.text()).toBe((960).toLocaleString(uiLocale.value));
+    expect(sides[0]!.classes()).toContain("self");
+    expect(sides[1]!.text()).toBe((955).toLocaleString(uiLocale.value));
+    expect(sides[1]!.classes()).toContain("enemy");
+    expect(row.find(".live-kudos__tip-score-win").text()).toBe("/ 1,000");
+    // The hover hint and the live region read the same split.
+    expect(row.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipScore", {
+        self: (960).toLocaleString(uiLocale.value),
+        enemy: (955).toLocaleString(uiLocale.value),
+      }) + t("replay.kudos.ai.tipScoreOf", { win: (1000).toLocaleString(uiLocale.value) }),
+    );
+    expect(announcer(wrapper).text()).toContain(
+      t("replay.kudos.ai.tipScore", {
+        self: (960).toLocaleString(uiLocale.value),
+        enemy: (955).toLocaleString(uiLocale.value),
+      }),
     );
   });
 
@@ -342,27 +383,28 @@ describe("LiveBattleKudos", () => {
   });
 
   it("renders a neutral unrated report when no same-mode same-ship history exists", () => {
+    // The 2027-01-01 review stripped the neutral card to its numbers: no
+    // 本局战报 headline chip, no explanation line, no mascot — figures only.
     settled(NEUTRAL);
     const wrapper = mountCard();
 
     expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--neutral");
-    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.neutral"));
-    expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.neutral.lead"));
+    expect(wrapper.find(".live-kudos__title").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__lead").exists()).toBe(false);
     expect(wrapper.find(".live-kudos__ratio-chip").exists()).toBe(false);
     // The figures stay visible; no encouragement wording anywhere.
     expect(wrapper.findAll(".live-kudos__stat")).toHaveLength(2);
     expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("176,314");
     expect(wrapper.text()).not.toContain(t("replay.kudos.title.encourage"));
     const read = announcer(wrapper).text();
-    expect(read).toContain(t("replay.kudos.title.neutral"));
-    expect(read).toContain(t("replay.kudos.neutral.lead"));
     expect(read).not.toContain(t("replay.kudos.title.encourage"));
+    expect(read).not.toContain(t("replay.kudos.encourage.baseline"));
   });
 
-  it("keeps the unrated explanation on a neutral card whose self row did not join", () => {
+  it("keeps a neutral card untitled even when its self row did not join", () => {
     // A baseline exists but the results' own row failed to join: the review
-    // is neutral and MUST still explain why nothing was rated — not print a
-    // bare "battle report" headline, and not misreport "not enough history".
+    // is neutral — still untitled and lead-less, with the unjoined figures
+    // carrying a tilde instead of any explanation prose.
     settled({
       ...NEUTRAL,
       settled: false,
@@ -372,9 +414,9 @@ describe("LiveBattleKudos", () => {
     const kudos = useBattleKudosStore();
     kudos.baseline = { battles: 200, avgDamage: 100_000, avgFrags: 1.2, pr: 1650, origin: "career" };
     const wrapper = mountCard();
-    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.neutral"));
-    expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.neutral.lead"));
-    expect(announcer(wrapper).text()).toContain(t("replay.kudos.neutral.lead"));
+    expect(wrapper.find(".live-kudos__title").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__lead").exists()).toBe(false);
+    expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("~");
   });
 
   it("prints the historical PR reference in the hint and live region", () => {
@@ -507,7 +549,7 @@ describe("LiveBattleKudos", () => {
     );
   });
 
-  it("renders AI agreement, coverage, tips, extra count and the notice", () => {
+  it("renders AI agreement, coverage, tips, the extra count and the tip axis", () => {
     const kudos = settled(REVIEW);
     kudos.aiStatus = "ready";
     kudos.aiSummary = aiSummaryOf({
@@ -544,15 +586,140 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.find(".live-kudos__ai-more").text()).toBe(
       t("replay.kudos.ai.more", { count: 2 }),
     );
-    expect(wrapper.find(".live-kudos__ai-notice").text()).toBe(
-      t("replay.kudos.ai.notice"),
-    );
+    // The disclaimer footer is GONE (2027-01-01 review) — the AI report's
+    // editor-style tip axis stands in its place.
+    expect(wrapper.find(".live-kudos__ai-notice").exists()).toBe(false);
+    expect(wrapper.find(".live-kudos__tipwrap").exists()).toBe(true);
+    // The axis: one keyframe diamond per tip, tone-colored by category.
+    const keys = wrapper.findAll(".live-kudos__axis-key");
+    expect(keys).toHaveLength(3);
+    expect(keys[0]!.classes()).toContain("tone-bad");
+    expect(keys[1]!.classes()).toContain("tone-warn");
+    expect(keys[2]!.classes()).toContain("tone-bad");
+    // The ruler carries labelled ticks (the horizon floors at one minute
+    // and clears the last tip: max tip 300 + 30 → ticks exist).
+    expect(wrapper.findAll(".live-kudos__axis-tick").length).toBeGreaterThan(1);
+    // The leader-line overlay exists and carries one line per tip
+    // (jsdom reports zero sizes, so the measured list stays empty — the
+    // overlay's presence is the mount contract; geometry is DOM-measured).
+    expect(wrapper.find(".live-kudos__tiplines").exists()).toBe(true);
     // The live region names every tip by time and kind.
     const read = announcer(wrapper).text();
     expect(read).toContain(t("replay.kudos.ai.title"));
     expect(read).toContain("02:03");
     expect(read).toContain(t("replay.report.cat_missedOpportunity"));
     expect(read).toContain(t("replay.kudos.ai.more", { count: 2 }));
+  });
+
+  it("keeps the tip axis horizon past the last tip", () => {
+    // tipDuration raises the settled model's battleTime over every tip
+    // (+30 s lead) and floors at one minute: a tip flagged near the battle
+    // end must land ON the lane, never past it, and the ruler must label
+    // the horizon itself.
+    const kudos = settled(REVIEW);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 123), momentOf("weakWindow", 300)],
+    });
+    const wrapper = mountCard();
+
+    const fracs = wrapper
+      .findAll(".live-kudos__axis-key")
+      .map((k) => Number.parseFloat((k.element as HTMLElement).style.left));
+    expect(fracs).toHaveLength(2);
+    // No battleTime in this harness: the tips' own bound (300 + 30) is the
+    // horizon, so every diamond sits inside the lane.
+    expect(fracs.every((f) => f >= 0 && f <= 100)).toBe(true);
+    expect(fracs[1]).toBeCloseTo(timelineFrac(300, 330), 0);
+    // The ruler carries the horizon tick (330 s = 05:30).
+    const ticks = wrapper.findAll(".live-kudos__axis-tick");
+    expect(ticks.at(-1)!.text()).toBe("05:30");
+    expect(rulerTicks(330).at(-1)!.t).toBe(330);
+
+    // The horizon also FLOORS at one minute: an early tip (10 s) may not
+    // shrink the lane below 60 s — the diamond reads against the full
+    // minute and the ruler still labels 01:00.
+    const early = useBattleKudosStore();
+    early.settledPath = "battle-early.wowsreplay";
+    early.verdict = REVIEW;
+    early.aiStatus = "ready";
+    early.aiSummary = aiSummaryOf({ tips: [momentOf("forcedShot", 10)] });
+    const earlyWrap = mountCard();
+    const earlyFracs = earlyWrap
+      .findAll(".live-kudos__axis-key")
+      .map((k) => Number.parseFloat((k.element as HTMLElement).style.left));
+    expect(earlyFracs[0]).toBeCloseTo(timelineFrac(10, 60), 0);
+    expect(earlyWrap.findAll(".live-kudos__axis-tick").at(-1)!.text()).toBe(
+      "01:00",
+    );
+  });
+
+  it("measures the leader lines and re-measures on window resizes", async () => {
+    // jsdom reports zero boxes, so the measured geometry needs a mock: the
+    // maps sit in an auto-centered grid, the axis spans the wrap width, and
+    // each line runs from its card's bottom centre to its lane diamond.
+    const kudos = settled(REVIEW);
+    kudos.aiStatus = "loading";
+    let wrapWidth = 600;
+    const rect = (x: number, y: number, w: number, h: number): DOMRect =>
+      ({ x, y, left: x, top: y, right: x + w, bottom: y + h, width: w, height: h }) as DOMRect;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const cls = String(this.className);
+        if (cls.includes("live-kudos__tipwrap")) return rect(0, 0, wrapWidth, 400);
+        // Real geometry: the axis pads itself (0.45rem each side), so the
+        // LANE box is narrower and inset — a measurement reverted to the
+        // axis box lands ~1.8px off and this test goes red.
+        if (cls.includes("live-kudos__axis-lane")) return rect(0, 385, wrapWidth, 10);
+        if (cls === "live-kudos__axis") return rect(-7.2, 380, wrapWidth + 14.4, 20);
+        if (cls === "live-kudos__tip") {
+          const index = Array.from(this.parentElement!.children).indexOf(this);
+          return index === 0 ? rect(100, 0, 100, 120) : rect(300, 0, 100, 120);
+        }
+        return rect(0, 0, 0, 0);
+      });
+    try {
+      const wrapper = mountCard();
+      // Let the mount-time measurement pass settle first: the loading face
+      // has no tipwrap, so the only path that can measure the leader lines
+      // from here is the post-flush watch on the AI evidence.
+      await nextTick();
+      await nextTick();
+      // The AI evidence lands while mounted: the watch re-measures once the
+      // tipwrap exists.
+      kudos.aiStatus = "ready";
+      kudos.aiSummary = aiSummaryOf({
+        tips: [momentOf("missedOpportunity", 123), momentOf("weakWindow", 300)],
+      });
+      await nextTick();
+      await nextTick();
+      await nextTick();
+
+      const lines = wrapper.findAll(".live-kudos__tipline");
+      expect(lines).toHaveLength(2);
+      expect(Number(lines[0]!.attributes("x1"))).toBeCloseTo(150, 0);
+      expect(Number(lines[0]!.attributes("y1"))).toBeCloseTo(120, 0);
+      // The lane diamond: timelineFrac(123, 330) of the 600 px axis.
+      expect(Number(lines[0]!.attributes("x2"))).toBeCloseTo(
+        (timelineFrac(123, 330) / 100) * 600,
+        0,
+      );
+      expect(Number(lines[0]!.attributes("y2"))).toBeCloseTo(390, 0);
+      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(350, 0);
+
+      // A window resize re-measures against the new geometry.
+      wrapWidth = 300;
+      window.dispatchEvent(new Event("resize"));
+      await nextTick();
+      expect(Number(lines[0]!.attributes("x2"))).toBeCloseTo(
+        (timelineFrac(123, 330) / 100) * 300,
+        0,
+      );
+      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(350, 0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("shows only coverage when no whole-game AI score applies", () => {

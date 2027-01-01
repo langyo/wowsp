@@ -358,7 +358,6 @@
       "great": "Strong game",
       "stellar": "Highlight game",
       "encourage": "Keep going",
-      "neutral": "Battle report",
       "loading": "Reviewing this battle…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle."
     },
-    "neutral": {
-      "lead": "This battle doesn't meet the rating conditions yet (not enough history, or the result didn't settle) — showing the numbers without a rating."
-    },
     "ai": {
       "title": "AI review",
       "loading": "AI is reviewing your decisions in this battle…",
@@ -387,13 +383,13 @@
       "score": "AI agreement {score}% · data coverage {coverage}%",
       "coverage": "Data coverage {coverage}%",
       "lowCoverage": "Only {coverage}% of this battle was observable to the AI — the tips below only cover what it could see.",
-      "notice": "Suspected issues from the local AI model reading the replay — for reference, not a verdict.",
       "noIssues": "The AI didn't flag any clear misplay windows this battle.",
       "more": "Additional suspicious windows: {count} — see the full AI battle report.",
-      "pos": "at grid {pos}"
+      "pos": "at grid {pos}",
+      "tipScore": "Score — you {self} : enemy {enemy}",
+      "tipScoreOf": " of {win}"
     },
-    "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review.",
-    "piggyAlt": "This battle's representative piggy"
+    "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

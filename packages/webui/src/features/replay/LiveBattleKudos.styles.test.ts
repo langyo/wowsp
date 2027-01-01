@@ -76,13 +76,6 @@ describe("LiveBattleKudos dock geometry", () => {
     expect(decl("&__card", dock, "width")).toBe("100%");
   });
 
-  it("anchors the representative piggy at the card's left edge", () => {
-    expect(decl("&__piggy", dock, "flex-shrink")).toBe("0");
-    const width = decl("&__piggy", dock, "width");
-    expect(width).toMatch(/^[\d.]+rem$/);
-    expect(rem(width)).toBeGreaterThan(0);
-  });
-
   it("matches the dock's insets to both tab panels' body insets", () => {
     // The roster panel pads its root left and nothing right; both bodies
     // pad their inner wrapper right and nothing left — so the body content

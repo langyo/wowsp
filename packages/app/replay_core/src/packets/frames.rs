@@ -1,4 +1,5 @@
 use super::build::decode_vehicle_build;
+use super::missions::{InitialScores, MissionTimelineDecoder, decode_battle_logic_create_scores};
 use super::tasks::TaskTimelineDecoder;
 use super::*;
 /// Hostile-stream budget: how many distinct entities the frame walk may
@@ -44,6 +45,7 @@ pub(super) fn walk_frames(
     let mut method_arg_samples: std::collections::BTreeMap<(i32, i32), Vec<Vec<u8>>> =
         std::collections::BTreeMap::new();
     let mut nested: Vec<RawNestedProperty> = Vec::new();
+    let mut battle_logic_initial_scores: BTreeMap<i32, (f32, InitialScores)> = BTreeMap::new();
     let mut weapon_locks: Vec<wowsp_tauri_shared::WeaponLockEvent> = Vec::new();
     let mut battle_results: Option<String> = None;
     let mut version: Option<String> = None;
@@ -234,6 +236,21 @@ pub(super) fn walk_frames(
                                 height,
                                 end_time: None,
                             });
+                    }
+                    // BattleLogic's initial score baseline (team ids + win score)
+                    // is carried in the create state, not in a 0x23 update.
+                    if entity_type == ENTITY_TYPE_BATTLE_LOGIC {
+                        if let Some(layout) = profile.battle_logic_state {
+                            if let std::collections::btree_map::Entry::Vacant(entry) =
+                                battle_logic_initial_scores.entry(eid)
+                            {
+                                if let Some(initial) = payload.get(38..).and_then(|state| {
+                                    decode_battle_logic_create_scores(state, layout)
+                                }) {
+                                    entry.insert((time, initial));
+                                }
+                            }
+                        }
                     }
                     // Entities destroyed and re-created mid-match (leaving and
                     // re-entering the observed area) keep their FIRST creation
@@ -517,6 +534,45 @@ pub(super) fn walk_frames(
             .flat_map(TaskTimelineDecoder::finish)
             .collect();
         battle_tasks.sort_by(|a, b| {
+            a.time
+                .partial_cmp(&b.time)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    // Team-score timeline: the same pinned BattleLogic layout carries
+    // `state.missions.teamsScore` per-slot field updates and (optionally)
+    // `teamWinScore` updates. Seed the decoder from the create state so slot
+    // indices map to real team ids before any per-slot update arrives.
+    let mut score_events: Vec<wowsp_tauri_shared::ScoreTimelineEvent> = Vec::new();
+    let mut win_score: Option<i64> = None;
+    if let Some(layout) = profile.battle_logic_state {
+        let mut decoders: BTreeMap<i32, MissionTimelineDecoder> = BTreeMap::new();
+        for (entity_id, (time, initial)) in battle_logic_initial_scores {
+            let mut decoder = MissionTimelineDecoder::new(layout);
+            decoder.seed(time, initial);
+            decoders.insert(entity_id, decoder);
+        }
+        for n in &nested {
+            if kinds.get(&n.entity_id).map(|k| k.entity_type) != Some(ENTITY_TYPE_BATTLE_LOGIC) {
+                continue;
+            }
+            decoders
+                .entry(n.entity_id)
+                .or_insert_with(|| MissionTimelineDecoder::new(layout))
+                .apply(n.time, n.is_slice, &n.payload);
+        }
+        for decoder in decoders.into_values() {
+            let timeline = decoder.finish();
+            score_events.extend(timeline.events);
+            // Multiple BattleLogic entities are not expected in practice;
+            // `into_values` iterates in entity-id-ascending order, so the
+            // last carrying entity wins. A future multi-entity mode should
+            // decide by time, not by map order.
+            if timeline.win_score.is_some() {
+                win_score = timeline.win_score;
+            }
+        }
+        score_events.sort_by(|a, b| {
             a.time
                 .partial_cmp(&b.time)
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -916,6 +972,8 @@ pub(super) fn walk_frames(
         weather_transitions,
         weather_notifications,
         battle_tasks,
+        score_events,
+        win_score,
         cruise,
         smoke_screens,
         recorder_vehicle,

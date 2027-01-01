@@ -506,6 +506,8 @@ pub fn group_by_entity(decoded: DecodedReplay) -> wowsp_tauri_shared::ReplayStre
         weather_transitions,
         weather_notifications,
         battle_tasks,
+        score_events,
+        win_score,
         cruise,
         // The smoke lifecycles are served by their own command (see
         // `read_replay_smoke_screens`) — `ReplayStream` is constructed
@@ -695,6 +697,8 @@ pub fn group_by_entity(decoded: DecodedReplay) -> wowsp_tauri_shared::ReplayStre
         weather_transitions,
         weather_notifications,
         battle_tasks,
+        score_events,
+        team_win_score: win_score,
         self_team,
         consumable_uses,
         shield_damage_events,
@@ -785,6 +789,8 @@ mod tests {
             weather_transitions: Vec::new(),
             weather_notifications: Vec::new(),
             battle_tasks: Vec::new(),
+            score_events: Vec::new(),
+            win_score: None,
             cruise: Vec::new(),
             smoke_screens: Vec::new(),
             recorder_vehicle: None,

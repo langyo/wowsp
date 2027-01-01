@@ -98,9 +98,7 @@
     "wowscoreRole": "Modèle de données du jeu (vendored)",
     "hikariRole": "Bibliothèque de composants UI",
     "devtoolsRole": "Infrastructure de discipline agent (règles de workspace et chaîne d'outils)",
-    "shittimRole": "Coquille frontale et outillage de build",
-    "piggyRole": "Stickers cochon de l'évaluation",
-    "piggyNote": "Mèmes de cochon contribués par la communauté (détourés) ; les droits restent aux auteurs d'origine."
+    "shittimRole": "Coquille frontale et outillage de build"
   },
   "sponsor": {
     "cardName": "afdian · langyo",

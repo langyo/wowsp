@@ -141,16 +141,19 @@ describe("paintTipMap", () => {
     expect(batches).toHaveLength(3);
   });
 
-  it("rings the nearest-enemy snapshot and the flagged own pose", () => {
+  it("marks the flagged own pose with halo, ring and dot, and rings the enemy", () => {
     const { canvas, ops } = fakeCanvas();
     paintTipMap(canvas, 160, PLOT, null, COLORS);
     const arcs = ops.filter((o) => o.kind === "arc").map((o) => o.args);
-    expect(arcs).toHaveLength(2);
-    // Paint order: the enemy ring first, the own ring second — both
-    // centred on the pose projected into the square view.
+    // Enemy snapshot: one hollow ring. Own pose: halo + ring + dot = 3.
+    expect(arcs).toHaveLength(4);
+    // Paint order: the enemy ring first, then the own halo/ring/dot —
+    // all centred on the pose projected into the square view.
     expect(arcs[0]![0]).toBeCloseTo(400 * (160 / 1000));
     expect(arcs[1]![0]).toBeCloseTo(250 * (160 / 1000));
     expect(arcs[1]![1]).toBeCloseTo((1000 - 750) * (160 / 1000));
+    expect(arcs[2]![0]).toBeCloseTo(arcs[1]![0] as number);
+    expect(arcs[3]![0]).toBeCloseTo(arcs[1]![0] as number);
   });
 
   it("clears the glass on a null plot (painter-level contract)", () => {

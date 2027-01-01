@@ -358,7 +358,6 @@
       "great": "Starke Partie",
       "stellar": "Highlight-Partie",
       "encourage": "Kopf hoch",
-      "neutral": "Gefechtsbericht",
       "loading": "Partie wird ausgewertet…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder."
     },
-    "neutral": {
-      "lead": "Dieses Gefecht erfüllt noch keine Bewertungsvoraussetzungen (zu wenig Historie oder das Ergebnis wurde nicht zugeordnet) — es werden nur die Zahlen ohne Bewertung gezeigt."
-    },
     "ai": {
       "title": "KI-Fehlerreview",
       "loading": "Die KI prüft deine Entscheidungen in dieser Partie…",
@@ -387,13 +383,13 @@
       "score": "KI-Übereinstimmung {score}% · Datenabdeckung {coverage}%",
       "coverage": "Datenabdeckung {coverage}%",
       "lowCoverage": "Nur {coverage}% dieser Partie waren für die KI beobachtbar – die Hinweise decken nur das Sichtbare ab.",
-      "notice": "Vermutete Fehler des lokalen KI-Modells anhand des Replays – nur zur Orientierung, kein Urteil.",
       "noIssues": "Die KI hat keine klaren verdächtigen Fehlerfenster gefunden.",
       "more": "Im vollständigen KI-Schlachtbericht stehen {count} weitere verdächtige Fenster.",
-      "pos": "im Feld {pos}"
+      "pos": "im Feld {pos}",
+      "tipScore": "Punkte — du {self} : Gegner {enemy}",
+      "tipScoreOf": " von {win}"
     },
-    "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung.",
-    "piggyAlt": "Das Schweinchen dieser Schlacht"
+    "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

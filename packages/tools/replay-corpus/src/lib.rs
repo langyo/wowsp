@@ -1174,6 +1174,8 @@ mod tests {
             plane_deaths: Vec::new(),
             squadron_notifies: Vec::new(),
             squadron_deactivations: Vec::new(),
+            score_events: Vec::new(),
+            win_score: None,
         }
     }
 

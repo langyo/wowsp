@@ -169,6 +169,8 @@ mod tests {
             weather_transitions: Vec::new(),
             weather_notifications: Vec::new(),
             battle_tasks: Vec::new(),
+            score_events: Vec::new(),
+            win_score: None,
             cruise: Vec::new(),
             smoke_screens: Vec::new(),
             recorder_vehicle: None,
