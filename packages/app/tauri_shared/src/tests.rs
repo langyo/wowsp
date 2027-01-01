@@ -2329,13 +2329,15 @@ fn ship_mode_career_row_renames_ship_id_and_damage_caused() {
         battles: 241,
         damage_caused: 8_765_432,
         frags: 242,
+        wins: 128,
     });
-    assert_exact_keys(&v, &["shipId", "battles", "damageCaused", "frags"]);
+    assert_exact_keys(&v, &["shipId", "battles", "damageCaused", "frags", "wins"]);
     assert_eq!(v["shipId"], 4_279_574_672_i64);
     assert_eq!(v["damageCaused"], 8_765_432);
+    assert_eq!(v["wins"], 128);
     // The snake_case spelling is not this wire: under it the two renamed
     // fields are missing altogether, not merely misnamed.
-    let snake = serde_json::json!({ "ship_id": 1, "battles": 2, "damage_caused": 3, "frags": 4 });
+    let snake = serde_json::json!({ "ship_id": 1, "battles": 2, "damage_caused": 3, "frags": 4, "wins": 5 });
     serde_json::from_value::<ShipModeCareerRow>(snake)
         .expect_err("snake_case keys leave the camelCase fields unfilled");
 }
@@ -3672,6 +3674,9 @@ fn local_battle_pins_the_exact_wire_key_set() {
         match_group: Some("pvp".into()),
         scenario: Some("domination_3point".into()),
         event_type: Some("PCVE027".into()),
+        bot_count: 2,
+        scripted_unit_count: 1,
+        single_team_roster: false,
         ship_id: Some(4_182_828_960),
         team: Some(1),
         won: Some(true),
@@ -3688,6 +3693,9 @@ fn local_battle_pins_the_exact_wire_key_set() {
             "matchGroup",
             "scenario",
             "eventType",
+            "botCount",
+            "scriptedUnitCount",
+            "singleTeamRoster",
             "shipId",
             "team",
             "won",
@@ -3701,6 +3709,9 @@ fn local_battle_pins_the_exact_wire_key_set() {
     assert_eq!(v["dateTime"], "20261026_191309");
     assert_eq!(v["shipId"], 4_182_828_960_i64);
     assert_eq!(v["won"], true);
+    assert_eq!(v["botCount"], 2);
+    assert_eq!(v["scriptedUnitCount"], 1);
+    assert_eq!(v["singleTeamRoster"], false);
 
     // A sparse legacy row keeps its keys (nulls, not omissions): the TS side
     // types every field present.
@@ -3710,6 +3721,9 @@ fn local_battle_pins_the_exact_wire_key_set() {
         match_group: Some("ranked".into()),
         scenario: None,
         event_type: None,
+        bot_count: 0,
+        scripted_unit_count: 0,
+        single_team_roster: false,
         ship_id: None,
         team: None,
         won: None,
@@ -3734,6 +3748,9 @@ fn local_battle_log_pins_the_exact_wire_key_set() {
             match_group: Some("pvp".into()),
             scenario: None,
             event_type: None,
+            bot_count: 0,
+            scripted_unit_count: 0,
+            single_team_roster: false,
             ship_id: Some(4_182_828_960),
             team: Some(0),
             won: Some(false),

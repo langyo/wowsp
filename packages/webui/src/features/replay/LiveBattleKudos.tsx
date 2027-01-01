@@ -4,9 +4,9 @@
  * edge, under BOTH tab bodies (LiveView renders it beside whichever panel
  * the 全员/我的 switch picked). For every settled battle the card appears:
  * a loading face first, then the evaluation — a praise tier when the battle
- * cleared the player's own pre-battle average (or the AI decision bar in
- * modes without a baseline), otherwise a supportive encouragement line with
- * the battle figures. The AI section lists the suspicious moments the local
+ * cleared the player's own same-mode same-ship history, a supportive
+ * encouragement line when that history exists and the battle fell short, or
+ * a neutral, unrated report when no usable history exists. The AI section lists the suspicious moments the local
  * decision model flagged (missed firing windows, forced shots, low-score
  * stretches), each a situation card naming the battle clock, the category
  * and the flagged position's map grid cell, over a last-minute track map.
@@ -34,6 +34,7 @@ import { Transition, computed, defineComponent } from "vue";
 import {
   Award,
   Bot,
+  FileText,
   Heart,
   Skull,
   Sparkles,
@@ -51,6 +52,7 @@ import {
   kudosFiguresOf,
   kudosRatioLabel,
   type BattleReview,
+  type KudosBaseline,
 } from "./battleKudos";
 import type { AiReviewSummary } from "./reviewAi";
 import { piggyFor, type PiggySlot } from "./reviewPiggy";
@@ -85,6 +87,34 @@ function aiUnavailableText(
   if (reason === "model-missing") return t("replay.kudos.ai.modelMissing");
   if (reason === "no-runtime") return t("replay.kudos.ai.noRuntime");
   return t("replay.kudos.ai.unavailable");
+}
+
+/** The history reference line: same-mode same-ship averages, plus the
+ *  historical PR only when the app defines one for that mode (null is omitted
+ *  rather than shown as a dash). */
+function historyText(history: KudosBaseline, locale: string): string {
+  const vars = {
+    battles: history.battles.toLocaleString(locale),
+    damage: Math.round(history.avgDamage).toLocaleString(locale),
+    frags: history.avgFrags.toLocaleString(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+  };
+  if (history.pr != null) {
+    return t("replay.kudos.historyHint", {
+      ...vars,
+      pr: Math.round(history.pr).toLocaleString(locale),
+    });
+  }
+  return t("replay.kudos.historyHintNoPr", vars);
+}
+
+/** The card's hover/focus hint: the actual history numbers when there is a
+ *  baseline, otherwise the rule explaining why the review is neutral. */
+function hintOf(history: KudosBaseline | null, locale: string): string {
+  if (!history) return t("replay.kudos.baselineHint");
+  return `${historyText(history, locale)} · ${t("replay.kudos.baselineHint")}`;
 }
 
 /** Append what the live region should read for the AI block. */
@@ -140,6 +170,7 @@ function pushAiParts(
  *  then every AI status/tip. */
 function announceOf(
   review: BattleReview,
+  history: KudosBaseline | null,
   aiStatus: "idle" | "loading" | "ready" | "unavailable",
   aiSummary: AiReviewSummary | null,
   aiUnavailable: "model-missing" | "no-runtime" | "failed" | "no-data" | null,
@@ -150,14 +181,17 @@ function announceOf(
   const parts: string[] = [
     t(`replay.kudos.title.${review.tier}`),
     ...(review.tone === "encourage"
-      ? [t(`replay.kudos.encourage.${review.source}`)]
-      : []),
+      ? [t("replay.kudos.encourage.baseline")]
+      : review.tone === "neutral" && review.statsAvailable !== false
+        ? [t("replay.kudos.neutral.lead")]
+        : []),
   ];
   if (review.statsAvailable === false) {
     parts.push(t("replay.kudos.dataUnavailable"));
   } else {
     const figures = figuresOf(review, locale);
     parts.push(t("replay.kudos.summary", { damage: figures.damage, frags: figures.frags }));
+    if (history) parts.push(historyText(history, locale));
     for (const h of review.highlights) {
       const hf = kudosFiguresOf(h, locale);
       parts.push(
@@ -296,7 +330,7 @@ export default defineComponent({
       const announcement = !visible.value
         ? ""
         : v
-          ? announceOf(v, kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value, plots.value)
+          ? announceOf(v, kudos.baseline, kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value, plots.value)
           : announceLoading(kudos.aiStatus, kudos.aiSummary, kudos.aiUnavailable, uiLocale.value, plots.value);
       return (
         <div class={["live-kudos", v ? `live-kudos--${v.tier}` : null]}>
@@ -314,7 +348,7 @@ export default defineComponent({
                 />
                 <div
                   class="live-kudos__main"
-                  data-hint={t("replay.kudos.baselineHint")}
+                  data-hint={hintOf(kudos.baseline, uiLocale.value)}
                   aria-hidden="true"
                 >
                   {v && figures ? (
@@ -325,6 +359,8 @@ export default defineComponent({
                       <p class="live-kudos__title">
                         {v.tone === "encourage" ? (
                           <Heart size={20} class="live-kudos__title-icon" aria-hidden="true" />
+                        ) : v.tone === "neutral" ? (
+                          <FileText size={20} class="live-kudos__title-icon" aria-hidden="true" />
                         ) : (
                           <Sparkles size={20} class="live-kudos__title-icon" aria-hidden="true" />
                         )}
@@ -350,7 +386,11 @@ export default defineComponent({
                       ) : null}
                       {v.tone === "encourage" ? (
                         <p class="live-kudos__lead">
-                          {t(`replay.kudos.encourage.${v.source}`)}
+                          {t("replay.kudos.encourage.baseline")}
+                        </p>
+                      ) : v.tone === "neutral" && hasFigures ? (
+                        <p class="live-kudos__lead">
+                          {t("replay.kudos.neutral.lead")}
                         </p>
                       ) : null}
                       {hasFigures

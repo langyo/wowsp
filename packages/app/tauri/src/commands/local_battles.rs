@@ -54,7 +54,10 @@ const CACHE_FILE: &str = "local-battle-log.json";
 /// caches decoded every 15.10 replay with the late indices read as the
 /// inserted zero block, so their exp/damage rows are zeros and must not be
 /// served (a replay's payload is the truth, the cache is derived).
-const CACHE_VERSION: u32 = 2;
+/// v3 adds the replay-header roster counters (botCount / scriptedUnitCount /
+/// singleTeamRoster) to each row so the post-battle history classifier uses
+/// the SAME six inputs as the live arena; v2 rows lack them and must re-decode.
+const CACHE_VERSION: u32 = 3;
 /// Fresh full decodes allowed per call. A window with more candidates than
 /// this answers what it has (`pending` = the rest) so one call never blocks
 /// the UI thread pool for minutes; the webui's follow-up rounds finish the
@@ -218,6 +221,11 @@ struct Candidate {
     match_group: Option<String>,
     scenario: Option<String>,
     event_type: Option<String>,
+    /// Roster mode counters from the header lite (the wire row carries them
+    /// so history rows classify exactly like the live arena).
+    bot_count: u32,
+    scripted_unit_count: u32,
+    single_team_roster: bool,
 }
 
 /// The filename timestamp (`YYYYMMDD_HHMMSS`) as unix seconds. A replay's only
@@ -258,10 +266,36 @@ fn is_water_table_mode(match_group: Option<&str>) -> bool {
     })
 }
 
-/// Walk every root and keep the files worth decoding, in a DETERMINISTIC order
-/// (path-ascending; the filesystem walk order is not): a budget-limited call
-/// and its follow-up then decode the same files in the same order.
-fn walk_candidates(roots: &[PathBuf], from_sec: i64, to_sec: i64) -> (u32, Vec<Candidate>) {
+/// Which replays a scan may decode. The dashboard's water-table range views
+/// keep their original random+ranked filter; the post-battle review's
+/// mode × ship history command takes ONE ship across every mode (asymmetric
+/// and other PvE-family modes carry no upstream career bucket, so their own
+/// local rows are the only same-mode evidence).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CandidateFilter {
+    WaterTable,
+    Ship(i64),
+}
+
+/// Cap on the newest replays of one ship a history scan collects. Bounds
+/// both the header reads (stop once enough ship candidates exist) and the
+/// decode work (4 calls x 24 decodes), so the post-battle history never
+/// turns into an unbounded scan of the whole corruption-proof replay archive.
+/// Every candidate is one of the ship's newest replays, whatever its mode —
+/// the webui then filters them by the SAME mode key as the battle.
+const SHIP_HISTORY_CANDIDATES: usize = 96;
+
+/// Walk every root and keep the files worth decoding, in a DETERMINISTIC order.
+/// The water-table filter keeps path-ascending order; the ship-history filter
+/// keeps the newest SHIP_HISTORY_CANDIDATES replays of that ship, newest first
+/// (filename timestamps order the header-read loop, so a ship with a large
+/// archive stops reading headers as soon as its candidate window is full).
+fn walk_candidates(
+    roots: &[PathBuf],
+    from_sec: i64,
+    to_sec: i64,
+    filter: CandidateFilter,
+) -> (u32, Vec<Candidate>) {
     let mut files = Vec::new();
     for root in roots {
         super::replay::walk_replays(root, &mut files);
@@ -269,7 +303,7 @@ fn walk_candidates(roots: &[PathBuf], from_sec: i64, to_sec: i64) -> (u32, Vec<C
     let scanned = files.len() as u32;
     let earliest = from_sec.saturating_sub(WINDOW_SLACK_SECS);
     let latest = to_sec.saturating_add(WINDOW_SLACK_SECS);
-    let mut candidates = Vec::new();
+    let mut dated: Vec<(i64, String, PathBuf, u64, std::time::SystemTime)> = Vec::new();
     for file in files {
         // Filename first: a file outside the (slack-widened) window never
         // costs even a header read.
@@ -279,15 +313,28 @@ fn walk_candidates(roots: &[PathBuf], from_sec: i64, to_sec: i64) -> (u32, Vec<C
         if timestamp < earliest || timestamp > latest {
             continue;
         }
-        let lite = super::replay::lite_from_path(&file.path);
-        if !is_water_table_mode(lite.match_group.as_deref()) {
+        dated.push((timestamp, date_time, file.path, file.len, file.mtime));
+    }
+    if matches!(filter, CandidateFilter::Ship(_)) {
+        // Newest first: the candidate cap and any budget-limited decode round
+        // then always keep the most recent battles of this ship.
+        dated.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+    }
+    let mut candidates = Vec::new();
+    for (timestamp, date_time, path, len, mtime) in dated {
+        let lite = super::replay::lite_from_path(&path);
+        let keep = match filter {
+            CandidateFilter::WaterTable => is_water_table_mode(lite.match_group.as_deref()),
+            CandidateFilter::Ship(ship_id) => lite.own_ship_id == Some(ship_id),
+        };
+        if !keep {
             continue;
         }
+        let single_team_roster = lite.player_count > 0 && lite.enemy_count == 0;
         candidates.push(Candidate {
-            path: file.path,
-            len: file.len,
-            mtime_ms: file
-                .mtime
+            path,
+            len,
+            mtime_ms: mtime
                 .duration_since(UNIX_EPOCH)
                 .map(|duration| duration.as_millis() as u64)
                 .unwrap_or(0),
@@ -296,9 +343,18 @@ fn walk_candidates(roots: &[PathBuf], from_sec: i64, to_sec: i64) -> (u32, Vec<C
             match_group: lite.match_group,
             scenario: lite.scenario,
             event_type: lite.event_type,
+            bot_count: lite.bot_count,
+            scripted_unit_count: lite.scripted_unit_count,
+            single_team_roster,
         });
+        if matches!(filter, CandidateFilter::Ship(_)) && candidates.len() >= SHIP_HISTORY_CANDIDATES
+        {
+            break;
+        }
     }
-    candidates.sort_by(|a, b| a.path.cmp(&b.path));
+    if matches!(filter, CandidateFilter::WaterTable) {
+        candidates.sort_by(|a, b| a.path.cmp(&b.path));
+    }
     (scanned, candidates)
 }
 
@@ -393,6 +449,9 @@ fn extract_battle(raw: &str, candidate: &Candidate) -> Option<CachedBattle> {
             match_group: candidate.match_group.clone(),
             scenario: candidate.scenario.clone(),
             event_type: candidate.event_type.clone(),
+            bot_count: candidate.bot_count,
+            scripted_unit_count: candidate.scripted_unit_count,
+            single_team_roster: candidate.single_team_roster,
             ship_id: row
                 .get(INDEX_SHIP)
                 .and_then(number_i64)
@@ -455,13 +514,21 @@ fn scan_in(
     from_sec: i64,
     to_sec: i64,
     decode_budget: u32,
+    filter: CandidateFilter,
 ) -> LocalBattleLog {
-    let (scanned, candidates) = walk_candidates(roots, from_sec, to_sec);
+    let (scanned, candidates) = walk_candidates(roots, from_sec, to_sec, filter);
     let mut battles: Vec<LocalBattle> = Vec::new();
     let mut decoded = 0u32;
     let mut cache_hits = 0u32;
     let mut pending = 0u32;
     let mut budget = decode_budget;
+    // The dashboard's water-table batch charges a decode attempt up front (one
+    // fixed batch, retried next window). The ship-history scan charges ONLY a
+    // successful row: undecodable / legacy no-BattleResults candidates must
+    // never crowd out older usable replays inside its bounded 96-replay window
+    // (they still are not cached and are retried on each follow-up round, each
+    // round walking at most the candidate window).
+    let charge_on_attempt = matches!(filter, CandidateFilter::WaterTable);
     for candidate in candidates {
         if let Some(hit) = cache.hit(&candidate.path, candidate.len, candidate.mtime_ms) {
             cache_hits += 1;
@@ -472,9 +539,14 @@ fn scan_in(
             pending += 1;
             continue;
         }
-        budget -= 1;
+        if charge_on_attempt {
+            budget -= 1;
+        }
         match decode_battle(&candidate) {
             Ok(Some(battle)) => {
+                if !charge_on_attempt {
+                    budget -= 1;
+                }
                 decoded += 1;
                 push_row(&mut battles, &battle, account_id, from_sec, to_sec);
                 cache.entries.insert(
@@ -525,6 +597,7 @@ fn scan_cached(
     from_sec: i64,
     to_sec: i64,
     decode_budget: u32,
+    filter: CandidateFilter,
 ) -> Result<LocalBattleLog> {
     let _scan = LOCAL_BATTLE_SCAN_GATE
         .lock()
@@ -539,6 +612,7 @@ fn scan_cached(
         from_sec,
         to_sec,
         decode_budget,
+        filter,
     );
     let after = serde_json::to_string(&cache)
         .map_err(|e| anyhow!("serialize local battle log cache: {e}"))?;
@@ -560,7 +634,15 @@ fn scan_local_battles(account_id: i64, from_sec: i64, to_sec: i64) -> Result<Loc
         .into_iter()
         .map(|(root, _owner)| root)
         .collect();
-    scan_cached(&dir, &roots, account_id, from_sec, to_sec, DECODE_BUDGET)
+    scan_cached(
+        &dir,
+        &roots,
+        account_id,
+        from_sec,
+        to_sec,
+        DECODE_BUDGET,
+        CandidateFilter::WaterTable,
+    )
 }
 
 /// Per-battle results for one account in `[from_sec, to_sec]`, decoded from
@@ -589,6 +671,75 @@ pub async fn read_local_battle_log(
         .await
         .map_err(|error| anyhow!("local battle log task failed: {error}"))?
         .map_err(Into::into)
+}
+
+/// The blocking body behind `read_local_ship_battles`: the same gated scan,
+/// filtered to the recorder's own ship across EVERY mode (the water-table
+/// mode restriction belongs to the dashboard command only).
+fn scan_local_ship_battles(
+    account_id: i64,
+    ship_id: i64,
+    from_sec: i64,
+    to_sec: i64,
+) -> Result<LocalBattleLog> {
+    let dir = super::appdata::appdata_dir_path()?;
+    let roots: Vec<PathBuf> = super::game_context::replay_roots()
+        .into_iter()
+        .map(|(root, _owner)| root)
+        .collect();
+    scan_cached(
+        &dir,
+        &roots,
+        account_id,
+        from_sec,
+        to_sec,
+        DECODE_BUDGET,
+        CandidateFilter::Ship(ship_id),
+    )
+}
+
+/// Per-battle results for one account ON ONE SHIP in `[from_sec, to_sec]`,
+/// decoded from the LOCAL replay corpus across every mode. The post-battle
+/// review builds its per-mode × per-ship history model from this ledger when
+/// no upstream career bucket exists (asymmetric battles and the other PvE
+/// families); the dashboard's random+ranked command above keeps its own
+/// filter. Both share the same on-disk decode cache, so a replay decoded once
+/// is a cache hit for either. The recorder's ship is matched from the replay
+/// header (`ReplayMetaLite::own_ship_id`) before any packet stream decode, so
+/// other ships never spend the decode budget; when a budget-limited call
+/// leaves `pending` rows, the newest battles are decoded first.
+#[tauri::command]
+pub async fn read_local_ship_battles(
+    account_id: i64,
+    realm: String,
+    ship_id: i64,
+    from_sec: i64,
+    to_sec: i64,
+) -> CommandResult<LocalBattleLog> {
+    if to_sec < from_sec {
+        return Err(
+            anyhow!("invalid local battle log window: to {to_sec} < from {from_sec}").into(),
+        );
+    }
+    if ship_id <= 0 {
+        return Err(anyhow!("invalid ship id for local battle history: {ship_id}").into());
+    }
+    // `realm` scopes nothing locally today (the account id filters the rows);
+    // it rides the contract alongside the dashboard command's shape.
+    tracing::debug!(
+        account_id,
+        %realm,
+        ship_id,
+        from_sec,
+        to_sec,
+        "local ship battle history scan requested"
+    );
+    tokio::task::spawn_blocking(move || {
+        scan_local_ship_battles(account_id, ship_id, from_sec, to_sec)
+    })
+    .await
+    .map_err(|error| anyhow!("local battle log task failed: {error}"))?
+    .map_err(Into::into)
 }
 
 // ── tests ──────────────────────────────────────────────────────────────────
@@ -669,6 +820,9 @@ mod tests {
             match_group: Some("pvp".into()),
             scenario: Some("domination_3point".into()),
             event_type: None,
+            bot_count: 0,
+            scripted_unit_count: 0,
+            single_team_roster: false,
         }
     }
 
@@ -702,6 +856,9 @@ mod tests {
                 match_group: Some("pvp".into()),
                 scenario: None,
                 event_type: None,
+                bot_count: 0,
+                scripted_unit_count: 0,
+                single_team_roster: false,
                 ship_id: Some(4_182_828_960),
                 team: Some(0),
                 won: Some(true),
@@ -745,6 +902,24 @@ mod tests {
         assert_eq!(row.frags, 3);
         assert!(row.survived);
         assert_eq!(row.exp, Some(1_500));
+    }
+
+    #[test]
+    fn extraction_carries_the_roster_mode_counters() {
+        let candidate = Candidate {
+            bot_count: 4,
+            scripted_unit_count: 1,
+            single_team_roster: true,
+            ..candidate_fixture()
+        };
+        let raw = battle_results_json(42, 538, 0, |row| {
+            row[6] = 0.into();
+            row[7] = 4_182_828_960_i64.into();
+        });
+        let row = extract_battle(&raw, &candidate).expect("row").row;
+        assert_eq!(row.bot_count, 4);
+        assert_eq!(row.scripted_unit_count, 1);
+        assert!(row.single_team_roster);
     }
 
     #[test]
@@ -1000,7 +1175,12 @@ mod tests {
 
         let from = local_ts(2026, 10, 26, 0, 0);
         let to = local_ts(2026, 10, 27, 0, 0);
-        let (scanned, candidates) = walk_candidates(std::slice::from_ref(&root.0), from, to);
+        let (scanned, candidates) = walk_candidates(
+            std::slice::from_ref(&root.0),
+            from,
+            to,
+            CandidateFilter::WaterTable,
+        );
         assert_eq!(scanned, 6, "the walk sees every replay file");
         assert_eq!(candidates.len(), 2, "only pvp/ranked inside the window");
         assert_eq!(candidates[0].date_time, "20261026_120000");
@@ -1036,6 +1216,7 @@ mod tests {
             local_ts(2026, 10, 26, 0, 0),
             local_ts(2026, 10, 27, 0, 0),
             8,
+            CandidateFilter::WaterTable,
         )
         .expect("scan");
         assert_eq!(log.scanned, 2);
@@ -1063,13 +1244,29 @@ mod tests {
         let appdata = TempDir::new("fail-appdata");
         let from = local_ts(2026, 10, 26, 0, 0);
         let to = local_ts(2026, 10, 27, 0, 0);
-        let first =
-            scan_cached(&appdata.0, std::slice::from_ref(&root.0), 42, from, to, 8).expect("scan");
+        let first = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            8,
+            CandidateFilter::WaterTable,
+        )
+        .expect("scan");
         assert_eq!((first.decoded, first.cache_hits, first.pending), (0, 0, 0));
         // No negative cache: the next call spends the budget on the same file
         // again (the retry-later contract) instead of answering it.
-        let second =
-            scan_cached(&appdata.0, std::slice::from_ref(&root.0), 42, from, to, 8).expect("scan");
+        let second = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            8,
+            CandidateFilter::WaterTable,
+        )
+        .expect("scan");
         assert_eq!(second.decoded, 0);
         assert_eq!(second.cache_hits, 0);
         assert!(!appdata.0.join(CACHE_FILE).exists());
@@ -1131,8 +1328,16 @@ mod tests {
 
         // Budget 1: the five cached candidates are free; the sixth is skipped
         // (and reported) once the single fresh decode is spent on it.
-        let log =
-            scan_cached(&appdata.0, std::slice::from_ref(&root.0), 42, from, to, 1).expect("scan");
+        let log = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            1,
+            CandidateFilter::WaterTable,
+        )
+        .expect("scan");
         assert_eq!(log.scanned, 6);
         assert_eq!(
             log.decoded, 0,
@@ -1153,11 +1358,244 @@ mod tests {
 
         // Budget 0: only the cache is consulted, the one undecoded candidate is
         // pending — the shape the webui's follow-up rounds consume.
-        let cached_only =
-            scan_cached(&appdata.0, std::slice::from_ref(&root.0), 42, from, to, 0).expect("scan");
+        let cached_only = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            0,
+            CandidateFilter::WaterTable,
+        )
+        .expect("scan");
         assert_eq!(cached_only.cache_hits, 5);
         assert_eq!(cached_only.pending, 1);
         assert_eq!(cached_only.decoded, 0);
+    }
+
+    #[test]
+    fn ship_filter_keeps_only_that_ship_across_every_mode() {
+        let root = TempDir::new("ship-modes");
+        write_synthetic_replay(
+            &root.0.join("20261026_120000_ship42_pvp.wowsreplay"),
+            r#"{"matchGroup":"pvp","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_130000_ship42_asymm.wowsreplay"),
+            r#"{"matchGroup":"pve","scenario":"asymm_3point_coop","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_140000_ship42_ranked.wowsreplay"),
+            r#"{"matchGroup":"ranked","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_150000_ship99_pve.wowsreplay"),
+            r#"{"matchGroup":"pve","scenario":"asymm_3point_coop","vehicles":[{"id":1,"name":"Beta","relation":0,"shipId":99}]}"#,
+        );
+        let from = local_ts(2026, 10, 26, 0, 0);
+        let to = local_ts(2026, 10, 27, 0, 0);
+        let (scanned, candidates) = walk_candidates(
+            std::slice::from_ref(&root.0),
+            from,
+            to,
+            CandidateFilter::Ship(42),
+        );
+        assert_eq!(scanned, 4, "the walk sees every replay file");
+        assert_eq!(
+            candidates.len(),
+            3,
+            "only ship 42: pvp + ranked + asymmetric (pve family)"
+        );
+        let stamps: Vec<&str> = candidates.iter().map(|c| c.date_time.as_str()).collect();
+        assert_eq!(
+            stamps,
+            ["20261026_140000", "20261026_130000", "20261026_120000"],
+            "newest first, so a budget-limited history scan prefers recent battles"
+        );
+        assert_eq!(candidates[1].scenario.as_deref(), Some("asymm_3point_coop"));
+        // The dashboard command's filter is unchanged: pvp/ranked only, and
+        // it does not restrict the ship.
+        let (_, water) = walk_candidates(
+            std::slice::from_ref(&root.0),
+            from,
+            to,
+            CandidateFilter::WaterTable,
+        );
+        assert_eq!(water.len(), 2);
+    }
+
+    #[test]
+    fn ship_scan_answers_cached_rows_and_counts_pending_only_for_that_ship() {
+        let root = TempDir::new("ship-pending");
+        let appdata = TempDir::new("ship-pending-appdata");
+        let from = local_ts(2026, 10, 26, 0, 0);
+        let to = local_ts(2026, 10, 27, 0, 0);
+        let cached_path = root.0.join("20261026_120000_ship42_pvp.wowsreplay");
+        write_synthetic_replay(
+            &cached_path,
+            r#"{"matchGroup":"pvp","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_130000_ship42_pve.wowsreplay"),
+            r#"{"matchGroup":"pve","scenario":"asymm_3point_coop","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_140000_ship99_pve.wowsreplay"),
+            r#"{"matchGroup":"pve","vehicles":[{"id":1,"name":"Beta","relation":0,"shipId":99}]}"#,
+        );
+        let meta = std::fs::metadata(&cached_path).expect("stat replay");
+        let mtime_ms = meta
+            .modified()
+            .expect("mtime")
+            .duration_since(UNIX_EPOCH)
+            .expect("after epoch")
+            .as_millis() as u64;
+        let mut cache = BattleCache::default();
+        cache.entries.insert(
+            cached_path.to_string_lossy().into_owned(),
+            CacheEntry {
+                len: meta.len(),
+                mtime_ms,
+                battle: cached_battle(42, local_ts(2026, 10, 26, 12, 0), "20261026_120000"),
+            },
+        );
+        save_cache_in(&appdata.0, &cache).expect("seed cache");
+        let log = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            0,
+            CandidateFilter::Ship(42),
+        )
+        .expect("scan");
+        assert_eq!(log.cache_hits, 1);
+        assert_eq!(log.battles.len(), 1);
+        assert_eq!(log.decoded, 0);
+        assert_eq!(
+            log.pending, 1,
+            "only ship 42's undecoded replay is pending; ship 99 is not a candidate"
+        );
+    }
+
+    #[test]
+    fn ship_history_caps_at_the_newest_ninety_six_replays_of_that_ship() {
+        let root = TempDir::new("ship-cap");
+        for i in 0..100u32 {
+            let hour = 10 + i / 60;
+            let minute = i % 60;
+            let stamp = format!("20261026_{hour:02}{minute:02}00");
+            write_synthetic_replay(
+                &root.0.join(format!("{stamp}_ship42.wowsreplay")),
+                r#"{"matchGroup":"pve","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#,
+            );
+        }
+        let from = local_ts(2026, 10, 26, 0, 0);
+        let to = local_ts(2026, 10, 27, 0, 0);
+        let (_, candidates) = walk_candidates(
+            std::slice::from_ref(&root.0),
+            from,
+            to,
+            CandidateFilter::Ship(42),
+        );
+        assert_eq!(candidates.len(), SHIP_HISTORY_CANDIDATES);
+        assert_eq!(
+            candidates.first().map(|c| c.date_time.as_str()),
+            Some("20261026_113900"),
+            "the newest replay is kept"
+        );
+        assert_eq!(
+            candidates.last().map(|c| c.date_time.as_str()),
+            Some("20261026_100400"),
+            "the oldest four of the hundred replays fall outside the window"
+        );
+    }
+
+    #[test]
+    fn ship_candidates_carry_the_roster_mode_counters_from_the_header() {
+        let root = TempDir::new("ship-mode-counters");
+        write_synthetic_replay(
+            &root.0.join("20261026_120000_scripted_op.wowsreplay"),
+            r#"{"matchGroup":"pve","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42},{"id":2,"name":":Bot:","relation":2,"shipId":43},{"id":3,"name":"IDS_OP_X","relation":2,"shipId":44}]}"#,
+        );
+        write_synthetic_replay(
+            &root.0.join("20261026_130000_single_team_op.wowsreplay"),
+            r#"{"matchGroup":"pve","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42},{"id":2,"name":"Bravo","relation":1,"shipId":43}]}"#,
+        );
+        let (_, candidates) = walk_candidates(
+            std::slice::from_ref(&root.0),
+            local_ts(2026, 10, 26, 0, 0),
+            local_ts(2026, 10, 27, 0, 0),
+            CandidateFilter::Ship(42),
+        );
+        assert_eq!(candidates.len(), 2);
+        let scripted = candidates
+            .iter()
+            .find(|c| c.date_time == "20261026_120000")
+            .expect("scripted-op candidate");
+        assert_eq!(scripted.bot_count, 2);
+        assert_eq!(scripted.scripted_unit_count, 1);
+        assert!(
+            !scripted.single_team_roster,
+            "an enemy-side roster is not single-team"
+        );
+        let single_team = candidates
+            .iter()
+            .find(|c| c.date_time == "20261026_130000")
+            .expect("single-team candidate");
+        assert_eq!(single_team.bot_count, 0);
+        assert_eq!(single_team.scripted_unit_count, 0);
+        assert!(
+            single_team.single_team_roster,
+            "players with no enemy-side entry are single-team"
+        );
+    }
+
+    #[test]
+    fn ship_scan_decode_failures_do_not_exhaust_its_budget() {
+        let root = TempDir::new("ship-fail-budget");
+        let appdata = TempDir::new("ship-fail-budget-appdata");
+        let desc =
+            r#"{"matchGroup":"pve","vehicles":[{"id":1,"name":"Alpha","relation":0,"shipId":42}]}"#;
+        write_synthetic_replay(&root.0.join("20261026_100000_a.wowsreplay"), desc);
+        write_synthetic_replay(&root.0.join("20261026_110000_b.wowsreplay"), desc);
+        write_synthetic_replay(&root.0.join("20261026_120000_c.wowsreplay"), desc);
+        let from = local_ts(2026, 10, 26, 0, 0);
+        let to = local_ts(2026, 10, 27, 0, 0);
+        let log = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&root.0),
+            42,
+            from,
+            to,
+            1,
+            CandidateFilter::Ship(42),
+        )
+        .expect("ship scan");
+        assert_eq!(log.decoded, 0);
+        assert_eq!(
+            log.pending, 0,
+            "failed candidates never spend the ship-history decode budget"
+        );
+        // The dashboard's water-table batch keeps its up-front budget charge.
+        let wt_root = TempDir::new("ship-fail-budget-wt");
+        let wt_desc = r#"{"matchGroup":"pvp"}"#;
+        write_synthetic_replay(&wt_root.0.join("20261026_100000_a.wowsreplay"), wt_desc);
+        write_synthetic_replay(&wt_root.0.join("20261026_110000_b.wowsreplay"), wt_desc);
+        write_synthetic_replay(&wt_root.0.join("20261026_120000_c.wowsreplay"), wt_desc);
+        let dashboard = scan_cached(
+            &appdata.0,
+            std::slice::from_ref(&wt_root.0),
+            42,
+            from,
+            to,
+            1,
+            CandidateFilter::WaterTable,
+        )
+        .expect("water-table scan");
+        assert_eq!(dashboard.decoded, 0);
+        assert_eq!(dashboard.pending, 2);
     }
 
     /// Manual validation against a real replay folder (never runs in CI):
@@ -1195,6 +1633,7 @@ mod tests {
             from_sec,
             to_sec,
             4_096,
+            CandidateFilter::WaterTable,
         )
         .expect("scan the real corpus");
         for battle in &log.battles {
@@ -1234,6 +1673,7 @@ mod tests {
             from_sec,
             to_sec,
             4_096,
+            CandidateFilter::WaterTable,
         )
         .expect("cached scan");
         assert_eq!(cached.decoded, 0, "the second call must not decode again");

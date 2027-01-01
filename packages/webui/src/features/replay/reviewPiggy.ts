@@ -30,14 +30,14 @@ export const POOLS: Record<string, string[]> = {
   "praise:stellar": ["pig-like-cloud"],
   "praise:great": ["pig-like-cloud"],
   "praise:good": ["pig-like-cloud"],
-  // Encouragement speaks as the app's OWN piggy mascot (pig-mascot.webp,
-  // a copy of logo.webp): the community memes that fit a comforting tone
-  // could not be background-removed cleanly, and the mascot is the one
-  // pig whose comfort reads as the app speaking. Non-baseline battles take
-  // the neutral default voice — the AI score is informational, never a tone
-  // signal (models trained on random-battle play misjudge PvE families).
+  // Encouragement and the neutral report speak as the app's OWN piggy
+  // mascot (pig-mascot.webp, a copy of logo.webp): the community memes that
+  // fit a comforting/neutral tone could not be background-removed cleanly,
+  // and the mascot is the one pig whose calm reads as the app speaking.
+  // Without same-mode same-ship history the card is that neutral report —
+  // never an encouragement, and never driven by the AI score.
   "encourage:baseline": ["pig-mascot"],
-  "encourage:default": ["pig-mascot"],
+  neutral: ["pig-mascot"],
 };
 
 /** A tiny stable string hash (FNV-1a) — good enough to pick stickers
@@ -52,19 +52,21 @@ export function piggyHash(text: string): number {
 }
 
 /** The pool key a card state maps to. Praise cards split per tier;
- *  encouragement cards split by the voice's evidence source. */
+ *  encouragement (always baseline-backed) and the neutral report each have
+ *  their own pool, both the app mascot. */
 export function piggyPoolKey(slot: PiggySlot): string {
   if (slot.kind === "loading") return "loading";
-  const { tone, tier, source } = slot.review;
+  const { tone, tier } = slot.review;
   if (tone === "praise") return `praise:${tier}`;
-  return `encourage:${source}`;
+  if (tone === "encourage") return "encourage:baseline";
+  return "neutral";
 }
 
 /** The sticker (its `/piggy/<name>.webp` public URL) for one card state —
  *  deterministic per battle, drawn from the state's pool. Never null: every
  *  reachable state has a pool. */
 export function piggyFor(slot: PiggySlot, battleKey: string | null): string {
-  const pool = POOLS[piggyPoolKey(slot)] ?? POOLS["encourage:default"];
+  const pool = POOLS[piggyPoolKey(slot)] ?? POOLS.neutral;
   const idx = battleKey ? piggyHash(battleKey) % pool.length : 0;
   return `/piggy/${pool[idx]}.webp`;
 }

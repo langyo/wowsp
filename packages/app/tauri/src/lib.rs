@@ -677,6 +677,10 @@ pub fn run() {
             // commands/local_battles.rs) — decodes the BattleResults (0x22)
             // payload of the local replay corpus behind a persistent cache.
             commands::local_battles::read_local_battle_log,
+            // Same ledger, scoped to ONE recorder ship across every mode —
+            // the post-battle review's per-mode × per-ship history model
+            // (asymmetric & other PvE modes have no upstream career bucket).
+            commands::local_battles::read_local_ship_battles,
             // Replay-share contribution (录像共享计划, commands/contribution/)
             // — cross-platform: identity/consent/anon credentials, the
             // wanted-ruleset cache, the share planner and the single-flight

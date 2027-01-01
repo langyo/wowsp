@@ -371,12 +371,13 @@ pub(crate) async fn fetch_expected_pr_rows(
 
 /// Per-ship career counters of ONE battle type for one account — the lean
 /// read behind the post-battle kudos baseline (`mode` is the webui's kudos
-/// mode: "pvp" for random battles, "ranked"). The full command above
-/// answers a question several times this size — seven more mode documents,
-/// the official-API racer, PR, ship names — and writes three caches; a card
-/// that compares one battle with the player's own average on one ship
-/// needs the `pvp` document for random battles and the three `rank_*` ones
-/// for ranked, so that is all this asks upstream for. Nothing is cached in
+/// mode: "pvp" for random battles, "ranked", "cooperative" for the `pve`
+/// document). The full command above answers a question several times this
+/// size — seven more mode documents, the official-API racer, PR, ship names
+/// — and writes three cache sources; a card that compares one battle with the
+/// player's own average on one ship asks only for that battle type's own
+/// document(s): the `pvp` document for random battles, the three `rank_*`
+/// ones for ranked, or the `pve` document for co-op. Nothing is cached in
 /// either direction: the caller wants the career as the battle began and
 /// pays one small read per battle for it. The decisions live in
 /// [`ship_mode_career_from`]; this is the transport plus a delegation.

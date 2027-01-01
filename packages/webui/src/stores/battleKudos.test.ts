@@ -13,6 +13,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   ArenaInfo,
+  LocalBattle,
+  LocalBattleLog,
   ReplayStream,
   ShipModeCareerRow,
   StaticMoment,
@@ -30,6 +32,8 @@ vi.mock("@/api", async (importOriginal) => {
       readLiveReplaySnapshot: vi.fn(),
       readReplayPositions: vi.fn(),
       lookupPlayerShipModeStats: vi.fn(),
+      readLocalShipBattles: vi.fn(),
+      getExpectedPrTable: vi.fn(),
       decisionStaticReport: vi.fn(),
     },
   };
@@ -61,9 +65,11 @@ import { fetchRosterAccount } from "@/composables/useRosterStats";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
 import { useStatsPrefsStore } from "@/stores/statsPrefs";
-import { REVIEW_BASE_FALLBACK_MS, useBattleKudosStore } from "./battleKudos";
+import { KUDOS_LOCAL_SCAN_ROUNDS, REVIEW_BASE_FALLBACK_MS, useBattleKudosStore } from "./battleKudos";
 
 const lookupShipMode = vi.mocked(api.lookupPlayerShipModeStats);
+const readLocalShip = vi.mocked(api.readLocalShipBattles);
+const expectedTable = vi.mocked(api.getExpectedPrTable);
 const readReplayPositions = vi.mocked(api.readReplayPositions);
 const decisionStaticReport = vi.mocked(api.decisionStaticReport);
 const accountOf = vi.mocked(fetchRosterAccount);
@@ -88,13 +94,47 @@ const SHIP_ROW: ShipModeCareerRow = {
   battles: 200,
   damageCaused: 20_000_000,
   frags: 240,
+  wins: 110,
 };
 
 /** The same career at half the damage: distinguishes one attempt's answer
  *  from another's in the cluster re-arm cases. */
 const OTHER_ROW: ShipModeCareerRow = { ...SHIP_ROW, damageCaused: 10_000_000 };
 
-const BASELINE = { battles: 200, avgDamage: 100_000, avgFrags: 1.2 };
+const BASELINE = {
+  battles: 200,
+  avgDamage: 100_000,
+  avgFrags: 1.2,
+  pr: 1650,
+  origin: "career",
+};
+
+/** An empty local replay ledger: no same-mode same-ship history on disk. */
+function emptyLocalLog(over: Partial<LocalBattleLog> = {}): LocalBattleLog {
+  return { battles: [], scanned: 0, decoded: 0, cacheHits: 0, pending: 0, ...over };
+}
+
+/** One local replay row for the sailed ship's asymmetric battles. */
+function localRow(over: Partial<LocalBattle> = {}): LocalBattle {
+  return {
+    timestamp: 1_700_000_000,
+    dateTime: "20261120_120000",
+    matchGroup: "pve",
+    scenario: "asymm_3point_coop",
+    eventType: "pve_asym",
+    botCount: 0,
+    scriptedUnitCount: 0,
+    singleTeamRoster: false,
+    shipId: SHIP,
+    team: 0,
+    won: true,
+    damage: 80_000,
+    frags: 2,
+    survived: true,
+    exp: 1200,
+    ...over,
+  };
+}
 
 /** One AI static report around the recorder's own row. */
 function aiReport(opts: {
@@ -246,16 +286,22 @@ describe("battleKudos store", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     lookupShipMode.mockReset();
+    readLocalShip.mockReset();
+    expectedTable.mockReset();
     readReplayPositions.mockReset();
     decisionStaticReport.mockReset();
     accountOf.mockReset();
     enqueue.mockClear();
     accountOf.mockResolvedValue({ accountId: 10, realm: "asia" });
     lookupShipMode.mockResolvedValue([SHIP_ROW]);
+    readLocalShip.mockResolvedValue(emptyLocalLog());
+    expectedTable.mockResolvedValue([]);
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
     decisionStaticReport.mockResolvedValue(aiReport());
     useCapabilitiesStore().aiInference = true;
     useStatsPrefsStore().setKudosEnabled(true);
+    useStatsPrefsStore().setPrEnabled(true);
+    useStatsPrefsStore().setPrAlgo("winrate");
   });
 
   it("freezes the player's pre-battle baseline once per battle", async () => {
@@ -270,6 +316,7 @@ describe("battleKudos store", () => {
     expect(accountOf).toHaveBeenCalledTimes(1);
     expect(accountOf).toHaveBeenCalledWith("Me", "asia");
     expect(kudos.baseline).toEqual(BASELINE);
+    expect(readLocalShip).not.toHaveBeenCalled();
     expect(kudos.armedStamp).toBe(ARENA.dateTime);
   });
 
@@ -304,14 +351,20 @@ describe("battleKudos store", () => {
 
   it("asks for the ranked career of a ranked battle", async () => {
     lookupShipMode.mockResolvedValue([
-      { shipId: SHIP, battles: 40, damageCaused: 4_400_000, frags: 60 },
+      { shipId: SHIP, battles: 40, damageCaused: 4_400_000, frags: 60, wins: 22 },
     ]);
     const kudos = useBattleKudosStore();
     kudos.arm({ ...ARENA, matchGroup: "ranked" }, "asia", false);
     await flush();
 
     expect(lookupShipMode).toHaveBeenCalledWith(10, "asia", "ranked");
-    expect(kudos.baseline).toEqual({ battles: 40, avgDamage: 110_000, avgFrags: 1.5 });
+    expect(kudos.baseline).toEqual({
+      battles: 40,
+      avgDamage: 110_000,
+      avgFrags: 1.5,
+      pr: 1650,
+      origin: "career",
+    });
   });
 
   it("yields no baseline with the pref off", async () => {
@@ -338,13 +391,30 @@ describe("battleKudos store", () => {
     expect(kudos.baseline).toBeNull();
   });
 
-  it.each(["pve", "clan", "brawl"])("skips a %s battle: no career bucket to compare", async (group) => {
+  it("asks for the cooperative career bucket of a co-op battle", async () => {
     const kudos = useBattleKudosStore();
-    kudos.arm({ ...ARENA, matchGroup: group }, "asia", false);
+    kudos.arm({ ...ARENA, matchGroup: "pve" }, "asia", false);
     await flush();
 
-    expect(accountOf).not.toHaveBeenCalled();
+    expect(lookupShipMode).toHaveBeenCalledWith(10, "asia", "cooperative");
+    // Co-op has no PR caliber — the averages stand alone, never a borrowed PR.
+    expect(kudos.baseline).toEqual({ ...BASELINE, pr: null });
+    expect(readLocalShip).not.toHaveBeenCalled();
   });
+
+  it.each(["clan", "brawl"])(
+    "models a %s battle from the same ship's local replay history instead of an upstream bucket",
+    async (group) => {
+      const kudos = useBattleKudosStore();
+      kudos.arm({ ...ARENA, matchGroup: group }, "asia", false);
+      await flush();
+
+      expect(accountOf).toHaveBeenCalledTimes(1);
+      expect(lookupShipMode).not.toHaveBeenCalled();
+      expect(readLocalShip).toHaveBeenCalledWith(10, "asia", SHIP, 0, expect.any(Number));
+      expect(kudos.baseline).toBeNull();
+    },
+  );
 
   it("re-arms once the cluster resolves", async () => {
     const kudos = useBattleKudosStore();
@@ -380,12 +450,12 @@ describe("battleKudos store", () => {
     expect(accountOf).toHaveBeenLastCalledWith("Me", "na");
     expect(lookupShipMode).toHaveBeenCalledTimes(2);
     expect(lookupShipMode).toHaveBeenLastCalledWith(10, "na", "pvp");
-    expect(kudos.baseline).toEqual({ battles: 200, avgDamage: 50_000, avgFrags: 1.2 });
+    expect(kudos.baseline).toEqual({ ...BASELINE, avgDamage: 50_000 });
 
     stale.resolve([SHIP_ROW]);
     await flush();
 
-    expect(kudos.baseline).toEqual({ battles: 200, avgDamage: 50_000, avgFrags: 1.2 });
+    expect(kudos.baseline).toEqual({ ...BASELINE, avgDamage: 50_000 });
   });
 
   it("sends no career read for an attempt the cluster superseded", async () => {
@@ -421,7 +491,7 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(accountOf).toHaveBeenCalledTimes(2);
-    expect(kudos.baseline).toEqual({ battles: 200, avgDamage: 50_000, avgFrags: 1.2 });
+    expect(kudos.baseline).toEqual({ ...BASELINE, avgDamage: 50_000 });
   });
 
   it("keeps an unresolvable account off the card", async () => {
@@ -487,7 +557,7 @@ describe("battleKudos store", () => {
     lookupShipMode.mockResolvedValueOnce([OTHER_ROW]);
     kudos.arm({ ...ARENA, dateTime: "2026-12-25T16:10:00" }, "asia", false);
     await flush();
-    expect(kudos.baseline).toEqual({ battles: 200, avgDamage: 50_000, avgFrags: 1.2 });
+    expect(kudos.baseline).toEqual({ ...BASELINE, avgDamage: 50_000 });
 
     // The first battle's answer arrives last and must never land.
     // MUT:epoch-guard — without the `seq !== epoch` comparison it
@@ -497,7 +567,7 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(kudos.armedStamp).toBe("2026-12-25T16:10:00");
-    expect(kudos.baseline).toEqual({ battles: 200, avgDamage: 50_000, avgFrags: 1.2 });
+    expect(kudos.baseline).toEqual({ ...BASELINE, avgDamage: 50_000 });
   });
 
   it("leaves the battle without a card when the career read fails", async () => {
@@ -542,7 +612,7 @@ describe("battleKudos store", () => {
     // MUT:baseline-watch-source — the feed is already final when the slow
     // lookup lands; without the baseline among the watch sources this
     // battle never upgrades to the baseline praise. The AI evidence still
-    // yields an encouragement review in the meantime.
+    // yields a neutral report in the meantime.
     const pending = deferred<ShipModeCareerRow[]>();
     lookupShipMode.mockReturnValueOnce(pending.promise);
     readReplayPositions.mockResolvedValue(settledStream(180_000, 2));
@@ -554,8 +624,8 @@ describe("battleKudos store", () => {
     expect(readReplayPositions).toHaveBeenCalledTimes(1);
     expect(useLiveSelfStore().phase).toBe("final");
     expect(kudos.verdict).toEqual({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       highlights: [],
       achievements: [],
@@ -596,7 +666,7 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(kudos.verdict).not.toBeNull();
-    expect(kudos.verdict?.tone).toBe("encourage");
+    expect(kudos.verdict?.tone).toBe("neutral");
   });
 
   it("asks the self feed for the settled parse", async () => {
@@ -674,8 +744,8 @@ describe("battleKudos store", () => {
     expect(decisionStaticReport).toHaveBeenCalledTimes(1);
     expect(kudos.settledPath).toBe("finished.wowsreplay");
     expect(kudos.verdict).toEqual({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       highlights: [],
       achievements: [],
@@ -698,19 +768,25 @@ describe("battleKudos store", () => {
         ],
       }),
     );
+    lookupShipMode.mockResolvedValue([]);
     readReplayPositions.mockResolvedValue(settledStream(90_000, 1));
     const kudos = useBattleKudosStore();
     kudos.arm({ ...ARENA, matchGroup: "pve" }, "asia", false);
     await flush();
-    expect(accountOf).not.toHaveBeenCalled();
+    // Co-op reads its own career bucket; here it has no row, so the local
+    // ledger is consulted too — with no history either, the review stays
+    // neutral.
+    expect(accountOf).toHaveBeenCalledTimes(1);
+    expect(lookupShipMode).toHaveBeenCalledWith(10, "asia", "cooperative");
+    expect(readLocalShip).toHaveBeenCalledTimes(1);
 
     kudos.settle("pve.wowsreplay", ARENA);
     await flush();
 
     // The AI score is informational only — it never promotes the tone.
     expect(kudos.verdict).toEqual({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       highlights: [],
       achievements: [],
@@ -728,7 +804,7 @@ describe("battleKudos store", () => {
     expect(kudos.aiSummary?.wholeGame).toBe(0.78);
   });
 
-  it("encourages when the AI score is below the praise bar and no baseline applies", async () => {
+  it("keeps a neutral report when the AI score is low and no baseline applies", async () => {
     decisionStaticReport.mockResolvedValue(aiReport({ wholeGame: 0.4 }));
     readReplayPositions.mockResolvedValue(settledStream(70_000, 0));
     const kudos = useBattleKudosStore();
@@ -736,8 +812,8 @@ describe("battleKudos store", () => {
     await flush();
 
     expect(kudos.verdict).toMatchObject({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       damage: 70_000,
       frags: 0,
@@ -774,7 +850,7 @@ describe("battleKudos store", () => {
     expect(kudos.aiStatus).toBe("unavailable");
     expect(kudos.aiUnavailable).toBe("model-missing");
     expect(kudos.verdict).toMatchObject({
-      tone: "encourage",
+      tone: "neutral",
       source: "default",
     });
   });
@@ -805,7 +881,7 @@ describe("battleKudos store", () => {
     expect(kudos.aiStatus).toBe("unavailable");
     expect(kudos.aiUnavailable).toBe("no-data");
     expect(kudos.aiSummary).toBeNull();
-    expect(kudos.verdict).toMatchObject({ tone: "encourage", source: "default" });
+    expect(kudos.verdict).toMatchObject({ tone: "neutral", source: "default" });
   });
 
   it("marks an AI timeout as unavailable and lets a late answer upgrade in place", async () => {
@@ -830,7 +906,7 @@ describe("battleKudos store", () => {
       expect(kudos.aiSummary?.wholeGame).toBe(0.8);
       // The AI score is informational: it lands in the summary but never
       // picks the tone.
-      expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
+      expect(kudos.verdict).toMatchObject({ tone: "neutral", tier: "neutral", source: "default" });
     } finally {
       vi.useRealTimers();
     }
@@ -897,8 +973,8 @@ describe("battleKudos store", () => {
     // No baseline was armed for this battle, so the review is the neutral
     // default voice — the AI score never picks the tone.
     expect(kudos.verdict).toMatchObject({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       damage: 100_000,
       frags: 1,
@@ -916,8 +992,8 @@ describe("battleKudos store", () => {
 
     expect(kudos.verdict).not.toBeNull();
     expect(kudos.verdict).toMatchObject({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       settled: false,
     });
@@ -938,8 +1014,8 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(2500);
       expect(kudos.verdict).not.toBeNull();
       expect(kudos.verdict).toMatchObject({
-        tone: "encourage",
-        tier: "encourage",
+        tone: "neutral",
+        tier: "neutral",
         source: "default",
         settled: false,
         statsAvailable: false,
@@ -964,8 +1040,8 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(REVIEW_BASE_FALLBACK_MS);
 
       expect(kudos.verdict).toMatchObject({
-        tone: "encourage",
-        tier: "encourage",
+        tone: "neutral",
+        tier: "neutral",
         source: "default",
         statsAvailable: false,
         settled: false,
@@ -977,7 +1053,7 @@ describe("battleKudos store", () => {
       replay.resolve(settledStream(120_000, 2));
       await vi.advanceTimersByTimeAsync(0);
       expect(kudos.verdict).toMatchObject({
-        tone: "encourage",
+        tone: "neutral",
         source: "default",
         settled: true,
         damage: 120_000,
@@ -989,7 +1065,7 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(0);
       // The late AI evidence lands in the summary for display, but the
       // verdict stays the neutral default (no baseline was armed).
-      expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
+      expect(kudos.verdict).toMatchObject({ tone: "neutral", tier: "neutral", source: "default" });
       kudos.reset();
     } finally {
       vi.useRealTimers();
@@ -1011,13 +1087,13 @@ describe("battleKudos store", () => {
     await flush();
     expect(kudos.aiStatus).toBe("loading");
     expect(kudos.aiSummary).toBeNull();
-    expect(kudos.verdict).toMatchObject({ tone: "encourage", source: "default" });
+    expect(kudos.verdict).toMatchObject({ tone: "neutral", source: "default" });
 
     secondAi.resolve(aiReport({ wholeGame: 0.6, coverage: 1 }));
     await flush();
     expect(kudos.aiSummary?.wholeGame).toBe(0.6);
     // The AI evidence is display-only: it never flips the neutral voice.
-    expect(kudos.verdict).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
+    expect(kudos.verdict).toMatchObject({ tone: "neutral", tier: "neutral", source: "default" });
   });
 
   it("does not reuse the previous battle's model when the settle arena has no dateTime", async () => {
@@ -1038,8 +1114,8 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(0);
       await vi.advanceTimersByTimeAsync(2500);
       expect(kudos.verdict).toMatchObject({
-        tone: "encourage",
-        tier: "encourage",
+        tone: "neutral",
+        tier: "neutral",
         source: "default",
         settled: false,
         statsAvailable: false,
@@ -1071,8 +1147,8 @@ describe("battleKudos store", () => {
       await vi.advanceTimersByTimeAsync(2500);
       expect(kudos.verdict).not.toBeNull();
       expect(kudos.verdict).toMatchObject({
-        tone: "encourage",
-        tier: "encourage",
+        tone: "neutral",
+        tier: "neutral",
         source: "default",
         settled: false,
         statsAvailable: false,
@@ -1158,6 +1234,242 @@ describe("battleKudos store", () => {
 
     expect(accountOf).toHaveBeenCalledTimes(2);
     expect(kudos.baseline).toEqual(BASELINE);
+  });
+  it("builds asymmetric history from the same ship's local replays and praises 176k", async () => {
+    const asymmetric = {
+      ...ARENA,
+      dateTime: "2026-12-25T15:30:00",
+      matchGroup: "pve",
+      scenario: "asymm_3point_coop",
+      eventType: "pve_asym",
+    } as ArenaInfo;
+    const rows: LocalBattle[] = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        localRow({ timestamp: 1_700_000_000 + i, dateTime: `202611${10 + i}_120000` }),
+      ),
+      localRow({ shipId: 1 }),
+      localRow({ matchGroup: "pvp", scenario: "domination", eventType: "pvp" }),
+      // The current battle's own row (its replay row appears after settlement).
+      localRow({ dateTime: "20261225_153000", damage: 176_314, frags: 7 }),
+    ];
+    readLocalShip.mockResolvedValueOnce(emptyLocalLog({ battles: rows, decoded: rows.length }));
+    readReplayPositions.mockResolvedValue(settledStream(176_314, 7));
+    const kudos = useBattleKudosStore();
+    kudos.arm(asymmetric, "asia", false);
+    await flush();
+
+    expect(lookupShipMode).not.toHaveBeenCalled();
+    expect(readLocalShip).toHaveBeenCalledWith(10, "asia", SHIP, 0, expect.any(Number));
+    expect(kudos.baseline).toEqual({
+      battles: 10,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+
+    kudos.settle("asym.wowsreplay", asymmetric);
+    await flush();
+    expect(kudos.verdict).toMatchObject({
+      tone: "praise",
+      tier: "stellar",
+      source: "baseline",
+      damage: 176_314,
+      frags: 7,
+    });
+  });
+
+  it("follows pending local decode rounds until the same-mode history is complete", async () => {
+    const brawlRows = Array.from({ length: 10 }, (_, i) =>
+      localRow({
+        timestamp: 1_700_000_000 + i,
+        dateTime: `202611${10 + i}_120000`,
+        matchGroup: "brawl",
+        scenario: null,
+        eventType: null,
+      }),
+    );
+    readLocalShip
+      .mockResolvedValueOnce(emptyLocalLog({ battles: brawlRows.slice(0, 5), pending: 1 }))
+      .mockResolvedValueOnce(emptyLocalLog({ battles: brawlRows, pending: 0 }));
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "brawl" }, "asia", false);
+    await flush();
+
+    expect(readLocalShip).toHaveBeenCalledTimes(2);
+    expect(kudos.baseline).toEqual({
+      battles: 10,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+  });
+
+  it("computes historical PR from career wins under the expected algorithm", async () => {
+    useStatsPrefsStore().setPrAlgo("expected");
+    expectedTable.mockResolvedValueOnce([
+      { shipId: SHIP, avgDamage: 80_000, avgFrags: 1, winrate: 50 },
+    ]);
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    expect(expectedTable).toHaveBeenCalledTimes(1);
+    expect(kudos.baseline).toEqual({ ...BASELINE, pr: 1558 });
+  });
+
+  it("never fabricates expected-value PR for ranked (no PR caliber there)", async () => {
+    useStatsPrefsStore().setPrAlgo("expected");
+    lookupShipMode.mockResolvedValue([
+      { shipId: SHIP, battles: 40, damageCaused: 4_400_000, frags: 60, wins: 22 },
+    ]);
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "ranked" }, "asia", false);
+    await flush();
+
+    expect(expectedTable).not.toHaveBeenCalled();
+    expect(kudos.baseline).toEqual({
+      battles: 40,
+      avgDamage: 110_000,
+      avgFrags: 1.5,
+      pr: null,
+      origin: "career",
+    });
+  });
+
+  it("falls back to local history when the career lookup fails", async () => {
+    lookupShipMode.mockRejectedValueOnce(new Error("wg down"));
+    const pvpRows = Array.from({ length: 10 }, (_, i) =>
+      localRow({
+        timestamp: 1_700_000_000 + i,
+        dateTime: `202611${10 + i}_120000`,
+        matchGroup: "pvp",
+        scenario: "domination",
+        eventType: null,
+      }),
+    );
+    readLocalShip.mockResolvedValueOnce(emptyLocalLog({ battles: pvpRows }));
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    expect(kudos.baseline).toEqual({
+      battles: 10,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+  });
+
+  it("gives practice spaces no baseline and a neutral review", async () => {
+    readReplayPositions.mockResolvedValue(settledStream(50_000, 0));
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "training" }, "asia", false);
+    await flush();
+
+    expect(accountOf).not.toHaveBeenCalled();
+    expect(lookupShipMode).not.toHaveBeenCalled();
+    expect(readLocalShip).not.toHaveBeenCalled();
+
+    kudos.settle("training.wowsreplay", { ...ARENA, matchGroup: "training" });
+    await flush();
+    expect(kudos.verdict).toMatchObject({ tone: "neutral", tier: "neutral", source: "default" });
+  });
+
+  it("never fabricates co-op PR under the expected algorithm either", async () => {
+    useStatsPrefsStore().setPrAlgo("expected");
+    lookupShipMode.mockResolvedValue([{ ...SHIP_ROW }]);
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "pve" }, "asia", false);
+    await flush();
+
+    expect(expectedTable).not.toHaveBeenCalled();
+    expect(kudos.baseline).toEqual({ ...BASELINE, pr: null });
+  });
+
+  it("freezes the local-history window at the arm-time second", async () => {
+    // MUT:arm-window — the account resolve may settle long after the arm;
+    // a Date.now() taken inside the scan would let replays written between
+    // arm and the scan (the settled battle itself!) into the window.
+    vi.useFakeTimers();
+    try {
+      const accountGate = deferred<{ accountId: number; realm: string }>();
+      accountOf.mockReturnValueOnce(accountGate.promise);
+      const kudos = useBattleKudosStore();
+      const armSec = Math.floor(Date.now() / 1000);
+      kudos.arm({ ...ARENA, matchGroup: "brawl" }, "asia", false);
+
+      // Time passes while the account resolves (the battle settles, its
+      // replay lands) — the window must stay pinned to the arm second.
+      await vi.advanceTimersByTimeAsync(120_000);
+      accountGate.resolve({ accountId: 10, realm: "asia" });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(readLocalShip).toHaveBeenCalledWith(10, "asia", SHIP, 0, armSec);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops following pending local decode rounds after the capped count", async () => {
+    // MUT:rounds-cap — 1 initial call + KUDOS_LOCAL_SCAN_ROUNDS follow-ups;
+    // a wedged decode pool must never spin an unbounded request loop, and
+    // whatever decoded by then still builds the baseline.
+    const brawlRows = Array.from({ length: 10 }, (_, i) =>
+      localRow({
+        timestamp: 1_700_000_000 + i,
+        dateTime: `202611${10 + i}_120000`,
+        matchGroup: "brawl",
+        scenario: null,
+        eventType: null,
+      }),
+    );
+    readLocalShip
+      .mockResolvedValueOnce(emptyLocalLog({ battles: [], pending: 1 }))
+      .mockResolvedValueOnce(emptyLocalLog({ battles: [], pending: 1 }))
+      .mockResolvedValueOnce(emptyLocalLog({ battles: [], pending: 1 }))
+      .mockResolvedValueOnce(
+        emptyLocalLog({ battles: brawlRows.slice(0, 10), pending: 1 }),
+      );
+    const kudos = useBattleKudosStore();
+    kudos.arm({ ...ARENA, matchGroup: "brawl" }, "asia", false);
+    await flush();
+
+    expect(readLocalShip).toHaveBeenCalledTimes(1 + KUDOS_LOCAL_SCAN_ROUNDS);
+    expect(kudos.baseline).toEqual({
+      battles: 10,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+  });
+
+  it("skips the local scan when a same-mode career row exists but is too thin", async () => {
+    lookupShipMode.mockResolvedValue([{ ...SHIP_ROW, battles: 5 }]);
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    expect(kudos.baseline).toBeNull();
+    expect(readLocalShip).not.toHaveBeenCalled();
+  });
+
+  it("omits the historical PR reference while the rating display is disabled", async () => {
+    useStatsPrefsStore().setPrEnabled(false);
+    const kudos = useBattleKudosStore();
+    kudos.arm(ARENA, "asia", false);
+    await flush();
+
+    expect(kudos.baseline).toEqual({
+      battles: 200,
+      avgDamage: 100_000,
+      avgFrags: 1.2,
+      pr: null,
+      origin: "career",
+    });
   });
 });
 

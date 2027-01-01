@@ -376,7 +376,7 @@
       "baseline": "Cette fois tu n'as pas dépassé ta propre moyenne. Ne te décourage pas : retrouve ton rythme à la prochaine bataille."
     },
     "neutral": {
-      "lead": "Pas encore assez d'historique pour ce navire dans ce mode : les chiffres sont affichés sans évaluation."
+      "lead": "Cette bataille ne remplit pas encore les conditions d'évaluation (historique insuffisant ou résultat non associé) — seuls les chiffres sont affichés, sans note."
     },
     "ai": {
       "title": "Analyse des erreurs par l'IA",

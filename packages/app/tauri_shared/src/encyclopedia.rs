@@ -127,8 +127,10 @@ pub struct ShipModeBreakdown {
 
 /// One ship's career counters in a single battle type — the lean answer of
 /// the `lookup_player_ship_mode_stats` command (the post-battle kudos
-/// baseline reads one such row per battle). The three totals an
-/// average-per-battle comparison rests on: no names, PR or other modes.
+/// baseline reads one such row per battle). The totals an average-per-battle
+/// comparison rests on — battles, damage, frags and wins (wins let the
+/// caller derive the historical PR on the same scale every roster PR uses;
+/// no names, PR field or other modes travel on the wire).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShipModeCareerRow {
@@ -136,6 +138,7 @@ pub struct ShipModeCareerRow {
     pub battles: i64,
     pub damage_caused: i64,
     pub frags: i64,
+    pub wins: i64,
 }
 
 /// Per-ship career totals at one moment — the compact subset of

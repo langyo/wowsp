@@ -22,11 +22,21 @@ pub struct LocalBattle {
     /// The same timestamp in the filename's raw `YYYYMMDD[_HHMMSS]` form —
     /// the display date the replay list already uses.
     pub date_time: String,
-    /// Replay header fields: match group ("pvp" / "ranked" for the rows kept
-    /// here), scenario name and battle-script id.
+    /// Replay header fields: match group, scenario name and battle-script id.
     pub match_group: Option<String>,
     pub scenario: Option<String>,
     pub event_type: Option<String>,
+    /// Replay-header roster counters — the same inputs the live mode
+    /// classifier (`modeKey`) reads: bot-nickname roster entries, scripted-unit
+    /// entries, and whether the listed roster is single-team (players present,
+    /// no enemy-side entries). Carried on the row so a history row classifies
+    /// into the SAME mode key as the live battle it will be compared with.
+    #[serde(default)]
+    pub bot_count: u32,
+    #[serde(default)]
+    pub scripted_unit_count: u32,
+    #[serde(default)]
+    pub single_team_roster: bool,
     /// GameParams ship id the recorder played (playersPublicInfo index 7).
     pub ship_id: Option<i64>,
     /// Team slot (index 6; 0/1 for the two battle sides).

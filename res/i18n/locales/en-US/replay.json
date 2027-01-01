@@ -376,7 +376,7 @@
       "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle."
     },
     "neutral": {
-      "lead": "Not enough history for this ship in this mode yet — showing the numbers without a rating."
+      "lead": "This battle doesn't meet the rating conditions yet (not enough history, or the result didn't settle) — showing the numbers without a rating."
     },
     "ai": {
       "title": "AI review",

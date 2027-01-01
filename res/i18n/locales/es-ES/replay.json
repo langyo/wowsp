@@ -376,7 +376,7 @@
       "baseline": "Esta vez no superaste tu propia media. No te desanimes: recupera el ritmo en la próxima batalla."
     },
     "neutral": {
-      "lead": "Aún no hay suficiente historial para este barco en este modo: mostramos los datos sin valoración."
+      "lead": "Esta batalla aún no cumple las condiciones de valoración (historial insuficiente o el resultado no se asoció) — se muestran solo los números, sin valoración."
     },
     "ai": {
       "title": "Revisión de fallos por IA",

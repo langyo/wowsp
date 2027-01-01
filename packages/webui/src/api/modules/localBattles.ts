@@ -26,6 +26,14 @@ export interface LocalBattle {
   scenario?: string | null;
   /** Battle-script id (`PCVE027` …). */
   eventType?: string | null;
+  /** Replay-header roster counters — the same inputs the live mode
+   *  classifier (`modeKey`) reads: bot-nickname roster entries, scripted
+   *  scenario units, and whether the listed roster is single-team. Present on
+   *  every row from the v3 decode cache; history matching must pass them so a
+   *  local row classifies into the same mode as the live arena. */
+  botCount: number;
+  scriptedUnitCount: number;
+  singleTeamRoster: boolean;
   /** The recorder's ship id (battle results index 7). */
   shipId?: number | null;
   /** The recorder's team slot from the battle results (index 6). */
@@ -66,6 +74,26 @@ export const localBattlesApi = {
     transport.invoke<LocalBattleLog>(RPC.read_local_battle_log, {
       accountId,
       realm,
+      fromSec,
+      toSec,
+    }),
+  /** The same decoded ledger, scoped to ONE recorder ship and EVERY mode:
+   *  the post-battle review's mode × ship history source for the modes the
+   *  WG/Vortex career buckets do not cover (asymmetric, operations, brawls,
+   *  events, ...). The backend filters candidates by the replay header's
+   *  recorder ship before any decode; callers still freeze the window at
+   *  battle start and filter by the row's own mode key. */
+  readLocalShipBattles: (
+    accountId: number,
+    realm: string,
+    shipId: number,
+    fromSec: number,
+    toSec: number,
+  ) =>
+    transport.invoke<LocalBattleLog>(RPC.read_local_ship_battles, {
+      accountId,
+      realm,
+      shipId,
       fromSec,
       toSec,
     }),

@@ -5,20 +5,23 @@
  * features/replay/reviewAi. Three moments per battle:
  *
  *  - ARM — a battle's roster lands while the battle is still running
- *    (`arm(arena, realm, ended)`, idempotent per battle and cluster): for a
- *    random/ranked battle, resolve the local player (the roster's
- *    relation-0 entry) and freeze their career on the ship they are sailing.
- *    A baseline read BEFORE the battle ended cannot contain that battle,
- *    which is what makes the card's "your average" a true pre-battle
- *    figure with no after-the-fact backing out and no clock guesswork. It
- *    costs one single-name account lookup (free once the roster's own batch
- *    warmed it) and one lean career read for the battle's own battle type
- *    (`lookupPlayerShipModeStats`: one upstream document for random
- *    battles, three for ranked), the latter queued through the shared query
- *    pipeline. The cluster moving under the battle re-arms under the new
- *    one and drops the earlier attempt's answer. Other battle types simply
- *    skip the baseline; the review still appears from the settled result
- *    and the AI evidence.
+ *    (`arm(arena, realm, ended)`, idempotent per battle and cluster): resolve
+ *    the local player (the roster's relation-0 entry) and freeze their own
+ *    history on the ship they are sailing IN THE BATTLE'S OWN MODE. Random,
+ *    ranked and co-op have a same-mode upstream career bucket
+ *    (`lookupPlayerShipModeStats`: one document for random, three for
+ *    ranked, one `pve` document for co-op), queued through the shared query
+ *    pipeline. Every other mode (asymmetric, operations, brawls, events, …)
+ *    is modeled from the local replay ledger's decoded rows, filtered to
+ *    the SAME ship id and SAME computed mode key. A baseline read BEFORE
+ *    the battle ended cannot contain that battle, which is what makes the
+ *    card's "your average" a true pre-battle figure with no after-the-fact
+ *    backing out and no clock guesswork. The cluster moving under the battle
+ *    re-arms under the new one and drops the earlier attempt's answer.
+ *    Practice spaces (training / sandbox / custom rooms) and modes/battles
+ *    with fewer than ten eligible history rows get no baseline; the review
+ *    still appears from the settled result and the AI evidence — as a
+ *    neutral, unrated report.
  *
  *  - SETTLE — the finished replay lands (`settle(path, arena)`): put the
  *    self feed on the battle's current roster, make sure the authoritative
@@ -28,10 +31,13 @@
  *    arrive — every settled battle gets an evaluation, whether it cleared
  *    the player's own average or not.
  *
- *  - JUDGE — the final model is combined with whichever evidence is on hand:
- *    the frozen baseline, the AI whole-game score (only when no own baseline
- *    applies), and the AI suspicious moments shown as tips. A verdict is
- *    recomputed when evidence arrives later (e.g. the baseline lookup
+ *  - JUDGE — the final model is combined with the frozen same-mode
+ *    same-ship baseline. With a settled baseline the battle is praised or
+ *    encouraged against it; without one (history too thin, read failed,
+ *    practice space, or a self row that failed to join) the review is the
+ *    neutral unrated report. The AI whole-game score and suspected moments
+ *    are display-only and never pick the tone. A verdict is recomputed when
+ *    evidence arrives later (e.g. a local-history scan or baseline lookup
  *    landing after the settled result).
  *
  * Session-scoped like the rest of /live's retention. The ARMED state clears
@@ -43,7 +49,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 
-import { api, type ArenaInfo, type VehicleEntry } from "@/api";
+import { api, type ArenaInfo, type LocalBattle, type ShipModeCareerRow, type VehicleEntry } from "@/api";
 import { STATIC_REPORT_READ_TIMEOUT_MS } from "@/api/modules/decision";
 import { fetchRosterAccount } from "@/composables/useRosterStats";
 import {
@@ -51,10 +57,14 @@ import {
   fallbackBattleReview,
   isKudosMode,
   kudosBaselineOf,
+  localKudosBaseline,
+  supportsKudosHistory,
   type BattleReview,
   type KudosBaseline,
   type KudosMode,
 } from "@/features/replay/battleKudos";
+import { expectedPrFromTotals } from "@/components/playtime/prTrend";
+import { prProxyFromWinrate } from "@/utils/shipStatsScope";
 import { isModelPackMissing } from "@/features/replay/modelMissing";
 import { summarizeReviewReport, type AiReviewSummary } from "@/features/replay/reviewAi";
 import { mapSpaceIdOf, tipTrackPlots, type TipPlot } from "@/features/replay/tipTracks";
@@ -78,6 +88,14 @@ export type AiReviewUnavailableReason =
  *  loading face with a review from whatever evidence is on hand. A late
  *  model still upgrades the fallback in place. */
 export const REVIEW_BASE_FALLBACK_MS = 10_000;
+
+/** Follow-up reads a local-history snapshot may run while the backend's
+ *  bounded decode pool reports `pending` (24 fresh replays per call). The
+ *  backend caps the candidate window at the ship's newest 96 replays across
+ *  all modes, so 3 follow-ups cover the whole window; if decoding still has
+ *  pending work after that, the already-decoded subset (newest battles
+ *  first) is used. */
+export const KUDOS_LOCAL_SCAN_ROUNDS = 3;
 
 export const useBattleKudosStore = defineStore("battleKudos", () => {
   const self = useLiveSelfStore();
@@ -199,29 +217,125 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     aiUnavailable.value = null;
   }
 
-  /** Read the local player's career on the ship they sail. Null — no
-   *  baseline — when the account cannot be resolved, the lookup fails, or
-   *  the answer carries no row for the ship; a row whose career is too thin
-   *  yields null through `kudosBaselineOf`. `live` says whether the attempt
-   *  still speaks for the card: one the card left behind (the battle or the
-   *  cluster moved) sends no second lookup. */
+  /** The historical PR for an upstream career row under the active algorithm.
+   *  Random battles support both the winrate anchors and the expected-values
+   *  formula; ranked has only the winrate anchors (the app's own scope rules
+   *  show "—" for ranked expected PR); PvE families have no PR caliber at all
+   *  and never borrow another mode's. Any lookup failure degrades to null —
+   *  the baseline itself stays usable. */
+  async function historyPr(
+    mode: KudosMode,
+    row: ShipModeCareerRow,
+    prAlgo: "winrate" | "expected",
+  ): Promise<number | null> {
+    if (!Number.isFinite(row.battles) || row.battles <= 0) return null;
+    if (!Number.isFinite(row.wins) || row.wins < 0) return null;
+    // PR caliber exists ONLY for random battles under either algorithm and
+    // ranked under the winrate anchors — exactly the app's own scope rules.
+    // PvE families (co-op included) never borrow a PR from random battles.
+    if (mode !== "pvp" && !(mode === "ranked" && prAlgo === "winrate")) return null;
+    if (prAlgo === "winrate") {
+      return prProxyFromWinrate((row.wins / row.battles) * 100);
+    }
+    try {
+      const table = await api.getExpectedPrTable();
+      const ev = table.find((e) => e.shipId === row.shipId);
+      if (!ev) return null;
+      return expectedPrFromTotals(
+        row.damageCaused,
+        row.frags,
+        row.wins,
+        ev.avgDamage * row.battles,
+        ev.avgFrags * row.battles,
+        (ev.winrate / 100) * row.battles,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /** One ship's own history in ONE mode from the local replay ledger — the
+   *  baseline source for modes whose career bucket does not exist upstream.
+   *  The window's upper bound freezes at arm time; the current battle's own
+   *  row is excluded by its dateTime stamp too, so follow-up reads after
+   *  settlement can never fold this battle into its own baseline. `live`
+   *  aborts the scan when the battle/cluster moved on. */
+  async function localSnapshot(
+    account: { accountId: number; realm: string },
+    shipId: number,
+    mode: string,
+    battleStamp: string | null,
+    armedAtSec: number,
+    live: () => boolean,
+  ): Promise<KudosBaseline | null> {
+    const toSec = armedAtSec;
+    let rows: LocalBattle[] = [];
+    for (let round = 0; round <= KUDOS_LOCAL_SCAN_ROUNDS; round++) {
+      const log = await api.readLocalShipBattles(
+        account.accountId,
+        account.realm,
+        shipId,
+        0,
+        toSec,
+      );
+      if (!live()) return null;
+      rows = log.battles;
+      if (log.pending <= 0) break;
+    }
+    return localKudosBaseline(rows, mode, shipId, battleStamp);
+  }
+
+  /** Read the local player's history on the ship they sail IN THIS MODE.
+   *  Random/ranked/co-op read their same-mode career bucket first. A FAILED
+   *  lookup (refused/hidden/no row for this ship) falls back to the local
+   *  replay ledger's rows for the SAME ship and mode; a row that exists but
+   *  is too thin does NOT fall back — local rows are a subset of those same
+   *  career battles and can never reach the ten-row gate. Modes without an
+   *  upstream bucket (asymmetric, operations, brawls, events, …) go straight
+   *  to the local ledger. Null — no baseline, neutral review — when the
+   *  account cannot be resolved or the history has fewer than ten eligible
+   *  rows. `live` says whether the attempt still speaks for the card: one
+   *  the card left behind (the battle or the cluster moved) sends no second
+   *  lookup. */
   async function snapshot(
     me: VehicleEntry,
     realm: string,
-    mode: KudosMode,
+    mode: string,
+    battleStamp: string | null,
+    armedAtSec: number,
     live: () => boolean,
   ): Promise<KudosBaseline | null> {
     const account = await fetchRosterAccount(me.name, realm);
     if (!account || !live()) return null;
-    // The lean read, fresh on every call by design — no cache can hand back
-    // an answer from an earlier battle this process, because the baseline
-    // is meant to be the career as this battle began.
-    const rows = await useStatsQueryStore().enqueue(
-      { kind: "ship-stats", accountId: account.accountId, realm: account.realm, ttlMs: 0 },
-      () => api.lookupPlayerShipModeStats(account.accountId, account.realm, mode),
-    );
-    const row = rows.find((s) => s.shipId === me.shipId);
-    return row ? kudosBaselineOf(row) : null;
+    if (isKudosMode(mode)) {
+      try {
+        // The lean read, fresh on every call by design — no cache can hand
+        // back an answer from an earlier battle this process, because the
+        // baseline is meant to be the career as this battle began.
+        const rows = await useStatsQueryStore().enqueue(
+          { kind: "ship-stats", accountId: account.accountId, realm: account.realm, ttlMs: 0 },
+          () => api.lookupPlayerShipModeStats(account.accountId, account.realm, mode),
+        );
+        if (!live()) return null;
+        const row = rows.find((s) => s.shipId === me.shipId);
+        if (row) {
+          const base = kudosBaselineOf(row);
+          // A same-mode career row exists but is too thin (or junk): the
+          // local replay rows are a subset of those very career battles, so
+          // scanning them can never reach the ten-row gate — stop here.
+          if (!base) return null;
+          const pr = prefs.prefs.prEnabled
+            ? await historyPr(mode, row, prefs.prefs.prAlgo)
+            : null;
+          if (!live()) return null;
+          return { ...base, pr, origin: "career" };
+        }
+      } catch {
+        /* a refused/hidden career read falls through to the local ledger;
+         * the card still evaluates from the settled result */
+      }
+    }
+    return localSnapshot(account, me.shipId, mode, battleStamp, armedAtSec, live);
   }
 
   /** A roster arrived on its poll, or the panel cluster resolved. LiveView
@@ -249,7 +363,7 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
       arena.scriptedUnitCount ?? 0,
       hasSingleTeamRoster(arena.vehicles),
     );
-    if (!isKudosMode(mode)) return;
+    if (!supportsKudosHistory(mode)) return;
     // The cluster moved under this battle (the probe's identity landed
     // after the roster, the selection changed): the earlier attempt asked
     // another cluster's view of the name — a same-nickname account there
@@ -261,14 +375,18 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     }
     armedRealm = realm;
     const seq = epoch;
-    void snapshot(me, realm, mode, () => seq === epoch)
+    // The local-history window freezes at THIS second — before the account
+    // resolve and any career read that may fail slowly — so a scan that runs
+    // past settlement can never include the battle being judged.
+    const armedAtSec = Math.floor(Date.now() / 1000);
+    void snapshot(me, realm, mode, stamp, armedAtSec, () => seq === epoch)
       .then((found) => {
         if (seq !== epoch) return;
         baseline.value = found;
       })
       .catch(() => {
-        /* a refused lookup leaves this battle without a baseline; the
-         * card still evaluates from the settled result */
+        /* an unavailable history leaves this battle without a baseline; the
+         * card still evaluates from the settled result as a neutral report */
       });
   }
 

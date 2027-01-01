@@ -284,6 +284,11 @@ pub(super) enum ShipModeCareer {
     /// Ranked: the three `rank_*` documents combined into the ranked
     /// bucket.
     Ranked,
+    /// Co-op (the game's `pve` document): the only PvE family with a
+    /// same-caliber career bucket. Asymmetric battles are a DIFFERENT mode
+    /// with no bucket upstream — the webui builds those from its local
+    /// replay ledger instead of borrowing this one.
+    Coop,
 }
 
 impl ShipModeCareer {
@@ -292,6 +297,7 @@ impl ShipModeCareer {
         match mode {
             "pvp" => Ok(Self::Pvp),
             "ranked" => Ok(Self::Ranked),
+            "cooperative" => Ok(Self::Coop),
             other => Err(anyhow!("unknown ship stats mode `{other}`")),
         }
     }
@@ -301,6 +307,7 @@ impl ShipModeCareer {
         match self {
             Self::Pvp => &[super::stream::SHIP_MODE_CORE],
             Self::Ranked => &super::stream::SHIP_MODE_RANKED,
+            Self::Coop => &["pve"],
         }
     }
 }
@@ -314,10 +321,14 @@ pub(super) fn ship_mode_career_rows(
 ) -> Vec<ShipModeCareerRow> {
     raw.iter()
         .filter_map(|r| {
-            let (battles, damage_caused, frags) = match career {
-                ShipModeCareer::Pvp => (r.battles, r.damage_caused, r.frags),
+            let (battles, damage_caused, frags, wins) = match career {
+                ShipModeCareer::Pvp => (r.battles, r.damage_caused, r.frags, r.wins),
                 ShipModeCareer::Ranked => match r.modes.as_ref().and_then(|m| m.ranked.as_ref()) {
-                    Some(m) => (m.battles, m.damage_caused, m.frags),
+                    Some(m) => (m.battles, m.damage_caused, m.frags, m.wins),
+                    None => return None,
+                },
+                ShipModeCareer::Coop => match r.modes.as_ref().and_then(|m| m.coop.as_ref()) {
+                    Some(m) => (m.battles, m.damage_caused, m.frags, m.wins),
                     None => return None,
                 },
             };
@@ -326,6 +337,7 @@ pub(super) fn ship_mode_career_rows(
                 battles,
                 damage_caused,
                 frags,
+                wins,
             })
         })
         .collect()

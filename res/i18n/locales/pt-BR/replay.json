@@ -376,7 +376,7 @@
       "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha."
     },
     "neutral": {
-      "lead": "Ainda não há histórico suficiente deste navio neste modo — mostramos os números sem avaliação."
+      "lead": "Esta batalha ainda não atende às condições de avaliação (histórico insuficiente ou resultado não registrado) — exibindo apenas os números, sem avaliação."
     },
     "ai": {
       "title": "Revisão de erros da IA",

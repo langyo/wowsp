@@ -376,7 +376,7 @@
       "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder."
     },
     "neutral": {
-      "lead": "Noch nicht genug Verlauf für dieses Schiff in diesem Modus – wir zeigen die Zahlen ohne Bewertung."
+      "lead": "Dieses Gefecht erfüllt noch keine Bewertungsvoraussetzungen (zu wenig Historie oder das Ergebnis wurde nicht zugeordnet) — es werden nur die Zahlen ohne Bewertung gezeigt."
     },
     "ai": {
       "title": "KI-Fehlerreview",
