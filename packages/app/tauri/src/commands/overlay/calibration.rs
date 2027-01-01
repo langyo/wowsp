@@ -2386,10 +2386,8 @@ mod tests {
         // them from here on, so clear the (now unused) fields before the
         // save/load comparison below.
         for s in cal.schemes.values_mut() {
-            for slot in [&mut s.pvp, &mut s.pve] {
-                if let Some(e) = slot {
-                    e.screen = String::new();
-                }
+            for e in [&mut s.pvp, &mut s.pve].into_iter().flatten() {
+                e.screen = String::new();
             }
         }
         let docked = cal

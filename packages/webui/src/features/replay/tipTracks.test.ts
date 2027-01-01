@@ -88,6 +88,45 @@ describe("tipTrackPlots", () => {
     expect(byId.has(3)).toBe(false);
   });
 
+  it("resolves both teams' score at the tip moment from the timeline", () => {
+    const source = src({
+      scoreEvents: [
+        { time: 40, teamId: 0, score: 990 },
+        { time: 40, teamId: 1, score: 995 },
+        { time: 80, teamId: 0, score: 960 },
+        { time: 95, teamId: 1, score: 940 },
+      ],
+      teamWinScore: 1000,
+    });
+    // At t=100: the own team's last event is 80 (960), the enemy's 95 (940).
+    const plots = tipTrackPlots(source, [moment(100)], BOUNDS);
+    expect(plots![0].score).toEqual({ self: 960, enemy: 940, win: 1000 });
+    // Before any score event landed there is nothing to read — the whole
+    // row stays off (never a fabricated 0 : 0).
+    const early = tipTrackPlots(source, [moment(20)], BOUNDS);
+    expect(early![0].score).toBeNull();
+    // Unknown recorder team (no explicit side AND no isSelf roster row):
+    // the split is a guess — the readout stays null.
+    const teamless = tipTrackPlots(
+      src({
+        selfTeam: null,
+        recorderVehicleId: null,
+        arenaPlayers: [
+          { entityId: 1, teamId: 0 },
+          { entityId: 2, teamId: 0 },
+          { entityId: 3, teamId: 1 },
+        ],
+        scoreEvents: source.scoreEvents,
+        teamWinScore: 1000,
+      }),
+      [moment(100)],
+      BOUNDS,
+    );
+    expect(teamless![0].score).toBeNull();
+    // No timeline at all (non-domination / unpinned version): null.
+    expect(tipTrackPlots(src(), [moment(100)], BOUNDS)![0].score).toBeNull();
+  });
+
   it("marks the own ship at the moment and the nearest enemy snapshot", () => {
     const source = src({
       trajectories: [

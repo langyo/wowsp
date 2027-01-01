@@ -358,7 +358,6 @@
       "great": "Gran partida",
       "stellar": "Partida memorable",
       "encourage": "A por la siguiente",
-      "neutral": "Informe de batalla",
       "loading": "Analizando esta batalla…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "Esta vez no superaste tu propia media. No te desanimes: recupera el ritmo en la próxima batalla."
     },
-    "neutral": {
-      "lead": "Esta batalla aún no cumple las condiciones de valoración (historial insuficiente o el resultado no se asoció) — se muestran solo los números, sin valoración."
-    },
     "ai": {
       "title": "Revisión de fallos por IA",
       "loading": "La IA está revisando tus decisiones de esta batalla…",
@@ -387,13 +383,13 @@
       "score": "Coincidencia con la IA {score}% · cobertura de datos {coverage}%",
       "coverage": "Cobertura de datos {coverage}%",
       "lowCoverage": "Solo el {coverage}% de esta batalla fue observable por la IA; los avisos solo cubren lo que pudo ver.",
-      "notice": "Posibles fallos detectados por el modelo local de IA al leer la repetición; solo como referencia, no es un veredicto.",
       "noIssues": "La IA no encontró ventanas claras de posible fallo en esta batalla.",
       "more": "En el informe completo de IA hay {count} ventanas sospechosas más.",
-      "pos": "en la casilla {pos}"
+      "pos": "en la casilla {pos}",
+      "tipScore": "Puntuación — tú {self} : enemigo {enemy}",
+      "tipScoreOf": " de {win}"
     },
-    "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo.",
-    "piggyAlt": "El cerdito representante de esta batalla"
+    "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo."
   },
   "postbattle": {
     "loadingGlobal": "Cargando las estadísticas globales de {name}",

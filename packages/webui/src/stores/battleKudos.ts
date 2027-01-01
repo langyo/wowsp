@@ -562,6 +562,17 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     return tipTrackPlots(self.track, tips, mapBounds.value);
   });
 
+  /** The tip axis's battle horizon (seconds): the settled model's furthest
+   *  decoded second, raised over every tip (a report that flags near the
+   *  end must not clip the lane) and floored at one minute. Display-only. */
+  const tipDuration = computed(() => {
+    let t = self.model?.battleTime ?? 0;
+    for (const tip of aiSummary.value?.tips ?? []) {
+      t = Math.max(t, tip.t + 30);
+    }
+    return Math.max(t, 60);
+  });
+
   return {
     armedStamp,
     baseline,
@@ -571,6 +582,7 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     aiSummary,
     aiUnavailable,
     tipPlots,
+    tipDuration,
     mapArt,
     dismissed,
     arm,

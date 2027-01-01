@@ -106,7 +106,7 @@ kill on a 0.2-average ship a 5× game.
 | Valid baseline; strongest ratio 1.5×–<2× | `praise` · `great` | 发挥出色 / Strong game | same |
 | Valid baseline; strongest ratio ≥ 2× | `praise` · `stellar` | 高光时刻 / Highlight game | same |
 | Valid baseline; nothing clears | `encourage` (source `baseline`) | 继续加油 / Keep going | supportive line only, no ratio chips |
-| No usable baseline, baseline not settled (`selfSettled` false), too thin, missing, or practice space | `neutral` (source `default`) | 本局战报 / Battle report | figures only + the no-rating explanation; never praise, never encouragement |
+| No usable baseline, baseline not settled (`selfSettled` false), too thin, missing, or practice space | `neutral` (source `default`) | untitled — no headline chip at all | figures only; never praise, never encouragement |
 
 Tier boundaries are inclusive at 1.25× / 1.5× / 2× and chosen by the
 strongest clearing ratio; damage is listed before frags. A baseline whose own
@@ -285,8 +285,19 @@ trajectories — the card shows WHERE, never prose advice:
 - Plot payloads are pure data (no i18n, no Vue); every slicing rule is
   pinned in `tipTracks.test.ts`.
 
-The card always carries the note that these are suspected issues from the
-local AI model reading the replay, for reference and not a verdict.
+Below the situation cards sits the AI report's own editor-style TIP AXIS
+(the same ruler + keyframe-diamond grammar as `ReportTimeline`, at card
+scale): a horizontal time ruler over the battle horizon, one tone-colored
+keyframe diamond per flagged moment, and a leader line from each situation
+card down to its keyframe. The disclaimer footer is gone (2027-01-01
+review) — the axis replaces it. Each situation card also prints both
+teams' score AT the flagged moment above the map (own side in the success
+ink, enemy in the error ink, the ceiling muted — "735 : 607 / 1000"),
+resolved from the decoded BattleLogic score timeline (pinned to client
+15.11.x; the decoder seeds conservatively from the entity-create state, so
+some non-domination modes may simply never carry a score). Modes without a
+score — or unpinned client versions — show no score row, never a fabricated
+one.
 
 ## 6. Presentation
 
@@ -299,16 +310,6 @@ never cut off and never lands in a copied image.
   two tab panels' own body insets (pinned by a styles contract test).
 - The card spans the dock row's FULL content width (also pinned by the
   styles contract test) — it reads as part of the page, not a floating pill.
-- The battle's representative piggy anchors the card's left edge, picked
-  per card state: praise celebrates with a background-removed community
-  sticker from the PigHub image library (attribution in Settings →
-  Supporters & credits), encouragement and the neutral report speak as the
-  app's own piggy mascot, and the loading face waits
-  (see `features/replay/reviewPiggy`).
-  The sticker set is deliberately small — only cutouts that survived
-  adversarial asset review ship (≤ 420 px RGBA webp under `src/res/piggy/`,
-  with a contract test pinning every pool entry to a real file); the pick
-  is stable per battle.
 - The figures render as metric tiles (icon + figure + label); cleared
   baseline dimensions carry a trend icon, achievements an award icon, and
   the AI block a bot icon. Type sizes run one step above the app's usual
@@ -317,23 +318,27 @@ never cut off and never lands in a copied image.
   situation cards, so the roster is not shifted.
 - The dock row lets the pointer through; only the card takes it, so the
   roster beneath stays scrollable and clickable.
-- The card always contains: the piggy, title, encouragement line
-  (encourage) or unrated explanation (neutral with figures), battle damage
-  and frags, cleared baseline dimensions (praise with a baseline only),
-  achievements (if any), and the AI block (loading, unavailable, or ready).
-  The same-mode same-ship history (battles, average damage, average ships
-  sunk, historical PR when defined) rides the card's hover hint and the
-  live region, so the PR reference is readable without another row.
-- Titles: `In form` / `Strong game` / `Highlight game` / `Keep going` /
-  `Battle report`; the encourage tone gets the heart icon, the neutral
-  report the report icon, and the praise tiers the sparkles icon.
+- The card always contains: battle damage and frags, cleared baseline
+  dimensions (praise with a baseline only), achievements (if any), and the
+  AI block (loading, unavailable, or ready). The same-mode same-ship
+  history (battles, average damage, average ships sunk, historical PR when
+  defined) rides the card's hover hint and the live region. NO mascot —
+  the representative piggy was removed outright on the 2027-01-01 review
+  (module, assets, attribution entry and the locales' piggy strings with
+  it).
+- Titles: `In form` / `Strong game` / `Highlight game` / `Keep going`;
+  the encourage tone gets the heart icon and the praise tiers the sparkles
+  icon. The NEUTRAL report is UNTITLED — no headline chip, no explanation
+  line, figures only (the 2027-01-01 review).
 - The × closes this battle's card; the next settled replay re-arms it.
 - Screen readers get the whole message from the dock's own live region:
-  title, supportive/unrated line, battle figures, the same-mode same-ship
+  title (praise/encourage only — the neutral report is untitled), the
+  supportive line (encourage), battle figures, the same-mode same-ship
   history reference (with PR when defined), cleared dimensions, achievements,
-  and the AI status or every tip (time, category, and the grid cell when a
-  real-bounds view and the marker exist). Visible text is hidden from
-  assistive technology and the × sits outside the region.
+  and the AI status or every tip (time, category, the grid cell when a
+  real-bounds view and the marker exist, and the both-teams score when the
+  stream carried a score timeline). Visible text is hidden from assistive
+  technology and the × sits outside the region.
 
 ## 7. Preference and consent
 

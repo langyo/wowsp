@@ -1015,6 +1015,8 @@ fn replay_stream_omits_empty_sections() {
         shield_markers: Vec::new(),
         gun_overheats: Vec::new(),
         battle_tasks: Vec::new(),
+        score_events: Vec::new(),
+        team_win_score: None,
     };
     let v = round_trips(minimal);
     let obj = v.as_object().unwrap();
@@ -1075,6 +1077,56 @@ fn replay_stream_omits_empty_sections() {
         "OP_12_WW2_SECONDARY_TASK_GUARD_IN_TIME"
     );
     assert_eq!(v["battleTasks"][0]["currentValue"], 620);
+
+    // Battle score timeline: the event shape mirrors ScoreTimelineEvent
+    // (time, teamId, score) and the stream carries scoreEvents/teamWinScore.
+    let score = ScoreTimelineEvent {
+        time: 30.532,
+        team_id: 0,
+        score: 302,
+    };
+    let v = round_trips(score);
+    assert_exact_keys(&v, &["time", "teamId", "score"]);
+    assert_eq!(v["teamId"], 0);
+    assert_eq!(v["score"], 302);
+    let with_scores = ReplayStream {
+        score_events: vec![ScoreTimelineEvent {
+            time: 0.0,
+            team_id: 1,
+            score: 300,
+        }],
+        team_win_score: Some(1000),
+        ..serde_json::from_value::<ReplayStream>(serde_json::json!({
+            "trajectories": []
+        }))
+        .unwrap()
+    };
+    let v = round_trips(with_scores);
+    assert_eq!(v["scoreEvents"][0]["teamId"], 1);
+    assert_eq!(v["scoreEvents"][0]["score"], 300);
+    assert_eq!(v["teamWinScore"], 1000);
+    assert!(v.get("score_events").is_none());
+    assert!(v.get("team_win_score").is_none());
+
+    // The live slim projection CARRIES the score timeline (the card's score
+    // readout must survive the live→settled hand-off): from_full keeps both
+    // fields, the wire stays camelCase, and an empty timeline stays omitted.
+    let slim = LiveSelfStream::from_full(serde_json::from_value::<ReplayStream>(serde_json::json!({
+        "trajectories": [],
+        "scoreEvents": [{ "time": 30.5, "teamId": 1, "score": 300 }],
+        "teamWinScore": 1000,
+    })).unwrap());
+    let v = round_trips(slim);
+    assert_eq!(v["scoreEvents"][0]["teamId"], 1);
+    assert_eq!(v["scoreEvents"][0]["score"], 300);
+    assert_eq!(v["teamWinScore"], 1000);
+    assert!(v.get("score_events").is_none());
+    let slim_empty = LiveSelfStream::from_full(
+        serde_json::from_value::<ReplayStream>(serde_json::json!({ "trajectories": [] })).unwrap(),
+    );
+    let v = round_trips(slim_empty);
+    assert!(v.get("scoreEvents").is_none());
+    assert!(v.get("teamWinScore").is_none());
 
     // The arena join serializes with camelCase keys and hides its own
     // empty optionals (playerId 0 / no avatar / not-self stay absent).

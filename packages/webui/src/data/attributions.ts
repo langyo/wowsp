@@ -125,13 +125,6 @@ export const RESOURCE_ATTRIBUTIONS: Attribution[] = [
     roleKey: "wallpaperRole",
     noteKey: "wallpaperNote",
   },
-  {
-    id: "piggy-stickers",
-    name: "PigHub 猪猪图库",
-    url: "https://github.com/BadFish-HSrui/PigHub-DB",
-    roleKey: "piggyRole",
-    noteKey: "piggyNote",
-  },
 ];
 
 /** The special-thanks cards, as one avatar-lookup request. */

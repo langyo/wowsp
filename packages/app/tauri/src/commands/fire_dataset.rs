@@ -4435,6 +4435,8 @@ mod tests {
             shield_markers: Vec::new(),
             gun_overheats: Vec::new(),
             battle_tasks: Vec::new(),
+            score_events: Vec::new(),
+            team_win_score: None,
         }
     }
 

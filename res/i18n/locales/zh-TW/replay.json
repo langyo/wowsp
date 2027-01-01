@@ -358,7 +358,6 @@
       "great": "發揮出色",
       "stellar": "高光時刻",
       "encourage": "繼續加油",
-      "neutral": "本局戰報",
       "loading": "正在復盤這局…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "這局沒超過你的歷史場均，別灰心，下一局再把節奏找回來。"
     },
-    "neutral": {
-      "lead": "本局暫不做高低評價（同模式同船的歷史不足，或本局數據未能與伺服器結算關聯），這裡只展示數據。"
-    },
     "ai": {
       "title": "AI 失誤復盤",
       "loading": "AI 正在復盤本局操作…",
@@ -387,13 +383,13 @@
       "score": "AI 認同度 {score}% · 資料覆蓋 {coverage}%",
       "coverage": "資料覆蓋 {coverage}%",
       "lowCoverage": "本局只有 {coverage}% 的資料可被 AI 觀測，以下提示僅涵蓋它能看到的部分。",
-      "notice": "以下為本地 AI 模型依據錄影給出的疑似問題，僅供參考，不是定論。",
       "noIssues": "AI 沒有發現明顯的疑似失誤窗口。",
       "more": "完整 AI 戰報裡還有 {count} 處可疑窗口。",
-      "pos": "位於 {pos} 格"
+      "pos": "位於 {pos} 格",
+      "tipScore": "比分 我方 {self} : 敵方 {enemy}",
+      "tipScoreOf": "（滿分 {win}）"
     },
-    "dataUnavailable": "本局結算資料暫時未能讀取，這裡先給出基礎評價；下一局會重新產生完整復盤。",
-    "piggyAlt": "本局的代表豬豬"
+    "dataUnavailable": "本局結算資料暫時未能讀取，這裡先給出基礎評價；下一局會重新產生完整復盤。"
   },
   "postbattle": {
     "loadingGlobal": "載入 {name} 的全域戰績",

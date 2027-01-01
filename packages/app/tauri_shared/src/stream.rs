@@ -666,6 +666,21 @@ pub struct BattleTaskEvent {
     pub close_time: u8,
 }
 
+/// One team-score snapshot from the BattleLogic `state.missions.teamsScore`
+/// stream (`NestedPropertyUpdate` 0x23), or from the initial create state.
+/// Events are ordered by packet time; updates are the team's current score
+/// for one slot and may move either way in modes with score penalties.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ScoreTimelineEvent {
+    /// Packet clock (battle seconds, including the pre-battle countdown).
+    pub time: f32,
+    /// BigWorld `TEAM_ID` (0 or 1 in a standard battle).
+    pub team_id: i8,
+    /// Current `TEAM_SCORE.score` value.
+    pub score: u16,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayStream {
@@ -823,6 +838,15 @@ pub struct ReplayStream {
     /// versions without a pinned BattleLogic nested layout.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub battle_tasks: Vec<BattleTaskEvent>,
+    /// Team-score timeline (BattleLogic `state.missions.teamsScore`,
+    /// NestedPropertyUpdate 0x23 plus the initial EntityCreate state), ordered
+    /// by packet time. Empty on non-battle/unsupported clients.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub score_events: Vec<ScoreTimelineEvent>,
+    /// Latest `MISSIONS_STATE.teamWinScore` (e.g. 1000 in Domination) from the
+    /// same BattleLogic stream. `None` when the version/shape is unpinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_win_score: Option<i64>,
 }
 
 /// Slim battle snapshot for the live battle views: the [`ReplayStream`]
@@ -885,6 +909,16 @@ pub struct LiveSelfStream {
     /// Raw post-battle payload (BattleResults 0x22) once it lands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battle_results: Option<String>,
+    /// Team-score timeline (BattleLogic missions stream — see
+    /// `ReplayStream::score_events`). Empty on unpinned client versions or
+    /// modes without a score; the live slice keeps the card's score readout
+    /// alive before the settled parse lands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub score_events: Vec<ScoreTimelineEvent>,
+    /// The mode's score ceiling (domination: 1000), when the stream carried
+    /// it — see `ReplayStream::team_win_score`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_win_score: Option<i64>,
 }
 
 /// Live win-probability battle state.
@@ -955,6 +989,8 @@ impl LiveSelfStream {
             shell_launches: full.shell_launches,
             torpedoes: full.torpedoes,
             battle_results: full.battle_results,
+            score_events: full.score_events,
+            team_win_score: full.team_win_score,
         }
     }
 }

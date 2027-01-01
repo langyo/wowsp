@@ -330,9 +330,8 @@ pub(crate) fn vehicle_gun_state_for(v: Option<Era>) -> Option<VehicleGunStateRow
         .map(|(_, row)| *row)
 }
 
-/// Operation/scenario battle-task layout on the BattleLogic entity
-/// (entity type 11): the BigWorld nested-property bit walk for
-/// `state.tasks` (`NestedPropertyUpdate` 0x23).
+/// BattleLogic nested-property layout (`state.tasks` / `state.missions`) on
+/// entity type 11: the BigWorld bit walk for `NestedPropertyUpdate` 0x23.
 ///
 /// Derived from build 13699633 (client 15.11.0) entity defs, the same
 /// generation source as `property_tables.rs`:
@@ -347,6 +346,9 @@ pub(crate) fn vehicle_gun_state_for(v: Option<Era>) -> Option<VehicleGunStateRow
 ///   `controlPoints`, `entityStates`, `expectedActions`, `weather`,
 ///   `keyObjects`, `missions`, `resources`, `successStoryProgress`).
 /// - `TASKS_STATE`: 15 fields in declaration order (`category`..`messageData`).
+/// - `MISSIONS_STATE`: 10 fields in declaration order (15.11 added
+///   `armsRace` at 6, shifting `teamsScore` to 7, `teamWinScore` to 8 and
+///   `teamLoseScore` to 9). `TEAM_SCORE` is `teamId` (0), `score` (1).
 ///
 /// The bit path (`1` descend entity property list, `bits(12)` exposed index,
 /// `1` descend `state`, `bits(19)` dict key, then array/element navigation)
@@ -366,6 +368,20 @@ pub(crate) struct BattleLogicStateRow {
     pub tasks_key: usize,
     /// Number of fields in `TASKS_STATE` (drives `bits_required(15) = 4`).
     pub task_field_count: usize,
+    /// `missions` key index inside `BATTLE_LOGIC_STATE` (7).
+    pub missions_key: usize,
+    /// Number of fields in `MISSIONS_STATE` (drives `bits_required(10) = 4`).
+    pub mission_field_count: usize,
+    /// `teamsScore` field index inside `MISSIONS_STATE` (7 on 15.11.0).
+    pub teams_score_key: usize,
+    /// `teamWinScore` field index inside `MISSIONS_STATE` (8 on 15.11.0).
+    pub team_win_score_key: usize,
+    /// Number of fields in `TEAM_SCORE` (two: teamId, score).
+    pub team_score_field_count: usize,
+    /// `teamId` field index inside `TEAM_SCORE` (0).
+    pub team_id_field: usize,
+    /// `score` field index inside `TEAM_SCORE` (1).
+    pub score_field: usize,
 }
 
 pub(crate) const BATTLE_LOGIC_STATE_LAYOUT: [(Era, BattleLogicStateRow); 1] = [(
@@ -376,6 +392,13 @@ pub(crate) const BATTLE_LOGIC_STATE_LAYOUT: [(Era, BattleLogicStateRow); 1] = [(
         state_key_count: 19,
         tasks_key: 10,
         task_field_count: 15,
+        missions_key: 7,
+        mission_field_count: 10,
+        teams_score_key: 7,
+        team_win_score_key: 8,
+        team_score_field_count: 2,
+        team_id_field: 0,
+        score_field: 1,
     },
 )];
 
@@ -575,6 +598,13 @@ mod tests {
         assert_eq!(row.state_key_count, 19);
         assert_eq!(row.tasks_key, 10);
         assert_eq!(row.task_field_count, 15);
+        assert_eq!(row.missions_key, 7);
+        assert_eq!(row.mission_field_count, 10);
+        assert_eq!(row.teams_score_key, 7);
+        assert_eq!(row.team_win_score_key, 8);
+        assert_eq!(row.team_score_field_count, 2);
+        assert_eq!(row.team_id_field, 0);
+        assert_eq!(row.score_field, 1);
         assert_eq!(
             battle_logic_state_for(Some((15, 11, 9))).map(|r| r.state_property_index),
             Some(7),

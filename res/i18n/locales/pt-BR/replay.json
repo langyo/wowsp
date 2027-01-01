@@ -358,7 +358,6 @@
       "great": "Grande partida",
       "stellar": "Partida memorável",
       "encourage": "Bola pra frente",
-      "neutral": "Relatório da batalha",
       "loading": "Revisando esta batalha…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "Desta vez não passou da sua própria média. Não desanime: encontre o ritmo de novo na próxima batalha."
     },
-    "neutral": {
-      "lead": "Esta batalha ainda não atende às condições de avaliação (histórico insuficiente ou resultado não registrado) — exibindo apenas os números, sem avaliação."
-    },
     "ai": {
       "title": "Revisão de erros da IA",
       "loading": "A IA está revisando suas decisões nesta batalha…",
@@ -387,13 +383,13 @@
       "score": "Concordância da IA {score}% · cobertura dos dados {coverage}%",
       "coverage": "Cobertura dos dados {coverage}%",
       "lowCoverage": "Só {coverage}% desta batalha foi observável pela IA — as dicas cobrem apenas o que ela conseguiu ver.",
-      "notice": "Problemas suspeitos apontados pelo modelo local de IA a partir da replay — apenas referência, não é um veredito.",
       "noIssues": "A IA não encontrou janelas claras de possível erro nesta batalha.",
       "more": "O relatório completo de IA tem mais {count} janelas suspeitas.",
-      "pos": "no quadrante {pos}"
+      "pos": "no quadrante {pos}",
+      "tipScore": "Pontuação — você {self} : inimigo {enemy}",
+      "tipScoreOf": " de {win}"
     },
-    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa.",
-    "piggyAlt": "O porquinho representante desta batalha"
+    "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa."
   },
   "postbattle": {
     "loadingGlobal": "Loading {name}'s global stats",

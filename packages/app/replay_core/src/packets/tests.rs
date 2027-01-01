@@ -6615,7 +6615,7 @@ fn walk_frames_decodes_145_damage_stat() {
     // recorder's avatar first (the real capture's entity 845627).
     let mut create = Vec::new();
     create.extend_from_slice(&845627i32.to_le_bytes());
-    create.extend_from_slice(&(ENTITY_TYPE_AVATAR as i16).to_le_bytes());
+    create.extend_from_slice(&ENTITY_TYPE_AVATAR.to_le_bytes());
     create.extend_from_slice(&0i32.to_le_bytes());
     create.extend_from_slice(&0i32.to_le_bytes());
     create.extend_from_slice(&[0u8; 24]);
@@ -6861,4 +6861,155 @@ fn dump_operation_battle_tasks() {
         decoded.battle_tasks.len(),
         ids.len()
     );
+}
+
+// ── team score timeline (BattleLogic `state.missions.teamsScore`) ───────────
+
+/// End-to-end frame-walk wiring: the real 15.11 BattleLogic create payload
+// seeds team ids/scores and teamWinScore; real 0x23 score field updates are
+// applied in time order; unrelated/non-BattleLogic payloads are ignored and
+// the unpinned layout yields an empty timeline.
+#[test]
+fn battle_scores_decode_from_frames() {
+    const BATTLE_LOGIC: i32 = 858_429;
+    let create = hex_bytes(&[
+        "3d190d000b00c215000000000000000000000000000000000000000000000000000000000000d40000000c00",
+        "020103028d0303000004000005fe000600000000000000000000000007000000023d3904003e39040000",
+        "0000000000b0c7c4ff00000000010102000000020001060001e8030000020001051e002d000944657374726f796572",
+        "19002800095375626d6172696e6523003200074372756973657228003c000a426174746c65736869702d00",
+        "41000a416972436172726965720000000002002c01012c01e803000000000000000000000100013c00000008",
+        "02020002010209000a000000000000000b01b0c7acff000000000000000000000000"
+    ].concat());
+    let team0_302 = hex_bytes("bcf7902e01");
+    let team1_302 = hex_bytes("bcf7d02e01");
+    let team0_304 = hex_bytes("bcf7903001");
+    let weather = hex_bytes("bcb48001b0c7c4ffb0c7c4ff0000b004");
+
+    let mut stream = Vec::new();
+    stream.extend(wire_frame(PACKET_ENTITY_CREATE, 0.0, &create));
+    stream.extend(wire_frame(
+        PACKET_ENTITY_CREATE,
+        0.0,
+        &battle_logic_create(700, ENTITY_TYPE_VEHICLE),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        24.63,
+        &nested_update_payload(BATTLE_LOGIC, false, &weather),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        30.532,
+        &nested_update_payload(BATTLE_LOGIC, false, &team0_302),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        30.532,
+        &nested_update_payload(BATTLE_LOGIC, false, &team1_302),
+    ));
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        36.366,
+        &nested_update_payload(BATTLE_LOGIC, false, &team0_304),
+    ));
+    // Same-shaped blob on the Vehicle entity must not decode.
+    stream.extend(wire_frame(
+        PACKET_NESTED_PROPERTY,
+        40.0,
+        &nested_update_payload(700, false, &team0_302),
+    ));
+
+    let mut profile = profile_for(false);
+    profile.battle_logic_state = crate::layout_tables::battle_logic_state_for(Some((15, 11, 0)));
+    let decoded = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        Some((15, 11, 0)),
+    );
+    let expected = |time, team_id, score| wowsp_tauri_shared::ScoreTimelineEvent {
+        time,
+        team_id,
+        score,
+    };
+    assert_eq!(
+        decoded.score_events,
+        vec![
+            expected(0.0, 0, 300),
+            expected(0.0, 1, 300),
+            expected(30.532, 0, 302),
+            expected(30.532, 1, 302),
+            expected(36.366, 0, 304),
+        ]
+    );
+    assert_eq!(decoded.win_score, Some(1000));
+
+    // Unpinned version: no layout, no timeline and no guessed win score.
+    profile.battle_logic_state = crate::layout_tables::battle_logic_state_for(Some((15, 10, 0)));
+    assert!(profile.battle_logic_state.is_none());
+    let off = walk_frames(
+        &stream,
+        &std::collections::HashSet::new(),
+        false,
+        &profile,
+        Some((15, 10, 0)),
+    );
+    assert!(off.score_events.is_empty());
+    assert_eq!(off.win_score, None);
+}
+
+/// Diagnostic: print the decoded score timeline for a real replay. Run with
+/// `WOWSP_TEST_REPLAY=path/to/replay.wowsreplay -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn dump_battle_scores() {
+    let Some(decoded) = decoded_real_replay() else {
+        corpus_skip("dump_battle_scores");
+        return;
+    };
+    eprintln!(
+        "battle scores: {} events, win_score={:?}",
+        decoded.score_events.len(),
+        decoded.win_score
+    );
+    let head = 8.min(decoded.score_events.len());
+    for e in &decoded.score_events[..head] {
+        eprintln!(
+            "  head t={:8.3} team={} score={}",
+            e.time, e.team_id, e.score
+        );
+    }
+    let tail_start = decoded.score_events.len().saturating_sub(8);
+    for e in &decoded.score_events[tail_start..] {
+        eprintln!(
+            "  tail t={:8.3} team={} score={}",
+            e.time, e.team_id, e.score
+        );
+    }
+    let mut last_time = f32::NEG_INFINITY;
+    let mut latest: std::collections::BTreeMap<i8, u16> = std::collections::BTreeMap::new();
+    let mut drops = 0usize;
+    for e in &decoded.score_events {
+        assert!(e.time >= last_time, "score events must be time ordered");
+        assert!(
+            e.team_id == 0 || e.team_id == 1,
+            "unexpected team id {}",
+            e.team_id
+        );
+        assert!(e.score <= 1000, "score {} exceeds the 1000 cap", e.score);
+        if let Some(previous) = latest.insert(e.team_id, e.score) {
+            if e.score < previous {
+                drops += 1;
+            }
+        }
+        last_time = e.time;
+    }
+    eprintln!(
+        "  final per-team scores: {:?}; downward steps: {drops}",
+        latest
+    );
+    if let Some(win_score) = decoded.win_score {
+        assert!(win_score > 0, "win_score must be positive");
+    }
 }

@@ -358,7 +358,6 @@
       "great": "发挥出色",
       "stellar": "高光时刻",
       "encourage": "继续加油",
-      "neutral": "本局战报",
       "loading": "正在复盘这局…"
     },
     "dim": {
@@ -375,9 +374,6 @@
     "encourage": {
       "baseline": "这局没超过你的历史场均，别灰心，下一局再把节奏找回来。"
     },
-    "neutral": {
-      "lead": "本局暂不做高低评价（同模式同船的历史不足，或本局数据未能与服务器结算关联），这里只展示数据。"
-    },
     "ai": {
       "title": "AI 失误复盘",
       "loading": "AI 正在复盘本局操作…",
@@ -387,13 +383,13 @@
       "score": "AI 认同度 {score}% · 数据覆盖 {coverage}%",
       "coverage": "数据覆盖 {coverage}%",
       "lowCoverage": "本局只有 {coverage}% 的数据可被 AI 观测，以下提示仅覆盖它能看到的部分。",
-      "notice": "以下为本地 AI 模型依据录像给出的疑似问题，仅供参考，不是定论。",
       "noIssues": "AI 没有发现明显的疑似失误窗口。",
       "more": "完整 AI 战报里还有 {count} 处可疑窗口。",
-      "pos": "位于 {pos} 格"
+      "pos": "位于 {pos} 格",
+      "tipScore": "比分 我方 {self} : 敌方 {enemy}",
+      "tipScoreOf": "（满分 {win}）"
     },
-    "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。",
-    "piggyAlt": "本局的代表猪猪"
+    "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。"
   },
   "postbattle": {
     "loadingGlobal": "加载 {name} 全局战绩",

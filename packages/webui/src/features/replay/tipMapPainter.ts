@@ -179,12 +179,28 @@ export function paintTipMap(
     ctx.stroke();
   }
 
-  // The own ship's problem-position ring (the flagged moment's pose).
+  // The own ship's problem-position marker (the flagged moment's pose):
+  // a soft halo, the accent ring and a solid center dot — three reads so
+  // the flagged spot survives map-art clutter and small card sizes (the
+  // 2027-01-01 screenshot report: a bare 10px ring disappeared).
   if (plot.marker) {
+    const mx = wx(plot.marker.x);
+    const my = wz(plot.marker.z);
+    ctx.globalAlpha = 0.32;
     ctx.strokeStyle = c.accent;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(wx(plot.marker.x), wz(plot.marker.z), 10, 0, Math.PI * 2);
+    ctx.arc(mx, my, 17, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = c.accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(mx, my, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
