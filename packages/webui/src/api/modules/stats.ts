@@ -244,6 +244,9 @@ export interface ShipModeCareerRow {
   battles: number;
   damageCaused: number;
   frags: number;
+  /** Wins in the same bucket (lets the caller derive the historical PR on
+   *  the scale the roster uses — reference only, never a tone input). */
+  wins: number;
 }
 
 /** Server-wide per-ship averages from the wows-numbers expected-values
@@ -559,10 +562,15 @@ export const statsApi = {
       sessionCache: sessionCache ?? null,
     }),
   /** One battle type's per-ship career counters (`mode` = the kudos modes
-   *  "pvp" / "ranked") — the lean read the post-battle kudos baseline uses:
-   *  one upstream document for random battles, three for ranked, with no
-   *  racer, cache or history write. Fresh on every call by design. */
-  lookupPlayerShipModeStats: (accountId: number, realm: string, mode: "pvp" | "ranked") =>
+   *  "pvp" / "ranked" / "cooperative") — the lean read the post-battle
+   *  kudos baseline uses: one upstream document for random battles (`pvp`),
+   *  three for ranked, one for co-op (`pve`), with no racer, cache or
+   *  history write. Fresh on every call by design. */
+  lookupPlayerShipModeStats: (
+    accountId: number,
+    realm: string,
+    mode: "pvp" | "ranked" | "cooperative",
+  ) =>
     transport.invoke<ShipModeCareerRow[]>(RPC.lookup_player_ship_mode_stats, {
       accountId,
       realm,

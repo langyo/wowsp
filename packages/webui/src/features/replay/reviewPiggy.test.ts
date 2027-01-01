@@ -38,12 +38,19 @@ describe("piggyPoolKey", () => {
     }
   });
 
-  it("routes every encouragement to its voice pool", () => {
-    for (const source of ["baseline", "default"] as const) {
-      expect(
-        piggyPoolKey({ kind: "review", review: review({ tone: "encourage", tier: "encourage", source }) }),
-      ).toBe(`encourage:${source}`);
-    }
+  it("routes encouragement and the neutral report to their own pools", () => {
+    expect(
+      piggyPoolKey({
+        kind: "review",
+        review: review({ tone: "encourage", tier: "encourage", source: "baseline" }),
+      }),
+    ).toBe("encourage:baseline");
+    expect(
+      piggyPoolKey({
+        kind: "review",
+        review: review({ tone: "neutral", tier: "neutral", source: "default" }),
+      }),
+    ).toBe("neutral");
   });
 });
 
@@ -52,7 +59,8 @@ describe("piggyFor", () => {
     const slots: PiggySlot[] = [
       { kind: "loading" },
       { kind: "review", review: review() },
-      { kind: "review", review: review({ tone: "encourage", tier: "encourage", source: "default" }) },
+      { kind: "review", review: review({ tone: "encourage", tier: "encourage", source: "baseline" }) },
+      { kind: "review", review: review({ tone: "neutral", tier: "neutral", source: "default" }) },
     ];
     for (const slot of slots) {
       for (const key of [null, "a.wowsreplay", "b.wowsreplay"]) {
@@ -70,12 +78,18 @@ describe("piggyFor", () => {
     expect(piggyFor(slot, "a.wowsreplay")).toBe(piggyFor(slot, "b.wowsreplay"));
   });
 
-  it("picks the app mascot for every encouragement voice", () => {
-    for (const source of ["baseline", "default"] as const) {
-      const slot: PiggySlot = {
+  it("picks the app mascot for encouragement and the neutral report", () => {
+    const slots: PiggySlot[] = [
+      {
         kind: "review",
-        review: review({ tone: "encourage", tier: "encourage", source }),
-      };
+        review: review({ tone: "encourage", tier: "encourage", source: "baseline" }),
+      },
+      {
+        kind: "review",
+        review: review({ tone: "neutral", tier: "neutral", source: "default" }),
+      },
+    ];
+    for (const slot of slots) {
       expect(piggyFor(slot, "x.wowsreplay")).toBe("/piggy/pig-mascot.webp");
     }
   });

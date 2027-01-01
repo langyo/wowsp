@@ -358,6 +358,7 @@
       "great": "Belle partie",
       "stellar": "Partie remarquable",
       "encourage": "Courage pour la suite",
+      "neutral": "Rapport de bataille",
       "loading": "Analyse de cette bataille…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "Navires coulés"
     },
     "avg": "ta moyenne {avg}",
-    "baselineHint": "Comparé à ta propre moyenne avant la bataille sur ce navire et ce mode si elle existe ; sinon l'accord de l'IA locale détermine le ton. Les conseils IA sont indicatifs, ton historique uniquement.",
+    "baselineHint": "Comparé à ton propre historique sur ce navire dans ce mode (au moins 10 batailles). S'il y a trop peu d'historique, seuls les chiffres sont affichés, sans évaluation. Les conseils IA sont indicatifs et ne sont jamais pris en compte dans l'évaluation ; la comparaison ne porte que sur ton propre historique.",
+    "historyHint": "Ton historique (ce mode · ce navire, {battles} batailles) : dégâts moyens {damage} · navires coulés en moyenne {frags} · PR moyen {pr}",
+    "historyHintNoPr": "Ton historique (ce mode · ce navire, {battles} batailles) : dégâts moyens {damage} · navires coulés en moyenne {frags}",
     "achievements": "Exploits obtenus",
     "loadingHint": "Lecture du résultat et préparation de l'analyse IA, un instant.",
     "summary": "Cette bataille : {damage} dégâts · {frags} navires coulés",
     "encourage": {
-      "baseline": "Cette fois tu n'as pas dépassé ta propre moyenne. Ne te décourage pas : retrouve ton rythme à la prochaine bataille.",
-      "default": "La bataille est terminée. Respire, remets-toi dans le bain et repars pour la suivante."
+      "baseline": "Cette fois tu n'as pas dépassé ta propre moyenne. Ne te décourage pas : retrouve ton rythme à la prochaine bataille."
+    },
+    "neutral": {
+      "lead": "Cette bataille ne remplit pas encore les conditions d'évaluation (historique insuffisant ou résultat non associé) — seuls les chiffres sont affichés, sans note."
     },
     "ai": {
       "title": "Analyse des erreurs par l'IA",

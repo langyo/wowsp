@@ -358,6 +358,7 @@
       "great": "Strong game",
       "stellar": "Highlight game",
       "encourage": "Keep going",
+      "neutral": "Battle report",
       "loading": "Reviewing this battle…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "Ships sunk"
     },
     "avg": "your average {avg}",
-    "baselineHint": "Compared with your own pre-battle average on this ship in this mode when available; otherwise the local AI agreement sets the tone. AI tips are for reference, your record only.",
+    "baselineHint": "Compared with your own history on this ship in this mode (at least 10 battles). With too little history, only the numbers are shown — no rating. AI tips are reference only and never set the rating; you are only compared with your own record.",
+    "historyHint": "Your history (this mode · this ship, {battles} battles): avg damage {damage} · avg ships sunk {frags} · avg PR {pr}",
+    "historyHintNoPr": "Your history (this mode · this ship, {battles} battles): avg damage {damage} · avg ships sunk {frags}",
     "achievements": "Achievements earned",
     "loadingHint": "Reading the settled result and the AI review — one moment.",
     "summary": "This battle: {damage} damage · {frags} ships sunk",
     "encourage": {
-      "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle.",
-      "default": "That one's done. Take a breath, reset, and go again next battle."
+      "baseline": "This one fell short of your own average — shake it off and find your rhythm again next battle."
+    },
+    "neutral": {
+      "lead": "This battle doesn't meet the rating conditions yet (not enough history, or the result didn't settle) — showing the numbers without a rating."
     },
     "ai": {
       "title": "AI review",

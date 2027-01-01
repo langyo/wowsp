@@ -358,6 +358,7 @@
       "great": "发挥出色",
       "stellar": "高光时刻",
       "encourage": "继续加油",
+      "neutral": "本局战报",
       "loading": "正在复盘这局…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "击沉"
     },
     "avg": "你的场均 {avg}",
-    "baselineHint": "随机战/排位优先对比你自己的历史场均（截至本场开始前），其余情况参考本地 AI 认同度；AI 提示仅供参考，只和自己的战绩比较。",
+    "baselineHint": "按同模式、同船的历史表现（至少 10 场）对比；没有足够历史时只展示数据，不做评价。AI 提示仅供参考，不参与评价；只和你自己的战绩比较。",
+    "historyHint": "你的历史（本模式·本船，{battles} 场）：场均伤害 {damage} · 场均击沉 {frags} · 平均 PR {pr}",
+    "historyHintNoPr": "你的历史（本模式·本船，{battles} 场）：场均伤害 {damage} · 场均击沉 {frags}",
     "achievements": "获得成就",
     "loadingHint": "正在读取结算数据并生成 AI 复盘，稍等一下。",
     "summary": "本局伤害 {damage} · 击沉 {frags}",
     "encourage": {
-      "baseline": "这局没超过你的历史场均，别灰心，下一局再把节奏找回来。",
-      "default": "这局已经结束，深呼吸，调整好状态，下一局再来。"
+      "baseline": "这局没超过你的历史场均，别灰心，下一局再把节奏找回来。"
+    },
+    "neutral": {
+      "lead": "本局暂不做高低评价（同模式同船的历史不足，或本局数据未能与服务器结算关联），这里只展示数据。"
     },
     "ai": {
       "title": "AI 失误复盘",

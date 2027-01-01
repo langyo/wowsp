@@ -41,6 +41,10 @@ export const RPC = {
   // the requested account inside [from_sec, to_sec] (commands/
   // local_battles.rs) — the dashboard range views' replay source.
   read_local_battle_log: "read_local_battle_log",
+  // Same ledger, scoped to ONE recorder ship across every mode — the
+  // post-battle review's mode × ship history (asymmetric & other PvE
+  // families have no upstream career bucket).
+  read_local_ship_battles: "read_local_ship_battles",
   // Rust session hub (commands/session.rs) + the tray panel actions.
   get_session_state: "get_session_state",
   sync_active_account: "sync_active_account",

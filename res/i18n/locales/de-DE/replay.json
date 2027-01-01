@@ -358,6 +358,7 @@
       "great": "Starke Partie",
       "stellar": "Highlight-Partie",
       "encourage": "Kopf hoch",
+      "neutral": "Gefechtsbericht",
       "loading": "Partie wird ausgewertet…"
     },
     "dim": {
@@ -365,13 +366,17 @@
       "frags": "Versenkte Schiffe"
     },
     "avg": "dein Durchschnitt {avg}",
-    "baselineHint": "Verglichen mit deinem eigenen Durchschnitt vor der Schlacht auf diesem Schiff in diesem Modus, sofern vorhanden; sonst orientiert sich der Ton an der lokalen KI-Übereinstimmung. KI-Hinweise sind nur zur Orientierung, nur dein eigener Rekord.",
+    "baselineHint": "Verglichen mit deinem eigenen Verlauf auf diesem Schiff in diesem Modus (mindestens 10 Partien). Bei zu wenig Verlauf werden nur die Zahlen gezeigt – keine Bewertung. KI-Hinweise sind nur zur Orientierung, nie Teil der Bewertung; du wirst nur mit deinem eigenen Rekord verglichen.",
+    "historyHint": "Dein Verlauf (dieser Modus · dieses Schiff, {battles} Partien): Schaden im Schnitt {damage} · versenkte Schiffe im Schnitt {frags} · PR im Schnitt {pr}",
+    "historyHintNoPr": "Dein Verlauf (dieser Modus · dieses Schiff, {battles} Partien): Schaden im Schnitt {damage} · versenkte Schiffe im Schnitt {frags}",
     "achievements": "Errungenschaften",
     "loadingHint": "Ergebnis und KI-Review werden geladen – einen Moment.",
     "summary": "Diese Partie: {damage} Schaden · {frags} versenkte Schiffe",
     "encourage": {
-      "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder.",
-      "default": "Die Partie ist vorbei. Durchatmen, neu sortieren und in der nächsten Partie wieder angreifen."
+      "baseline": "Diesmal lagst du unter deinem eigenen Schnitt. Kopf hoch – finde in der nächsten Partie deinen Rhythmus wieder."
+    },
+    "neutral": {
+      "lead": "Dieses Gefecht erfüllt noch keine Bewertungsvoraussetzungen (zu wenig Historie oder das Ergebnis wurde nicht zugeordnet) — es werden nur die Zahlen ohne Bewertung gezeigt."
     },
     "ai": {
       "title": "KI-Fehlerreview",

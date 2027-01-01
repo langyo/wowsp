@@ -19,8 +19,11 @@ import {
   kudosBaselineOf,
   kudosRatioLabel,
   kudosTierOf,
+  localKudosBaseline,
+  supportsKudosHistory,
   type KudosBaseline,
 } from "./battleKudos";
+import type { LocalBattle } from "@/api";
 import type { SelfStatsModel } from "./liveSelfStats";
 
 function modelOf(over: Partial<SelfStatsModel> = {}): SelfStatsModel {
@@ -65,6 +68,7 @@ function careerRow(over: Partial<ShipModeCareerRow> = {}): ShipModeCareerRow {
     battles: 200,
     damageCaused: 20_000_000,
     frags: 240,
+    wins: 110,
     ...over,
   };
 }
@@ -122,12 +126,137 @@ describe("kudosBaselineOf", () => {
 });
 
 describe("isKudosMode", () => {
-  it("accepts exactly random and ranked", () => {
+  it("accepts exactly the modes with an upstream same-mode career bucket", () => {
     expect(isKudosMode("pvp")).toBe(true);
     expect(isKudosMode("ranked")).toBe(true);
-    for (const key of ["cooperative", "operation", "clan", "brawl", "training", "room_bots", ""]) {
+    expect(isKudosMode("cooperative")).toBe(true);
+    for (const key of ["asymmetric", "operation", "clan", "brawl", "training", "room_bots", ""]) {
       expect(isKudosMode(key)).toBe(false);
     }
+  });
+});
+
+describe("supportsKudosHistory", () => {
+  it("models every real battle mode and keeps practice spaces neutral", () => {
+    for (const key of ["pvp", "ranked", "cooperative", "asymmetric", "operation", "brawl", "event"]) {
+      expect(supportsKudosHistory(key)).toBe(true);
+    }
+    for (const key of ["training", "sandbox", "room_bots", ""]) {
+      expect(supportsKudosHistory(key)).toBe(false);
+    }
+  });
+});
+
+describe("localKudosBaseline", () => {
+  const row = (over: Partial<LocalBattle> = {}): LocalBattle => ({
+    timestamp: 1_700_000_000,
+    dateTime: "20261120_120000",
+    matchGroup: "pve",
+    scenario: "asymm_3point_coop",
+    eventType: "PCVE027",
+    botCount: 0,
+    scriptedUnitCount: 0,
+    singleTeamRoster: false,
+    shipId: 4180049440,
+    team: 0,
+    won: true,
+    damage: 80_000,
+    frags: 2,
+    survived: true,
+    exp: 1000,
+    ...over,
+  });
+
+  it("needs ten clean rows of the SAME ship in the SAME mode", () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row({ timestamp: i }));
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, null)).toEqual({
+      battles: 10,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+    expect(localKudosBaseline(rows.slice(0, 9), "asymmetric", 4180049440, null)).toBeNull();
+    // Another ship, another mode, junk counters: none of them count.
+    expect(localKudosBaseline(rows, "asymmetric", 1, null)).toBeNull();
+    expect(localKudosBaseline(rows, "cooperative", 4180049440, null)).toBeNull();
+    const dirty = rows.map((r, i) => (i < 2 ? { ...r, damage: Number.NaN } : r));
+    expect(localKudosBaseline(dirty, "asymmetric", 4180049440, null)).toBeNull();
+  });
+
+  it("excludes the battle itself by its dateTime stamp across arena spellings", () => {
+    const rows = Array.from({ length: 10 }, (_, i) =>
+      row({ timestamp: i, dateTime: i === 9 ? "20261225_153000" : "20261120_120000" }),
+    );
+    // The replay row spells the stamp with an underscore; the live arena's
+    // raw descriptor can spell the same instant with T / dashes.
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "20261225_153000")).toBeNull();
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "20261225T153000")).toBeNull();
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "2026-12-25T15:30:00")).toBeNull();
+    // The PRODUCTION arena spelling: "DD.MM.YYYY HH:MM:SS" (battleClock.ts,
+    // webMock battle frame). Digits-only comparison misreads it as
+    // DDMMYYYY — the parse must recognize the game's own format.
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "25.12.2026 15:30:00")).toBeNull();
+    // Within the 5-minute tolerance (the arena descriptor is stamped at load,
+    // seconds after the replay filename's battle start).
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "25.12.2026 15:32:00")).toBeNull();
+    // A different battle the same day stays.
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "25.12.2026 18:30:00")?.battles).toBe(10);
+    // A different day stays.
+    expect(localKudosBaseline(rows, "asymmetric", 4180049440, "another-battle")?.battles).toBe(10);
+    // A date-only arena stamp excludes that whole local day (conservative:
+    // today's rows drop before a stamp misparse could fold the battle in)
+    // but nothing else — 12 rows with two on the day leave ten.
+    const rowsToday = Array.from({ length: 12 }, (_, i) =>
+      row({
+        timestamp: i,
+        dateTime: i < 2 ? `20261225_09${String(i).padStart(2, "0")}00` : "20261120_120000",
+      }),
+    );
+    expect(localKudosBaseline(rowsToday, "asymmetric", 4180049440, "25.12.2026")?.battles).toBe(10);
+    // Without the date-only stamp both rows count.
+    expect(localKudosBaseline(rowsToday, "asymmetric", 4180049440, "another-battle")?.battles).toBe(12);
+  });
+
+  it("classifies local rows with the same roster counters the live battle used", () => {
+    // A scripted-unit operation row (scenario absent — the escort-op shape):
+    // the live battle classifies it via scriptedUnitCount, so the history row
+    // must too; a plain 3-arg modeKey would read it as co-op and never match.
+    const scripted = Array.from({ length: 10 }, (_, i) =>
+      row({
+        timestamp: i,
+        scenario: null,
+        eventType: null,
+        botCount: 4,
+        scriptedUnitCount: 6,
+      }),
+    );
+    expect(
+      localKudosBaseline(scripted, "operation", 4180049440, null)?.battles,
+    ).toBe(10);
+    expect(localKudosBaseline(scripted, "cooperative", 4180049440, null)).toBeNull();
+    // A single-team pve roster (players, no enemy side) is the story
+    // operation shape as well.
+    const singleTeam = Array.from({ length: 10 }, (_, i) =>
+      row({ timestamp: i, scenario: null, eventType: null, singleTeamRoster: true }),
+    );
+    expect(
+      localKudosBaseline(singleTeam, "operation", 4180049440, null)?.battles,
+    ).toBe(10);
+    expect(localKudosBaseline(singleTeam, "cooperative", 4180049440, null)).toBeNull();
+    // A bot-filled no-scenario pvp room keeps its room_bots label and never
+    // leaks into a random-battle history.
+    const room = Array.from({ length: 10 }, (_, i) =>
+      row({
+        timestamp: i,
+        matchGroup: "pvp",
+        scenario: null,
+        eventType: null,
+        botCount: 5,
+      }),
+    );
+    expect(localKudosBaseline(room, "room_bots", 4180049440, null)?.battles).toBe(10);
+    expect(localKudosBaseline(room, "pvp", 4180049440, null)).toBeNull();
   });
 });
 
@@ -318,8 +447,8 @@ describe("evaluateBattleReview", () => {
       BASE,
     );
     expect(out).toMatchObject({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       highlights: [],
       damage: 80_000,
@@ -331,8 +460,8 @@ describe("evaluateBattleReview", () => {
 
   it("builds the no-figures fallback review for the watchdog path", () => {
     expect(fallbackBattleReview()).toEqual({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       highlights: [],
       achievements: [],
@@ -389,8 +518,8 @@ describe("evaluateBattleReview", () => {
     // The unjoined row takes the neutral fallback (never praise), but the
     // estimated figures stay on the card.
     expect(evaluateBattleReview(unjoined, BASE)).toMatchObject({
-      tone: "encourage",
-      tier: "encourage",
+      tone: "neutral",
+      tier: "neutral",
       source: "default",
       settled: false,
       damage: 200_000,
@@ -410,8 +539,39 @@ describe("evaluateBattleReview", () => {
       }),
       null,
     );
-    expect(out).toMatchObject({ tone: "encourage", tier: "encourage", source: "default" });
+    expect(out).toMatchObject({ tone: "neutral", tier: "neutral", source: "default" });
     expect(out!.achievements).toEqual([{ name: "第一滴血", count: 1 }]);
+  });
+
+  it("reports a huge battle neutrally when no same-mode same-ship history exists", () => {
+    // The reported asymmetric battle: 176k damage, 7 kills, no baseline. It
+    // must never read as "keep going" just because a history is missing.
+    const out = evaluateBattleReview(modelOf({ damage: 176_314, frags: 7 }), null);
+    expect(out).toMatchObject({
+      tone: "neutral",
+      tier: "neutral",
+      source: "default",
+      highlights: [],
+      damage: 176_314,
+      frags: 7,
+      settled: true,
+    });
+  });
+
+  it("praises the same battle once a same-mode same-ship local baseline exists", () => {
+    const out = evaluateBattleReview(modelOf({ damage: 176_314, frags: 7 }), {
+      battles: 20,
+      avgDamage: 80_000,
+      avgFrags: 2,
+      pr: null,
+      origin: "local",
+    });
+    expect(out).toMatchObject({
+      tone: "praise",
+      tier: "stellar",
+      source: "baseline",
+    });
+    expect(out.highlights.map((h) => h.dim)).toEqual(["damage", "frags"]);
   });
 
   it("carries sink state through", () => {

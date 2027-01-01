@@ -569,12 +569,17 @@ fn ship_mode_career_names_its_documents() {
         ShipModeCareer::from_param("ranked").unwrap(),
         ShipModeCareer::Ranked
     );
+    assert_eq!(
+        ShipModeCareer::from_param("cooperative").unwrap(),
+        ShipModeCareer::Coop
+    );
     assert_eq!(ShipModeCareer::Pvp.documents(), &["pvp"]);
     assert_eq!(
         ShipModeCareer::Ranked.documents(),
         &["rank_solo", "rank_div2", "rank_div3"]
     );
-    for junk in ["", "PVP", "cooperative", "pve"] {
+    assert_eq!(ShipModeCareer::Coop.documents(), &["pve"]);
+    for junk in ["", "PVP", "pve", "coop"] {
         let err = ShipModeCareer::from_param(junk).expect_err("unknown mode rejected");
         assert!(
             err.to_string().contains("unknown ship stats mode"),
@@ -594,14 +599,17 @@ fn ship_mode_career_rows_project_one_battle_type() {
             "pvp": { "battles_count": 100, "wins": 55, "damage_dealt": 2500000,
                      "frags": 80, "survived": 30 },
             "rank_solo": { "battles_count": 12, "wins": 6, "damage_dealt": 300000,
-                           "frags": 20, "survived": 5 }
+                           "frags": 20, "survived": 5 },
+            "pve": { "battles_count": 20, "wins": 18, "damage_dealt": 900000,
+                     "frags": 40, "survived": 15 }
         }),
     )
     .expect("a ship with battles in both types");
     let ranked_only = RawShipStats::from_vortex(
         43,
         &serde_json::json!({
-            "rank_solo": { "battles_count": 7, "wins": 5, "damage_dealt": 140000, "frags": 9 }
+            "rank_solo": { "battles_count": 7, "wins": 5, "damage_dealt": 140000, "frags": 9 },
+            "pve": { "battles_count": 5, "wins": 5, "damage_dealt": 120000, "frags": 9 }
         }),
     )
     .expect("a ranked-only ship keeps its row");
@@ -614,6 +622,7 @@ fn ship_mode_career_rows_project_one_battle_type() {
             battles: 100,
             damage_caused: 2500000,
             frags: 80,
+            wins: 55,
         }],
         "the ranked-only ship has no pvp career to compare against"
     );
@@ -625,14 +634,36 @@ fn ship_mode_career_rows_project_one_battle_type() {
                 battles: 12,
                 damage_caused: 300000,
                 frags: 20,
+                wins: 6,
             },
             ShipModeCareerRow {
                 ship_id: 43,
                 battles: 7,
                 damage_caused: 140000,
                 frags: 9,
+                wins: 5,
             },
         ]
+    );
+    assert_eq!(
+        ship_mode_career_rows(&rows, ShipModeCareer::Coop),
+        vec![
+            ShipModeCareerRow {
+                ship_id: 42,
+                battles: 20,
+                damage_caused: 900000,
+                frags: 40,
+                wins: 18,
+            },
+            ShipModeCareerRow {
+                ship_id: 43,
+                battles: 5,
+                damage_caused: 120000,
+                frags: 9,
+                wins: 5,
+            },
+        ],
+        "co-op reads the pve document only — never the pvp/ranked buckets"
     );
     assert!(
         ship_mode_career_rows(&[], ShipModeCareer::Ranked).is_empty(),
@@ -680,6 +711,7 @@ async fn ship_mode_career_from_reads_the_battle_types_own_documents_strictly() {
             battles: 30,
             damage_caused: 300000,
             frags: 30,
+            wins: 15,
         }],
         "ranked asks for its three documents and sums them into its bucket"
     );
@@ -693,8 +725,23 @@ async fn ship_mode_career_from_reads_the_battle_types_own_documents_strictly() {
             battles: 10,
             damage_caused: 100000,
             frags: 10,
+            wins: 5,
         }],
         "random battles ask for the one pvp document"
+    );
+    let coop = ship_mode_career_from(7, "cooperative", transport)
+        .await
+        .expect("co-op read");
+    assert_eq!(
+        coop,
+        vec![ShipModeCareerRow {
+            ship_id: 42,
+            battles: 10,
+            damage_caused: 100000,
+            frags: 10,
+            wins: 5,
+        }],
+        "co-op asks for the one pve document"
     );
 
     // One failed document fails the whole read under that document's name:

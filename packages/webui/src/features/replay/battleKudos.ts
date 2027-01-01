@@ -2,7 +2,9 @@
  * Post-battle review evaluation (赛后评价) — the pure decision layer behind
  * the /live page's bottom dock card (LiveBattleKudos). Every settled battle
  * gets a `BattleReview`: praise when it cleared the player's OWN pre-battle
- * average (random/ranked), otherwise a supportive encouragement — never a
+ * average on the SAME ship in the SAME mode, a supportive encouragement when
+ * that history exists and the battle fell short, and a neutral, unrated
+ * report when there is not enough history — never a blind grade, never a
  * bad grade and never silence. The
  * original praise-only `evaluateBattleKudos` remains underneath; the v1
  * highlight rules, tier rules and achievement fold are unchanged (see
@@ -16,26 +18,43 @@
  * Inputs, assembled by stores/battleKudos:
  *  - `SelfStatsModel` at `phase === "final"` — the settled replay's
  *    BattleResults figures (features/replay/liveSelfStats);
- *  - a `KudosBaseline` frozen BEFORE the battle ended, off the player's
- *    career counters on that ship in the battle's own battle type (one
- *    `KudosBaseline` read — the backend picks the documents).
+ *  - a `KudosBaseline` frozen BEFORE the battle ended, off the player's own
+ *    history on that ship in the battle's own mode: the upstream career
+ *    bucket where one exists (random / ranked / co-op, read before the
+ *    battle ends), or the local replay ledger's decoded rows for the modes
+ *    without a bucket (asymmetric, operations, brawls, events). Never a
+ *    cross-mode, cross-ship, server-wide or AI-derived grade.
  */
-import type { ShipModeCareerRow } from "@/api";
+import type { LocalBattle, ShipModeCareerRow } from "@/api";
+import { modeKey } from "@/utils/modeColors";
 import { foldAchievementNames } from "./achievementFold";
 import type { SelfStatsModel } from "./liveSelfStats";
 
-/** The battle types that carry an own career baseline, named as
- *  `lookupPlayerShipModeStats` takes them: random battles ("pvp") and ranked.
- *  Every other mode (co-op, operations, brawls, events, training rooms) has
- *  no matching career bucket and takes the neutral supportive voice. */
-export type KudosMode = "pvp" | "ranked";
+/** The battle types that carry a SAME-MODE career bucket upstream, named as
+ *  `lookupPlayerShipModeStats` takes them: random battles ("pvp"), ranked,
+ *  and co-op ("cooperative" — the game's `pve` document). Every other mode
+ *  (asymmetric, operations, brawls, events, ...) has no matching career
+ *  bucket and is modeled from the local replay ledger instead. */
+export type KudosMode = "pvp" | "ranked" | "cooperative";
 
-/** Pre-battle career averages on one ship, in one mode bucket. */
+/** Pre-battle averages from the player's own history on ONE ship in ONE mode
+ *  (an upstream career bucket where one exists, otherwise the local replay
+ *  ledger's rows for that same ship and mode). */
 export interface KudosBaseline {
   /** Career battles in the bucket (the sample the averages rest on). */
   battles: number;
   avgDamage: number;
   avgFrags: number;
+  /** Historical PR on this ship in this mode bucket when the app defines a
+   *  PR caliber for it: random battles under either algorithm, ranked under
+   *  the winrate algorithm. Null where no PR exists (PvE families, ranked
+   *  under expected) — never borrowed from another mode or fabricated. It is
+   *  reference context printed with the history; the tone thresholds stay on
+   *  damage/frags so every mode with a same-caliber history is graded alike. */
+  pr?: number | null;
+  /** Where the history came from: the upstream career bucket, or the local
+   *  replay ledger for modes without one. */
+  origin?: "career" | "local";
 }
 
 export type KudosDim = "damage" | "frags";
@@ -45,17 +64,18 @@ export type KudosDim = "damage" | "frags";
 export type KudosTier = "good" | "great" | "stellar";
 
 /** The card's voice. `praise` marks a battle that cleared the player's own
- *  usual level; `encourage` is the supportive voice for every other settled
- *  battle — the card always appears for a settled battle and never grades it
- *  as a loss. */
-export type ReviewTone = "praise" | "encourage";
+ *  usual level in the same mode on the same ship; `encourage` is the
+ *  supportive voice for a battle with that history that fell short; `neutral`
+ *  is the unrated report when there is no usable same-mode same-ship history
+ *  (or the result did not join) — figures only, never "keep going". */
+export type ReviewTone = "praise" | "encourage" | "neutral";
 
-/** The displayed tier: a praise tier, or the single encouragement tier. */
-export type ReviewTier = KudosTier | "encourage";
+/** The displayed tier: a praise tier, the encouragement tier, or neutral. */
+export type ReviewTier = KudosTier | "encourage" | "neutral";
 
-/** Which evidence chose the tone: the player's own pre-battle average (the
- *  only grounded praise/encouragement signal), or neither — the neutral
- *  supportive fallback used for non-baseline battles. The AI score is
+/** Which evidence chose the tone: the player's own pre-battle average on the
+ *  same ship in the same mode (the only grounded praise/encouragement
+ *  signal), or neither — the neutral unrated fallback. The AI score is
  *  display-only and never picks the voice. */
 export type ReviewSource = "baseline" | "default";
 
@@ -131,7 +151,14 @@ export const KUDOS_EXCLUDED_ACHIEVEMENTS: ReadonlySet<string> = new Set([
 ]);
 
 export function isKudosMode(key: string): key is KudosMode {
-  return key === "pvp" || key === "ranked";
+  return key === "pvp" || key === "ranked" || key === "cooperative";
+}
+
+/** Whether a battle mode is eligible for a local replay-ledger history model.
+ *  Training rooms, sandboxes and custom rooms against bots are practice
+ *  spaces, not comparable battles — they always stay neutral. */
+export function supportsKudosHistory(mode: string): boolean {
+  return mode.length > 0 && mode !== "training" && mode !== "sandbox" && mode !== "room_bots";
 }
 
 /** The player's pre-battle averages off one battle type's career row (the
@@ -154,6 +181,143 @@ export function kudosBaselineOf(row: ShipModeCareerRow): KudosBaseline | null {
     battles,
     avgDamage: damageCaused / battles,
     avgFrags: frags / battles,
+  };
+}
+
+/** Parse a battle start stamp into its local calendar date + epoch ms.
+ *  Accepted spellings:
+ *  - the live arena raw descriptor: `DD.MM.YYYY HH:MM[:SS]` (production
+ *    tempArenaInfo spelling — see battleClock.ts);
+ *  - the replay filename: `YYYYMMDD[_HHMMSS]`, compact `YYYYMMDDTHHMMSS`;
+ *  - ISO local `YYYY-MM-DD[T ]HH:MM[:SS]`, or any other Date.parse input.
+ *  `ms` is null when the stamp carries only a date. */
+interface ParsedBattleStamp {
+  dateKey: string;
+  ms: number | null;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function localEpoch(
+  year: string,
+  month: string,
+  day: string,
+  hh?: string,
+  mm?: string,
+  ss?: string,
+): number | null {
+  if (hh === undefined) return null;
+  const t = new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hh),
+    Number(mm ?? "0"),
+    Number(ss ?? "0"),
+  ).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+function parseBattleStamp(value: string | null): ParsedBattleStamp | null {
+  if (value === null) return null;
+  const text = value.trim();
+  if (!text) return null;
+  let m = text.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    return {
+      dateKey: `${m[3]}-${m[2]}-${m[1]}`,
+      ms: localEpoch(m[3]!, m[2]!, m[1]!, m[4], m[5], m[6]),
+    };
+  }
+  m = text.match(/^(\d{4})(\d{2})(\d{2})(?:[ _T]?(\d{2})(\d{2})(\d{2})?)?$/);
+  if (m) {
+    return {
+      dateKey: `${m[1]}-${m[2]}-${m[3]}`,
+      ms: localEpoch(m[1]!, m[2]!, m[3]!, m[4], m[5], m[6]),
+    };
+  }
+  m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    return {
+      dateKey: `${m[1]}-${m[2]}-${m[3]}`,
+      ms: localEpoch(m[1]!, m[2]!, m[3]!, m[4], m[5], m[6]),
+    };
+  }
+  const ms = Date.parse(text);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return {
+    dateKey: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+    ms,
+  };
+}
+
+/** Whether two spellings name the same battle start. Full stamps compare the
+ *  local INSTANT with a 5-minute tolerance (the replay filename carries the
+ *  battle start, the arena descriptor is stamped at load a few seconds later);
+ *  a date-only stamp excludes that whole local day (conservative: dropping
+ *  today's rows is safer than folding the battle into its own baseline);
+ *  unparseable stamps fall back to exact equality — never a digit prefix,
+ *  which would misread `DD.MM.YYYY` as `YYYYMMDD` and drop whole days. */
+function sameBattleStamp(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return false;
+  const left = parseBattleStamp(a);
+  const right = parseBattleStamp(b);
+  if (left === null || right === null) return a.trim() === b.trim();
+  if (left.dateKey !== right.dateKey) return false;
+  if (left.ms === null || right.ms === null) return true;
+  return Math.abs(left.ms - right.ms) <= 5 * 60 * 1000;
+}
+
+/** The same ship's own history in ONE mode, built from the local replay
+ *  ledger's decoded rows (the source for modes whose career bucket does not
+ *  exist upstream — asymmetric, operations, brawls, events). Rows are matched
+ *  by the SAME `modeKey` inputs the live battle used (match group, scenario,
+ *  battle script AND the header's roster counters: bot count, scripted-unit
+ *  count, single-team roster flag) and by ship id; the battle itself is
+ *  excluded by its dateTime stamp, so a scan that runs past settlement can
+ *  never fold this battle into its own baseline. Fewer than
+ *  `KUDOS_MIN_BASELINE_BATTLES` clean rows (or junk counters) yield null —
+ *  the review stays neutral instead of inventing a level. */
+export function localKudosBaseline(
+  rows: readonly LocalBattle[],
+  mode: string,
+  shipId: number,
+  battleDateTime: string | null,
+): KudosBaseline | null {
+  const matched = rows.filter(
+    (row) =>
+      row.shipId === shipId &&
+      (battleDateTime === null || !sameBattleStamp(row.dateTime, battleDateTime)) &&
+      modeKey(
+        row.matchGroup,
+        row.scenario,
+        row.eventType,
+        row.botCount,
+        row.scriptedUnitCount,
+        row.singleTeamRoster,
+      ) === mode &&
+      Number.isFinite(row.damage) &&
+      row.damage >= 0 &&
+      Number.isFinite(row.frags) &&
+      row.frags >= 0,
+  );
+  if (matched.length < KUDOS_MIN_BASELINE_BATTLES) return null;
+  let damage = 0;
+  let frags = 0;
+  for (const row of matched) {
+    damage += row.damage;
+    frags += row.frags;
+  }
+  const battles = matched.length;
+  return {
+    battles,
+    avgDamage: damage / battles,
+    avgFrags: frags / battles,
+    pr: null,
+    origin: "local",
   };
 }
 
@@ -234,8 +398,8 @@ export function evaluateBattleKudos(
  *      the strongest ratio (the original kudos contract);
  *   2. a valid baseline that was NOT cleared → encouragement (never a bad
  *      grade), with the battle's figures still shown;
- *   3. no usable baseline or no settled self row → the neutral supportive
- *      fallback.
+ *   3. no usable baseline or no settled self row → a neutral, unrated report
+ *      (figures only — never praise, never "keep going").
  *
  * Praise via the baseline still requires the server-settled self row; a
  * result whose recorder row failed to join is never praised as a beat over
@@ -248,10 +412,11 @@ export function evaluateBattleKudos(
  * The AI whole-game score is deliberately NOT a tone signal anywhere: it
  * measures agreement with model-expected decisions, not performance, and
  * the decision models are trained on human random-battle play — in PvE
- * families (asymmetric included) a low agreement is the model's blind spot,
- * not the player's fault. A 199k-damage PvE game must never read as
- * "keep going" because a PvP-trained model disagreed with the routing.
- * The score stays on the card as informational context beside the tips. */
+ * families a low agreement is the model's blind spot, not the player's
+ * fault. The score stays on the card as informational context beside the
+ * tips. Nor is a missing history a verdict: without a same-mode same-ship
+ * baseline the review is neutral, so a 176k asymmetric game never reads as
+ * "keep going" just because no comparable history exists. */
 export function evaluateBattleReview(
   model: SelfStatsModel,
   baseline: KudosBaseline | null,
@@ -281,16 +446,16 @@ export function evaluateBattleReview(
     return { ...base, tone: "encourage", tier: "encourage", source: "baseline" };
   }
 
-  return { ...base, tone: "encourage", tier: "encourage", source: "default" };
+  return { ...base, tone: "neutral", tier: "neutral", source: "default" };
 }
 
 /** The no-model fallback when neither the replay parse produced a model nor
  *  the watchdog received one: the card still appears with the neutral
- *  supportive review and no invented battle figures. */
+ *  unrated report and no invented battle figures. */
 export function fallbackBattleReview(): BattleReview {
   return {
-    tone: "encourage",
-    tier: "encourage",
+    tone: "neutral",
+    tier: "neutral",
     source: "default",
     highlights: [],
     achievements: [],
@@ -326,4 +491,3 @@ export function kudosFiguresOf(
       : whole(h.avg);
   return { value: whole(h.value), avg };
 }
-

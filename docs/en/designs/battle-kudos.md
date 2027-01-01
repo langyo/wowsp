@@ -37,96 +37,151 @@ makes the card appear after EVERY settled battle:
    one column under the narrow-window floor).
    When there is no evidence, no tip is invented.
 
-Random battles and ranked still compare against the player's OWN career
-average first; every other mode has no matching career bucket, so the card
-falls back to the neutral supportive voice there (see 2.2).
+Every review is scoped to ONE mode and ONE ship: the card compares the
+battle with the player's OWN history on that same ship in that same mode,
+never with another mode, another ship, a server average or an absolute
+benchmark. Random battles, ranked and co-op read their matching career
+bucket; every other mode (asymmetric, operations, brawls, events, …) is
+modeled from the local replay ledger's rows for the same ship and mode. When
+that mode × ship has fewer than ten eligible history rows — or the mode is a
+practice space — the card is a neutral, unrated report: figures only, never
+"keep going" (see 2.2).
 
 ## 2. Evaluation rules
 
-### 2.1 With a personal baseline (random, ranked)
+### 2.1 Unit of comparison: mode × ship × own history
+
+The rubric is deliberately narrow. A review compares the battle ONLY with the
+player's own history on the SAME ship in the SAME mode (`modeKey` of the
+battle). It never borrows another mode's averages, another ship's averages, a
+server-wide average, an absolute damage/kill threshold or another player's
+record. The AI whole-game agreement score never picks the voice either.
+
+Two history sources feed that single unit, each frozen BEFORE the battle ends
+(see §3):
+
+| Mode (`modeKey`) | History model source | Upstream document(s) / local filter | Minimum sample |
+| --- | --- | --- | --- |
+| Random (`pvp`) | WG/Vortex career bucket on this ship; the local replay ledger ONLY when the career read FAILS or answers no row for this ship (a present-but-thin row never falls back — local rows are a subset of those same battles) | `pvp` | ≥ 10 career battles |
+| Ranked (`ranked`) | WG/Vortex career bucket on this ship; local fallback as above | `rank_solo` + `rank_div2` + `rank_div3` | ≥ 10 career battles |
+| Co-op (`cooperative`) | WG/Vortex career bucket on this ship; local fallback as above | `pve` | ≥ 10 career battles |
+| Asymmetric (`asymmetric`) | Local replay ledger: rows of the same ship and same mode key | header ship filter; the ship's newest 96 replays (decode budget spent only on rows that produce one); mode key must match | ≥ 10 local rows |
+| Operation, brawl, event, clan, squad, other official modes | Local replay ledger: same ship + same mode key | as above | ≥ 10 local rows |
+| Training (`training`), sandbox (`sandbox`), custom rooms (`room_bots`) | None — practice spaces are never rated | — | — |
+| Any mode with no usable history | None — neutral unrated report | — | — |
+
+A history row is eligible only with finite, non-negative damage and frags.
+Local rows are classified with the SAME six inputs as the live battle —
+match group, scenario, battle script, the header's bot count,
+scripted-unit count and single-team roster flag (a scripted escort op with
+an empty scenario classifies `operation`, not co-op) — so the bucket
+boundaries can never drift between the battle and its history.
+The local ledger excludes the current battle itself by its `dateTime`
+stamp: both spellings are parsed explicitly (the production arena format
+`DD.MM.YYYY HH:MM:SS`, the filename `YYYYMMDD[_HHMMSS]`, ISO), the same
+local instant compares with a 5-minute tolerance (the arena descriptor is
+stamped at load, seconds after the replay filename's battle start), and a
+date-only stamp excludes that whole local day — a digit-prefix comparison
+would misread `DD.MM.YYYY` and fold the battle into its own baseline.
+The scan window's upper bound is the arm-time second (frozen BEFORE the
+account resolve and any career read); decode failures never spend the
+ship-history budget, so undecodable replays cannot crowd usable history out
+of the 96-replay window.
+
+### 2.2 Thresholds and verdicts
+
+With a valid mode × ship baseline and a server-settled self row:
 
 | Dimension | Battle figure | Baseline | Clears when |
 | --- | --- | --- | --- |
-| Damage | `SelfStatsModel.damage` (the settled replay's BattleResults) | the player's average damage on that ship, in that battle type | ≥ 1.25 × the average |
-| Ships sunk | `SelfStatsModel.frags` | the player's average ships sunk on that ship, in that battle type | ≥ 1.25 × the average AND at least one whole ship over it |
+| Damage | `SelfStatsModel.damage` (settled replay's BattleResults) | the player's average damage on that ship, in that mode | ≥ 1.25 × the average |
+| Ships sunk | `SelfStatsModel.frags` | the player's average ships sunk on that ship, in that mode | ≥ 1.25 × the average AND at least one whole ship over it |
 
 The frags rule carries the second clause because the ratio alone calls one
-kill on a 0.2-average ship a 5 × game.
+kill on a 0.2-average ship a 5× game.
 
-Baseline gate: the battle type's bucket needs at least **10 career battles**
-before it may back a claim. Random battles read the ship's random-battle
-counters, ranked its three ranked splits combined.
+| Condition | Tone | Title (zh / en) | What the card shows |
+| --- | --- | --- | --- |
+| Valid baseline; at least one dimension clears; strongest ratio 1.25×–<1.5× | `praise` · `good` | 状态在线 / In form | cleared dimension chips with their ratios |
+| Valid baseline; strongest ratio 1.5×–<2× | `praise` · `great` | 发挥出色 / Strong game | same |
+| Valid baseline; strongest ratio ≥ 2× | `praise` · `stellar` | 高光时刻 / Highlight game | same |
+| Valid baseline; nothing clears | `encourage` (source `baseline`) | 继续加油 / Keep going | supportive line only, no ratio chips |
+| No usable baseline, baseline not settled (`selfSettled` false), too thin, missing, or practice space | `neutral` (source `default`) | 本局战报 / Battle report | figures only + the no-rating explanation; never praise, never encouragement |
 
-- At least one dimension clears → `praise`, tiered `good` / `great` /
-  `stellar` by the strongest ratio (1.25× / 1.5× / 2×).
-- A valid baseline with nothing clearing → `encourage`, source `baseline`;
-  the battle's damage and frags are still shown, with no ranking of how far
-  short the player fell.
-- A valid baseline whose own row failed to join the settled results
-  (`selfSettled` false) → no baseline comparison; evaluate on the no-baseline
-  path and mark the battle figures with `~`.
+Tier boundaries are inclusive at 1.25× / 1.5× / 2× and chosen by the
+strongest clearing ratio; damage is listed before frags. A baseline whose own
+row failed to join the settled results (`selfSettled` false) is never used
+for a verdict; the figures carry `~` and the review is neutral.
 
-### 2.2 Without a personal baseline (other modes, baseline failure, or unavailable)
+### 2.3 Historical PR is reference context, not a second ruler
 
-The review takes the NEUTRAL supportive voice (source `default`) — and the
-AI whole-game agreement score is deliberately NEVER a tone signal anywhere:
+Because the local AI is not a reliable performance judge yet, the player's
+historical record stays the primary reference. Where the app already defines
+a PR caliber for that ship × mode bucket, the baseline carries the historical
+average PR and the card prints it with the averages and sample size
+(hover hint + screen-reader history line):
 
-- It measures agreement with model-expected decisions, not performance.
-  A 199k-damage PvE game must not read as "keep going" just because the
-  PvP-trained models disagree with PvE routing; the models have blind spots
-  in every mode the training corpus does not cover (asymmetric, co-op,
-  operations, brawls).
-- The score stays on the card as informational context beside the tips
-  ("AI agreement {score}% · data coverage {coverage}%"), with the standing
-  note that it is not a verdict and not a long-term player rating.
+| Mode | Historical PR shown |
+| --- | --- |
+| Random (`pvp`) | winrate algorithm: PR from the bucket's win rate anchors; expected algorithm: `expectedPrFromTotals` over the bucket's damage/frags/wins and the ship's expected-values row |
+| Ranked (`ranked`) | winrate algorithm only; the expected algorithm leaves PR null ("—"), matching the app's scope rules |
+| Co-op, asymmetric, operations, brawls, events, other modes | no PR caliber — null under BOTH algorithms; PR is never borrowed from random or fabricated. The local-ledger fallback also carries no PR (it counts the player's own rows, not a rated career) |
 
-The AI evidence still drives the tips block; only the praise/encouragement
-voice is off-limits to it.
+PR accompanies the history as reference; the praise/encourage threshold stays
+on damage/frags so every mode with a same-caliber history is graded alike.
 
-### 2.3 Achievements never decide the tone alone
+### 2.4 Non-signals
 
-The battle's heroic and honorable **achievements** are listed as supporting
-lines, but they never flip the voice on their own: only the baseline
-comparison (for random/ranked) chooses praise vs encouragement. The
-detonation medal (`PCH019_Detonated`) is excluded — it is issued to the ship
-that blew up and does not belong on an encouragement card.
+- **AI agreement score and AI tips:** display-only context; they never pick
+  the voice. The score measures agreement with model-expected decisions, not
+  performance, and the decision models are trained on human PvP — PvE blind
+  spots are not the player's fault.
+- **Achievements:** heroic and honorable achievements are listed (the
+  detonation medal `PCH019_Detonated` is excluded), but never flip the voice
+  on their own.
 
 ## 3. The baseline is pre-battle by construction
 
-WG ingests a finished battle into the career totals within minutes. A
-baseline read AFTER the battle would therefore contain the battle being
-evaluated.
+WG ingests a finished battle into career totals within minutes, and a replay
+row appears after the battle ends. A baseline read AFTER the battle would
+therefore contain the battle being evaluated.
 
-The card avoids that: `stores/battleKudos.ts` freezes the baseline while the
-battle is still running and only for random/ranked. Every other battle type
-sends no baseline request at all.
+The card avoids that: `stores/battleKudos.ts` freezes the mode × ship history
+while the battle is still running (the ARM moment), then evaluates on the
+settled result. The cluster moving under the battle re-arms and drops the
+earlier attempt: another cluster may host a same-name account whose history
+is not this player's.
 
-The career itself is read by the lean `lookup_player_ship_mode_stats`
-command, built for this card. It asks WG for the battle type's own documents
-and nothing else — the `pvp` document for random battles, the three `rank_*`
-ones for ranked — with no official-API racer, no ship names, no PR, and no
-cache in either direction. Every requested document is required: a failed or
-missing document fails the read alike. The read is queued through the shared
-query pipeline.
-
-The cluster the lookup runs under is the one the page currently resolves for
-the battle. When it moves under a running battle, the store re-arms under the
-new cluster and drops the earlier attempt: another cluster may host a
-same-nickname account whose career is not this player's.
+- **Career buckets** (random, ranked, co-op) are read by the lean
+  `lookup_player_ship_mode_stats` command: only that battle type's own
+  documents (`pvp`, the three `rank_*` ones, or `pve`), no official-API
+  racer, no ship names, no cache in either direction. Every requested
+  document is required; the read is queued through the shared query pipeline.
+- **Local replay history** (asymmetric and the other modes without a bucket,
+  plus the fallback when a career read fails or answers no usable row) is
+  read by `read_local_ship_battles`: the same persistent decode cache and
+  24-decode budget as the water-table ledger, but candidates are filtered by
+  the replay header's own ship across EVERY mode. The backend keeps at most
+  the ship's newest 96 replays and decodes newest-first; the frontend stops at
+  the arm-time window upper bound (and drops the current battle's `dateTime`
+  row), runs up to three pending-decode follow-ups and then filters rows by
+  the SAME `modeKey` and ship. Fewer than ten matching rows yield no
+  baseline — practice spaces never even start a read.
 
 Per-battle cost:
 
 | Part | When | Extra request / compute |
 | --- | --- | --- |
-| Baseline (random/ranked only) | While the battle runs, roster landed, pref on | one account resolve (usually cached) + one random-battle document or three ranked documents |
+| Career baseline (random/ranked/co-op) | While the battle runs, roster landed, pref on | one account resolve (usually cached) + one `pvp` / three `rank_*` / one `pve` documents |
+| Local history (asymmetric & other bucket-less modes; career-read fallback) | Same moment, window frozen at the arm second | one local-only `read_local_ship_battles` call + up to three pending-decode follow-ups over the ship's newest 96 replays (persistent decode cache; no network; decode budget spent only on rows that produce one) |
 | Settled result parse | The page's poll finds the new replay | one authoritative self-stats parse (shared by both tabs) |
-| AI review | Every settled battle with pref on and an AI runtime in this build | one `decision_static_report` (shares the AI battle report's backend scoring cache; seconds-scale CPU on a cold replay) |
+| AI review | Every settled battle, pref on and an AI runtime in this build | one `decision_static_report` (shares the AI battle report's backend scoring cache; seconds-scale CPU on a cold replay) |
 
 ## 4. Lifecycle
 
 | Moment | Trigger | What happens |
 | --- | --- | --- |
-| Arm | every arena poll refresh and every cluster change (`useLiveKudos`, idempotent per battle and cluster) | freeze the personal baseline for random/ranked only; other modes skip it |
+| Arm | every arena poll refresh and every cluster change (`useLiveKudos`, idempotent per battle and cluster) | freeze the same-mode same-ship history: career bucket for random/ranked/co-op, local replay ledger otherwise; practice spaces and pref-off skip it |
 | Settle | the page's settling poll finds the finished replay | set `settledPath` so the card becomes visible in its loading face immediately; parse the authoritative self feed; request the local AI decision report in parallel |
 | Judge | the final self model, the baseline (may arrive later) and the AI evidence (may arrive later), in any order | recompute the evaluation until the final card content is stable |
 
@@ -247,8 +302,9 @@ never cut off and never lands in a copied image.
 - The battle's representative piggy anchors the card's left edge, picked
   per card state: praise celebrates with a background-removed community
   sticker from the PigHub image library (attribution in Settings →
-  Supporters & credits), encouragement speaks as the app's own piggy
-  mascot, and the loading face waits (see `features/replay/reviewPiggy`).
+  Supporters & credits), encouragement and the neutral report speak as the
+  app's own piggy mascot, and the loading face waits
+  (see `features/replay/reviewPiggy`).
   The sticker set is deliberately small — only cutouts that survived
   adversarial asset review ship (≤ 420 px RGBA webp under `src/res/piggy/`,
   with a contract test pinning every pool entry to a real file); the pick
@@ -261,18 +317,23 @@ never cut off and never lands in a copied image.
   situation cards, so the roster is not shifted.
 - The dock row lets the pointer through; only the card takes it, so the
   roster beneath stays scrollable and clickable.
-- The card always contains: the piggy, title, praise/encouragement line
-  (encourage only), battle damage and frags, cleared baseline dimensions
-  (praise with a baseline only), achievements (if any), and the AI block
-  (loading, unavailable, or ready).
-- Titles: `In form` / `Strong game` / `Highlight game` / `Keep going`; the
-  encourage tone gets the heart icon, the others the sparkles icon.
+- The card always contains: the piggy, title, encouragement line
+  (encourage) or unrated explanation (neutral with figures), battle damage
+  and frags, cleared baseline dimensions (praise with a baseline only),
+  achievements (if any), and the AI block (loading, unavailable, or ready).
+  The same-mode same-ship history (battles, average damage, average ships
+  sunk, historical PR when defined) rides the card's hover hint and the
+  live region, so the PR reference is readable without another row.
+- Titles: `In form` / `Strong game` / `Highlight game` / `Keep going` /
+  `Battle report`; the encourage tone gets the heart icon, the neutral
+  report the report icon, and the praise tiers the sparkles icon.
 - The × closes this battle's card; the next settled replay re-arms it.
 - Screen readers get the whole message from the dock's own live region:
-  title, supportive line, battle figures, cleared dimensions, achievements,
+  title, supportive/unrated line, battle figures, the same-mode same-ship
+  history reference (with PR when defined), cleared dimensions, achievements,
   and the AI status or every tip (time, category, and the grid cell when a
-  real-bounds view and the marker exist). Visible text is hidden from assistive technology and
-  the × sits outside the region.
+  real-bounds view and the marker exist). Visible text is hidden from
+  assistive technology and the × sits outside the region.
 
 ## 7. Preference and consent
 

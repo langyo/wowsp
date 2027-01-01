@@ -19,7 +19,6 @@ import {
   kudosFiguresOf,
   kudosRatioLabel,
   type BattleReview,
-  type ReviewSource,
 } from "./battleKudos";
 import type { AiReviewSummary } from "./reviewAi";
 import LiveBattleKudos from "./LiveBattleKudos";
@@ -69,6 +68,19 @@ const ENCOURAGE: BattleReview = {
   achievements: [],
   damage: 100_000,
   frags: 1,
+  sunk: false,
+  settled: true,
+};
+
+/** The neutral report: figures only, no same-mode same-ship history exists. */
+const NEUTRAL: BattleReview = {
+  tone: "neutral",
+  tier: "neutral",
+  source: "default",
+  highlights: [],
+  achievements: [],
+  damage: 176_314,
+  frags: 7,
   sunk: false,
   settled: true,
 };
@@ -329,16 +341,74 @@ describe("LiveBattleKudos", () => {
     expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("100,000");
   });
 
-  it.each(["baseline", "default"] as ReviewSource[])(
-    "picks the %s encouragement line",
-    (source) => {
-      settled({ ...ENCOURAGE, source });
-      const wrapper = mountCard();
-      expect(wrapper.find(".live-kudos__lead").text()).toBe(
-        t(`replay.kudos.encourage.${source}`),
-      );
-    },
-  );
+  it("renders a neutral unrated report when no same-mode same-ship history exists", () => {
+    settled(NEUTRAL);
+    const wrapper = mountCard();
+
+    expect(wrapper.find(".live-kudos").classes()).toContain("live-kudos--neutral");
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.neutral"));
+    expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.neutral.lead"));
+    expect(wrapper.find(".live-kudos__ratio-chip").exists()).toBe(false);
+    // The figures stay visible; no encouragement wording anywhere.
+    expect(wrapper.findAll(".live-kudos__stat")).toHaveLength(2);
+    expect(wrapper.findAll(".live-kudos__stat-value")[0]!.text()).toContain("176,314");
+    expect(wrapper.text()).not.toContain(t("replay.kudos.title.encourage"));
+    const read = announcer(wrapper).text();
+    expect(read).toContain(t("replay.kudos.title.neutral"));
+    expect(read).toContain(t("replay.kudos.neutral.lead"));
+    expect(read).not.toContain(t("replay.kudos.title.encourage"));
+  });
+
+  it("keeps the unrated explanation on a neutral card whose self row did not join", () => {
+    // A baseline exists but the results' own row failed to join: the review
+    // is neutral and MUST still explain why nothing was rated — not print a
+    // bare "battle report" headline, and not misreport "not enough history".
+    settled({
+      ...NEUTRAL,
+      settled: false,
+      damage: 123_456,
+      frags: 2,
+    });
+    const kudos = useBattleKudosStore();
+    kudos.baseline = { battles: 200, avgDamage: 100_000, avgFrags: 1.2, pr: 1650, origin: "career" };
+    const wrapper = mountCard();
+    expect(wrapper.find(".live-kudos__title").text()).toBe(t("replay.kudos.title.neutral"));
+    expect(wrapper.find(".live-kudos__lead").text()).toBe(t("replay.kudos.neutral.lead"));
+    expect(announcer(wrapper).text()).toContain(t("replay.kudos.neutral.lead"));
+  });
+
+  it("prints the historical PR reference in the hint and live region", () => {
+    const kudos = settled(NEUTRAL);
+    kudos.baseline = { battles: 200, avgDamage: 100_000, avgFrags: 1.2, pr: 1710, origin: "career" };
+    const wrapper = mountCard();
+    const history = t("replay.kudos.historyHint", {
+      battles: (200).toLocaleString(uiLocale.value),
+      damage: (100_000).toLocaleString(uiLocale.value),
+      frags: (1.2).toLocaleString(uiLocale.value, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+      pr: (1710).toLocaleString(uiLocale.value),
+    });
+    expect(wrapper.find(".live-kudos__main").attributes("data-hint")).toContain(history);
+    expect(announcer(wrapper).text()).toContain(history);
+  });
+
+  it("omits PR from the history reference when the mode has no PR caliber", () => {
+    const kudos = settled(NEUTRAL);
+    kudos.baseline = { battles: 20, avgDamage: 80_000, avgFrags: 2, pr: null, origin: "local" };
+    const wrapper = mountCard();
+    const history = t("replay.kudos.historyHintNoPr", {
+      battles: (20).toLocaleString(uiLocale.value),
+      damage: (80_000).toLocaleString(uiLocale.value),
+      frags: (2).toLocaleString(uiLocale.value, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    });
+    expect(wrapper.find(".live-kudos__main").attributes("data-hint")).toContain(history);
+    expect(announcer(wrapper).text()).toContain(history);
+  });
 
   it("reads the whole praise message from a live region of its own", () => {
     uiLocale.value = "en-US";

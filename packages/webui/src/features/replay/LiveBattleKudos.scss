@@ -89,6 +89,11 @@
     --kudos-accent: var(--color-primary);
   }
 
+  &--neutral &__card {
+    /* Unrated report: muted accent — figures only, no praise/comfort tint. */
+    --kudos-accent: var(--color-muted);
+  }
+
   &__main {
     display: flex;
     flex-direction: column;
