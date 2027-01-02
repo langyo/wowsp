@@ -32,6 +32,15 @@ export type SuspiciousMomentCategory = Extract<
 /** More suspicious windows than this fold into a count line. */
 export const REVIEW_MAX_TIPS = 3;
 
+/** First-minute grace for LOW-SCORE windows (weakWindow only): at battle
+ *  start every hull is still leaving port, so a movement-model "low score"
+ *  before this second is the spawn transit, not a misplay — flagging it
+ *  read as blame for simply crossing the map (2027-01-02 report). The fire
+ *  categories keep no grace: a forced shot needs an actually fired shot,
+ *  and a missed opportunity needs an enemy already in range — both are real
+ *  evidence whenever they occur. */
+export const WEAK_WINDOW_GRACE_S = 60;
+
 /** Category priority: a passed-up firing window first, then a forced shot,
  *  then a low-score window (the weakest evidence of the three). */
 const TIP_PRIORITY: Record<SuspiciousMomentCategory, number> = {
@@ -97,6 +106,9 @@ export function summarizeReviewReport(
   const candidates = report.moments
     .filter(isSuspiciousMoment)
     .filter((m) => fireApplicable || !FIRE_TIP_CATEGORIES.has(m.category))
+    // The spawn-transit grace: weak windows inside the first minute are
+    // dropped from the card entirely (they stay in the full AI report).
+    .filter((m) => m.category !== "weakWindow" || m.t >= WEAK_WINDOW_GRACE_S)
     .sort(
       (a, b) =>
         TIP_PRIORITY[a.category] - TIP_PRIORITY[b.category] ||

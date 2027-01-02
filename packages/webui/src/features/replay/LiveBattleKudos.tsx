@@ -259,41 +259,127 @@ export default defineComponent({
      *  nothing is derivable from percentages alone) and recomputed whenever
      *  tips land, plots upgrade, the dock resizes or the window resizes. */
     const tipwrapRef = ref<HTMLElement | null>(null);
-    const tipItems = ref<HTMLElement[]>([]);
-    const axisRef = ref<HTMLElement | null>(null);
     const laneRef = ref<HTMLElement | null>(null);
     const leaders = ref<{ x1: number; y1: number; x2: number; y2: number; tone: string }[]>([]);
     const wrapSize = ref({ w: 0, h: 0 });
+    /** The axis spans exactly the maps' outer edges: measured off the first
+     *  and last situation card, never assumed from the grid. */
+    const axisGeom = ref({ left: 0, width: 0 });
+    /** The diamond's vertical centre inside the axis body — the leader
+     *  lines' landing height. */
+    const AXIS_KEY_CENTER_Y = 6;
+
+    /** The AI-report-style SCORE LINE CHART: both teams' running score over
+     *  the battle horizon (from the decoded BattleLogic timeline), own side
+     *  in the success ink, enemy in the error ink. The diamonds sit on top
+     *  of it, so the tip moments read against how the score was evolving. */
+    const scoreChart = computed(() => {
+      const { events, selfTeam, winScore } = kudos.tipScoreSeries;
+      if (!events || events.length === 0) return null;
+      const dur = Math.max(1, kudos.tipDuration);
+      const cap =
+        winScore && winScore > 0
+          ? winScore
+          : Math.max(1, ...events.map((e) => e.score));
+      const sorted = [...events].sort((a, b) => a.time - b.time);
+      // Team split follows scoreAt's rule: the recorder's slot is "self",
+      // EVERY other slot is "enemy" — an unexpected teamId folds into the
+      // enemy line rather than being dropped.
+      const segOf = (team: number | "enemy"): { x: number; y: number }[] =>
+        sorted
+          .filter((e) =>
+            team === "enemy" ? e.teamId !== selfTeam : e.teamId === team,
+          )
+          .map((e) => ({
+            x: Math.min(1000, Math.max(0, (timelineFrac(e.time, dur) / 100) * 1000)),
+            y: 100 - (Math.min(e.score, cap) / cap) * 100,
+          }));
+      const toPoints = (pts: { x: number; y: number }[]): string | null =>
+        pts.length === 0
+          ? null
+          : pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+      if (selfTeam == null) {
+        // No attribution: both lines stay muted rather than guessing which
+        // side is "ours".
+        const a = segOf(0);
+        const b = segOf(1);
+        return {
+          lines: [
+            ...(a.length > 1 ? [{ points: toPoints(a)!, cls: "muted" }] : []),
+            ...(b.length > 1 ? [{ points: toPoints(b)!, cls: "muted" }] : []),
+          ],
+          dots: [
+            ...(a.length === 1 ? [{ x: a[0]!.x, y: a[0]!.y, cls: "muted" }] : []),
+            ...(b.length === 1 ? [{ x: b[0]!.x, y: b[0]!.y, cls: "muted" }] : []),
+          ],
+        };
+      }
+      const selfPts = segOf(selfTeam);
+      const enemyPts = segOf("enemy");
+      return {
+        lines: [
+          ...(selfPts.length > 1
+            ? [{ points: toPoints(selfPts)!, cls: "self" }]
+            : []),
+          ...(enemyPts.length > 1
+            ? [{ points: toPoints(enemyPts)!, cls: "enemy" }]
+            : []),
+        ],
+        dots: [
+          ...(selfPts.length === 1
+            ? [{ x: selfPts[0]!.x, y: selfPts[0]!.y, cls: "self" }]
+            : []),
+          ...(enemyPts.length === 1
+            ? [{ x: enemyPts[0]!.x, y: enemyPts[0]!.y, cls: "enemy" }]
+            : []),
+        ],
+      };
+    });
 
     function measureLines(): void {
       const wrap = tipwrapRef.value;
-      const axis = axisRef.value;
       const lane = laneRef.value;
-      if (!wrap || !axis || !lane) {
+      if (!wrap || !lane) {
         leaders.value = [];
         wrapSize.value = { w: 0, h: 0 };
+        axisGeom.value = { left: 0, width: 0 };
         return;
       }
       const wrapBox = wrap.getBoundingClientRect();
       const laneBox = lane.getBoundingClientRect();
+      // The axis spans exactly the situation cards' outer edges — measured
+      // off the LIVE DOM (never stored refs: a previous battle's detached
+      // cards would poison the span after a new battle settles with fewer
+      // tips). One card spans that card alone.
+      const cards = Array.from(
+        wrap.querySelectorAll<HTMLElement>(".live-kudos__tip"),
+      );
+      if (cards.length >= 1) {
+        const first = cards[0]!.getBoundingClientRect();
+        const last = cards[cards.length - 1]!.getBoundingClientRect();
+        axisGeom.value = {
+          left: first.left - wrapBox.left,
+          width: Math.max(0, last.right - first.left),
+        };
+      } else {
+        axisGeom.value = { left: 0, width: 0 };
+      }
       const duration = kudos.tipDuration;
       const tips = kudos.aiSummary?.tips ?? [];
       const next: typeof leaders.value = [];
-      tipItems.value.forEach((li, i) => {
-        const tip = tips[i];
-        if (!li || !tip) return;
-        const box = li.getBoundingClientRect();
+      // The diamonds position against the MEASURED axis geometry (set just
+      // above), so the lines land on the diamonds on the first pass.
+      tips.forEach((tip, i) => {
+        const card = cards[i];
+        if (!card) return;
+        const box = card.getBoundingClientRect();
         next.push({
           x1: box.left - wrapBox.left + box.width / 2,
           y1: box.bottom - wrapBox.top,
-          // The diamonds position against the LANE box (the axis pads
-          // itself, so the axis box's width would skew the ends by the
-          // padding).
           x2:
-            (timelineFrac(tip.t, duration) / 100) * laneBox.width +
-            laneBox.left -
-            wrapBox.left,
-          y2: laneBox.top - wrapBox.top + laneBox.height / 2,
+            axisGeom.value.left +
+            (timelineFrac(tip.t, duration) / 100) * axisGeom.value.width,
+          y2: laneBox.top - wrapBox.top + AXIS_KEY_CENTER_Y,
           tone: categoryTone(tip.category),
         });
       });
@@ -347,13 +433,7 @@ export default defineComponent({
                   {summary.tips.map((m, i) => {
                     const plot = plots.value?.[i] ?? null;
                     return (
-                      <li
-                        class="live-kudos__tip"
-                        key={`${m.t}-${m.category}`}
-                        ref={(el) => {
-                          if (el) tipItems.value[i] = el as HTMLElement;
-                        }}
-                      >
+                      <li class="live-kudos__tip" key={`${m.t}-${m.category}`}>
                         {plot?.score && (plot.score.self != null || plot.score.enemy != null) ? (
                           <div
                             class="live-kudos__tip-score"
@@ -411,7 +491,13 @@ export default defineComponent({
                     />
                   ))}
                 </svg>
-                <div class="live-kudos__axis" ref={axisRef}>
+                <div
+                  class="live-kudos__axis"
+                  style={{
+                    marginLeft: `${axisGeom.value.left}px`,
+                    width: `${axisGeom.value.width}px`,
+                  }}
+                >
                   <div class="live-kudos__axis-ruler">
                     {rulerTicks(kudos.tipDuration).map((tk) => (
                       <span
@@ -423,7 +509,38 @@ export default defineComponent({
                       </span>
                     ))}
                   </div>
-                  <div class="live-kudos__axis-lane" ref={laneRef}>
+                  {/* The AI-report-style score line chart: both teams'
+                      running score over the horizon, diamonds on top. */}
+                  <div class="live-kudos__axis-body" ref={laneRef}>
+                    {scoreChart.value ? (
+                      <svg
+                        class="live-kudos__axis-chart"
+                        viewBox="0 0 1000 100"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        {scoreChart.value.lines.map((l) => (
+                          <polyline
+                            points={l.points}
+                            class={["live-kudos__axis-line", l.cls]}
+                            vector-effect="non-scaling-stroke"
+                          />
+                        ))}
+                      </svg>
+                    ) : null}
+                    {/* Single-event teams draw a dot, not a line — as a
+                        plain span so it stays circular under the chart's
+                        non-uniform stretch. */}
+                    {(scoreChart.value?.dots ?? []).map((d, i) => (
+                      <span
+                        key={`dot-${i}`}
+                        class={["live-kudos__axis-dot", d.cls]}
+                        style={{
+                          left: `${(d.x / 10).toFixed(2)}%`,
+                          top: `${d.y.toFixed(2)}%`,
+                        }}
+                      />
+                    ))}
                     {summary.tips.map((m) => (
                       <span
                         key={`${m.t}-${m.category}`}
@@ -431,7 +548,10 @@ export default defineComponent({
                           "live-kudos__axis-key",
                           `tone-${categoryTone(m.category)}`,
                         ]}
-                        style={{ left: `${timelineFrac(m.t, kudos.tipDuration)}%` }}
+                        style={{
+                          left: `${timelineFrac(m.t, kudos.tipDuration)}%`,
+                          top: `${AXIS_KEY_CENTER_Y}px`,
+                        }}
                       />
                     ))}
                   </div>

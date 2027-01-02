@@ -321,6 +321,28 @@ describe("LiveBattleKudos", () => {
         enemy: (955).toLocaleString(uiLocale.value),
       }),
     );
+    // The AI-report-style chart: both teams' score lines over the horizon,
+    // the own side in the success ink.
+    const chart = wrapper.find(".live-kudos__axis-chart");
+    expect(chart.exists()).toBe(true);
+    const lines = chart.findAll(".live-kudos__axis-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.classes()).toContain("self");
+    expect(lines[1]!.classes()).toContain("enemy");
+    // 40 s events at the horizon's left edge, 110 s events further right —
+    // x in 0..1000 viewBox units in time order, y inverted (higher score =
+    // higher line). Domination scores COUNT DOWN, so the later point sits
+    // lower on both lines.
+    for (const line of lines) {
+      const pts = line.attributes("points")!.split(" ");
+      expect(pts.length).toBe(2);
+      expect(Number(pts[0]!.split(",")[0])).toBeLessThan(
+        Number(pts[1]!.split(",")[0]),
+      );
+      expect(Number(pts[0]!.split(",")[1])).toBeLessThan(
+        Number(pts[1]!.split(",")[1]),
+      );
+    }
   });
 
   it("shows the stats-unavailable note without inventing figures and keeps the AI block", () => {
@@ -635,6 +657,9 @@ describe("LiveBattleKudos", () => {
     const ticks = wrapper.findAll(".live-kudos__axis-tick");
     expect(ticks.at(-1)!.text()).toBe("05:30");
     expect(rulerTicks(330).at(-1)!.t).toBe(330);
+    // The score chart: this harness has no track slice, so no chart — the
+    // diamonds ride the bare body. (The chart case is pinned below.)
+    expect(wrapper.find(".live-kudos__axis-chart").exists()).toBe(false);
 
     // The horizon also FLOORS at one minute: an early tip (10 s) may not
     // shrink the lane below 60 s — the diamond reads against the full
@@ -668,14 +693,18 @@ describe("LiveBattleKudos", () => {
       .mockImplementation(function (this: HTMLElement) {
         const cls = String(this.className);
         if (cls.includes("live-kudos__tipwrap")) return rect(0, 0, wrapWidth, 400);
-        // Real geometry: the axis pads itself (0.45rem each side), so the
-        // LANE box is narrower and inset — a measurement reverted to the
-        // axis box lands ~1.8px off and this test goes red.
-        if (cls.includes("live-kudos__axis-lane")) return rect(0, 385, wrapWidth, 10);
-        if (cls === "live-kudos__axis") return rect(-7.2, 380, wrapWidth + 14.4, 20);
+        // cards sit at 10..190 and 210..390, so the span is 10..390 (380
+        // wide) — a measurement regressed to the wrap width or dropping
+        // the left offset lands off-diamond → red.
+        const cardW = wrapWidth / 3 - 20;
+        const cardLeft = (i: number) => (wrapWidth / 3) * i + 10;
+        const spanLeft = cardLeft(0);
+        const spanWidth = cardLeft(1) + cardW - spanLeft;
+        if (cls === "live-kudos__axis") return rect(spanLeft, 380, spanWidth, 20);
+        if (cls === "live-kudos__axis-body") return rect(spanLeft, 385, spanWidth, 10);
         if (cls === "live-kudos__tip") {
           const index = Array.from(this.parentElement!.children).indexOf(this);
-          return index === 0 ? rect(100, 0, 100, 120) : rect(300, 0, 100, 120);
+          return rect(cardLeft(index), 0, cardW, 120);
         }
         return rect(0, 0, 0, 0);
       });
@@ -698,25 +727,37 @@ describe("LiveBattleKudos", () => {
 
       const lines = wrapper.findAll(".live-kudos__tipline");
       expect(lines).toHaveLength(2);
-      expect(Number(lines[0]!.attributes("x1"))).toBeCloseTo(150, 0);
+      expect(Number(lines[0]!.attributes("x1"))).toBeCloseTo(100, 0);
       expect(Number(lines[0]!.attributes("y1"))).toBeCloseTo(120, 0);
-      // The lane diamond: timelineFrac(123, 330) of the 600 px axis.
+      // The lane diamond: timelineFrac(123, 330) across the 380 px span
+      // starting at the first card's left edge (10px).
       expect(Number(lines[0]!.attributes("x2"))).toBeCloseTo(
-        (timelineFrac(123, 330) / 100) * 600,
+        10 + (timelineFrac(123, 330) / 100) * 380,
         0,
       );
-      expect(Number(lines[0]!.attributes("y2"))).toBeCloseTo(390, 0);
-      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(350, 0);
+      // The diamond centre sits 6px below the body's top edge.
+      expect(Number(lines[0]!.attributes("y2"))).toBeCloseTo(391, 0);
+      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(300, 0);
+
+      // The axis spans exactly the situation cards' outer edges (10..390
+      // at a 600px wrap).
+      expect(wrapper.find(".live-kudos__axis").attributes("style")).toContain(
+        "width: 380px;",
+      );
+      expect(wrapper.find(".live-kudos__axis").attributes("style")).toContain(
+        "margin-left: 10px;",
+      );
 
       // A window resize re-measures against the new geometry.
       wrapWidth = 300;
       window.dispatchEvent(new Event("resize"));
       await nextTick();
+      // axisGeom measured: cards at 10..90 and 110..190 → span 10..190 (180).
       expect(Number(lines[0]!.attributes("x2"))).toBeCloseTo(
-        (timelineFrac(123, 330) / 100) * 300,
+        10 + (timelineFrac(123, 330) / 100) * 180,
         0,
       );
-      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(350, 0);
+      expect(Number(lines[1]!.attributes("x1"))).toBeCloseTo(150, 0);
     } finally {
       spy.mockRestore();
     }
