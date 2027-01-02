@@ -387,7 +387,19 @@
       "more": "В полном ИИ-отчёте есть ещё {count} подозрительных окон.",
       "pos": "в квадрате {pos}",
       "tipScore": "Счёт — вы {self} : противник {enemy}",
-      "tipScoreOf": " из {win}"
+      "tipScoreOf": " из {win}",
+      "tipEventCaptureSelf": "Ваша команда захватила {zone}",
+      "tipEventCaptureEnemy": "Противник захватил {zone}",
+      "tipEventFlipSelf": "Ваша команда отбила {zone}",
+      "tipEventFlipEnemy": "Противник отбил {zone}",
+      "tipEventCvSunkSelf": "Ваш авианосец потоплен",
+      "tipEventCvSunkEnemy": "Авианосец противника потоплен",
+      "tipEventSuperSunkSelf": "Ваш сверхлинкор потоплен",
+      "tipEventSuperSunkEnemy": "Сверхлинкор противника потоплен",
+      "tipEventCaptureNeutral": "{zone} захвачена",
+      "tipEventFlipNeutral": "{zone} сменила владельца",
+      "tipEventCvSunkNeutral": "Авианосец потоплен",
+      "tipEventSuperSunkNeutral": "Сверхлинкор потоплен"
     },
     "dataUnavailable": "Результат этого боя не удалось прочитать — здесь только базовая оценка; в следующем бою снова будет полный разбор."
   },

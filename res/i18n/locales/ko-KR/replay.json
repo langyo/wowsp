@@ -387,7 +387,19 @@
       "more": "전체 AI 전투 보고서에는 의심 구간이 {count}개 더 있습니다.",
       "pos": "{pos} 구역",
       "tipScore": "점수 — 아군 {self} : 적 {enemy}",
-      "tipScoreOf": " / {win}"
+      "tipScoreOf": " / {win}",
+      "tipEventCaptureSelf": "아군이 {zone} 점령",
+      "tipEventCaptureEnemy": "적이 {zone} 점령",
+      "tipEventFlipSelf": "아군이 {zone} 탈환",
+      "tipEventFlipEnemy": "적이 {zone} 탈환",
+      "tipEventCvSunkSelf": "아군 항공모함 격침",
+      "tipEventCvSunkEnemy": "적 항공모함 격침",
+      "tipEventSuperSunkSelf": "아군 슈퍼 전함 격침",
+      "tipEventSuperSunkEnemy": "적 슈퍼 전함 격침",
+      "tipEventCaptureNeutral": "{zone} 점령됨",
+      "tipEventFlipNeutral": "{zone} 소속 변경",
+      "tipEventCvSunkNeutral": "항공모함 격침됨",
+      "tipEventSuperSunkNeutral": "슈퍼 전함 격침됨"
     },
     "dataUnavailable": "이번 전투 결과를 읽지 못했습니다. 우선 기본 평가만 표시하며, 다음 전투에서 전체 복기를 다시 생성합니다."
   },

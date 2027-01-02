@@ -748,6 +748,42 @@
     background: var(--srp-line);
   }
 
+  /* Shared battle-event dots (zone captures, notable sinkings) on their
+   *  own thin row under the lane — the same derivation the post-battle
+   *  card's axis draws, so both timelines mark the identical nodes. */
+  &__events {
+    position: relative;
+    height: 14px;
+  }
+
+  &__event {
+    position: absolute;
+    top: 50%;
+    cursor: help;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 2px var(--srp-card);
+
+    &--self {
+      background: rgb(var(--color-success));
+    }
+
+    &--enemy {
+      background: rgb(var(--color-error));
+    }
+
+    &--neutral {
+      background: var(--srp-line);
+    }
+
+    &--sunk {
+      background: transparent;
+      border: 1.5px solid rgb(var(--color-info));
+    }
+  }
+
   &__kf {
     position: absolute;
     top: 50%;

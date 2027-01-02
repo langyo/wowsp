@@ -68,6 +68,7 @@ import { prProxyFromWinrate } from "@/utils/shipStatsScope";
 import { isModelPackMissing } from "@/features/replay/modelMissing";
 import { summarizeReviewReport, type AiReviewSummary } from "@/features/replay/reviewAi";
 import { mapSpaceIdOf, selfTeamOf, tipTrackPlots, type TipPlot } from "@/features/replay/tipTracks";
+import { battleEventsOf, type BattleEvent } from "@/features/replay/battleEvents";
 import { loadMapBounds, loadMapMinimapImage, type MapBounds } from "@/features/holographic/modelLoader";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
@@ -575,6 +576,18 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     winScore: self.track?.teamWinScore ?? null,
   }));
 
+  /** Notable battle events (zone ownership changes, notable sinkings) for
+   *  the tip axis's event row — derived display-only from the same track
+   *  slice the situation maps read. */
+  const battleEvents = computed<BattleEvent[]>(() =>
+    battleEventsOf({
+      trajectories: self.track?.trajectories ?? null,
+      arenaPlayers: self.track?.arenaPlayers ?? null,
+      selfTeam: self.track ? selfTeamOf(self.track) : null,
+      recorderVehicleId: self.track?.recorderVehicleId ?? null,
+    }),
+  );
+
   /** The tip axis's battle horizon (seconds): the settled model's furthest
    *  decoded second, raised over every tip (a report that flags near the
    *  end must not clip the lane) and floored at one minute. Display-only. */
@@ -582,6 +595,11 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     let t = self.model?.battleTime ?? 0;
     for (const tip of aiSummary.value?.tips ?? []) {
       t = Math.max(t, tip.t + 30);
+    }
+    // Battle events ride the same axis — a late sinking/capture dot must
+    // not overflow it.
+    for (const e of battleEvents.value) {
+      t = Math.max(t, e.t + 15);
     }
     return Math.max(t, 60);
   });
@@ -597,6 +615,7 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     tipPlots,
     tipDuration,
     tipScoreSeries,
+    battleEvents,
     mapArt,
     dismissed,
     arm,

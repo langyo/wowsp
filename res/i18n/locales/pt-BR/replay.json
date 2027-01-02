@@ -387,7 +387,19 @@
       "more": "O relatório completo de IA tem mais {count} janelas suspeitas.",
       "pos": "no quadrante {pos}",
       "tipScore": "Pontuação — você {self} : inimigo {enemy}",
-      "tipScoreOf": " de {win}"
+      "tipScoreOf": " de {win}",
+      "tipEventCaptureSelf": "Seu time capturou {zone}",
+      "tipEventCaptureEnemy": "O inimigo capturou {zone}",
+      "tipEventFlipSelf": "Seu time retomou {zone}",
+      "tipEventFlipEnemy": "O inimigo retomou {zone}",
+      "tipEventCvSunkSelf": "Seu porta-aviões foi afundado",
+      "tipEventCvSunkEnemy": "Porta-aviões inimigo afundado",
+      "tipEventSuperSunkSelf": "Seu encouraçado supremo foi afundado",
+      "tipEventSuperSunkEnemy": "Encouraçado supremo inimigo afundado",
+      "tipEventCaptureNeutral": "{zone} foi capturado",
+      "tipEventFlipNeutral": "{zone} mudou de dono",
+      "tipEventCvSunkNeutral": "Um porta-aviões foi afundado",
+      "tipEventSuperSunkNeutral": "Um encouraçado supremo foi afundado"
     },
     "dataUnavailable": "Não foi possível ler as estatísticas desta batalha — aqui aparece só a avaliação básica; a próxima batalha gerará a revisão completa."
   },

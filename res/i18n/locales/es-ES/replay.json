@@ -387,7 +387,19 @@
       "more": "En el informe completo de IA hay {count} ventanas sospechosas más.",
       "pos": "en la casilla {pos}",
       "tipScore": "Puntuación — tú {self} : enemigo {enemy}",
-      "tipScoreOf": " de {win}"
+      "tipScoreOf": " de {win}",
+      "tipEventCaptureSelf": "Tu equipo capturó {zone}",
+      "tipEventCaptureEnemy": "El enemigo capturó {zone}",
+      "tipEventFlipSelf": "Tu equipo recuperó {zone}",
+      "tipEventFlipEnemy": "El enemigo recuperó {zone}",
+      "tipEventCvSunkSelf": "Tu portaviones fue hundido",
+      "tipEventCvSunkEnemy": "Portaviones enemigo hundido",
+      "tipEventSuperSunkSelf": "Tu acorazado superior fue hundido",
+      "tipEventSuperSunkEnemy": "Acorazado superior enemigo hundido",
+      "tipEventCaptureNeutral": "{zone} fue capturado",
+      "tipEventFlipNeutral": "{zone} cambió de manos",
+      "tipEventCvSunkNeutral": "Se hundió un portaviones",
+      "tipEventSuperSunkNeutral": "Se hundió un acorazado superior"
     },
     "dataUnavailable": "No se pudo leer el resultado de esta batalla; aquí solo aparece la valoración básica. A la próxima batalla se volverá a generar el análisis completo."
   },

@@ -387,7 +387,19 @@
       "more": "完整 AI 战报里还有 {count} 处可疑窗口。",
       "pos": "位于 {pos} 格",
       "tipScore": "比分 我方 {self} : 敌方 {enemy}",
-      "tipScoreOf": "（满分 {win}）"
+      "tipScoreOf": "（满分 {win}）",
+      "tipEventCaptureSelf": "我方占领 {zone}",
+      "tipEventCaptureEnemy": "敌方占领 {zone}",
+      "tipEventFlipSelf": "我方夺回 {zone}",
+      "tipEventFlipEnemy": "敌方抢占 {zone}",
+      "tipEventCvSunkSelf": "我方航母被击沉",
+      "tipEventCvSunkEnemy": "敌方航母被击沉",
+      "tipEventSuperSunkSelf": "我方超战被击沉",
+      "tipEventSuperSunkEnemy": "敌方超战被击沉",
+      "tipEventCaptureNeutral": "{zone} 被占领",
+      "tipEventFlipNeutral": "{zone} 易手",
+      "tipEventCvSunkNeutral": "有航母被击沉",
+      "tipEventSuperSunkNeutral": "有超战被击沉"
     },
     "dataUnavailable": "本局结算数据暂时未能读取，这里先给出基础评价；下一局会重新生成完整复盘。"
   },

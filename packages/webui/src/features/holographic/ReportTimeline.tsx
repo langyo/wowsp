@@ -46,6 +46,8 @@ import {
 import AppTag from "@/components/base/AppTag";
 import { t } from "@/i18n";
 import type { StaticMoment, StaticReport, StaticRosterEntry } from "@/api";
+import type { BattleEvent as TimelineEventMarker } from "@/features/replay/battleEvents";
+import { battleEventHint } from "@/features/replay/battleEventHints";
 import {
   CATEGORY_TONE,
   categoryLabel,
@@ -342,6 +344,12 @@ export default defineComponent({
      *  this battle second (playhead seek + 3D camera focus). The timeline
      *  stays host-agnostic — it only reports the chosen moment. */
     onSeek: { type: Function as PropType<(t: number) => void>, default: null },
+    /** Notable battle events (zone captures, carrier / super-battleship
+     *  sinkings) shared from the host — the SAME derivation the post-battle
+     *  card's axis draws (battleEvents.ts), so both timelines mark the
+     *  identical nodes. Rendered as dots on a thin row under the lane;
+     *  clipped to the horizon like every other mark. */
+    events: { type: Array as PropType<TimelineEventMarker[]>, default: () => [] },
   },
   setup(props) {
     const laneRef = ref<HTMLElement | null>(null);
@@ -395,6 +403,12 @@ export default defineComponent({
 
     const frac = (tSec: number): number => timelineFrac(tSec, horizon.value);
     const ticks = computed(() => rulerTicks(horizon.value));
+    /** The shared battle-event dots, clipped to the horizon (the lane ends
+     *  at the selected player's data edge — dots beyond it would float in
+     *  the dead tail). */
+    const eventDots = computed(() =>
+      props.events.filter((e) => e.t <= horizon.value),
+    );
 
     /** Legend entries for the categories actually present, in the fixed
      *  category order (one table drives marker, legend, badge and card). */
@@ -834,6 +848,27 @@ export default defineComponent({
               ) : null}
             </div>
           </div>
+
+          {/* Shared battle-event dots (zone captures, notable sinkings) —
+              the same derivation the post-battle card's axis draws. */}
+          {eventDots.value.length > 0 ? (
+            <div class="srp-tl__events">
+              {eventDots.value.map((e, i) => (
+                <span
+                  key={`ev-${i}-${e.t}-${e.kind}`}
+                  class={
+                    "srp-tl__event srp-tl__event--" +
+                    (e.kind === "cv-sunk" || e.kind === "super-bb-sunk"
+                      ? "sunk"
+                      : e.side)
+                  }
+                  style={{ left: frac(e.t) + "%" }}
+                  data-hint={battleEventHint(e)}
+                  aria-label={battleEventHint(e)}
+                />
+              ))}
+            </div>
+          ) : null}
 
           <div class="srp-tl__track" style={{ height: TRACK_HEIGHT_PX + "px" }}>
             {renderGaps("srp-tl__gaps--track")}

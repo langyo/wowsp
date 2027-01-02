@@ -19,7 +19,9 @@ import ReportTimeline, {
   rulerTicks,
   timelineFrac,
 } from "./ReportTimeline";
+import { t } from "@/i18n";
 import type { StaticMoment, StaticReport } from "@/api";
+import type { BattleEvent } from "@/features/replay/battleEvents";
 
 enableAutoUnmount(afterEach);
 
@@ -107,12 +109,14 @@ function mountTimeline(options: {
   capturing?: boolean;
   onSeek?: (t: number) => void;
   data?: StaticReport;
+  events?: import("@/features/replay/battleEvents").BattleEvent[];
 } = {}) {
   return mount(ReportTimeline, {
     props: {
       report: options.data ?? report(),
       capturing: options.capturing ?? false,
       onSeek: options.onSeek,
+      events: options.events ?? [],
     },
   });
 }
@@ -592,5 +596,47 @@ describe("ReportTimeline empty state", () => {
     expect(w.findAll(".srp-tl__kf")).toHaveLength(0);
     expect(w.find(".srp-tl__empty").text()).toBe("replay.report.noMoments");
     expect(w.find(".srp-tl__ruler").exists()).toBe(true);
+  });
+});
+
+describe("shared battle-event dots", () => {
+  it("renders one dot per event under the lane and clips to the horizon", () => {
+    const events: BattleEvent[] = [
+      { t: 60, kind: "capture", side: "self", zone: "A" },
+      { t: 100, kind: "flip", side: "enemy", zone: "A" },
+      { t: 120, kind: "flip", side: "neutral", zone: "A" },
+      { t: 200, kind: "cv-sunk", side: "self" },
+      { t: 300, kind: "super-bb-sunk", side: "enemy" },
+      { t: 5000, kind: "super-bb-sunk", side: "self" }, // beyond the horizon → clipped
+    ];
+    const wrapper = mountTimeline({ events });
+    const dots = wrapper.findAll(".srp-tl__event");
+    expect(dots).toHaveLength(5);
+    expect(dots[0]!.classes()).toContain("srp-tl__event--self");
+    expect(dots[1]!.classes()).toContain("srp-tl__event--enemy");
+    expect(dots[2]!.classes()).toContain("srp-tl__event--neutral");
+    // Sinkings paint in the sunk ink regardless of side — carriers and
+    // super battleships alike.
+    expect(dots[3]!.classes()).toContain("srp-tl__event--sunk");
+    expect(dots[4]!.classes()).toContain("srp-tl__event--sunk");
+    // The labels come from the SAME shared module the card's axis reads —
+    // hover (data-hint) and assistive tech (aria-label) agree with it.
+    expect(dots[0]!.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipEventCaptureSelf", { zone: "A" }),
+    );
+    expect(dots[0]!.attributes("aria-label")).toBe(
+      t("replay.kudos.ai.tipEventCaptureSelf", { zone: "A" }),
+    );
+    expect(dots[2]!.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipEventFlipNeutral", { zone: "A" }),
+    );
+    expect(dots[1]!.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipEventFlipEnemy", { zone: "A" }),
+    );
+    expect(dots[3]!.attributes("data-hint")).toBe(t("replay.kudos.ai.tipEventCvSunkSelf"));
+    expect(dots[4]!.attributes("data-hint")).toBe(t("replay.kudos.ai.tipEventSuperSunkEnemy"));
+    // No events → the row doesn't render.
+    const bare = mountTimeline();
+    expect(bare.find(".srp-tl__events").exists()).toBe(false);
   });
 });

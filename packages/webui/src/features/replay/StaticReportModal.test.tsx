@@ -188,7 +188,7 @@ vi.mock("./modelMissing", () => ({
 vi.mock("@/features/holographic/StaticReportPanel", () => ({
   default: defineComponent({
     name: "StaticReportPanel",
-    props: ["report", "loading"],
+    props: ["report", "loading", "events"],
     setup(_, { expose }) {
       expose({ capturePng: panel.capturePng });
       return () => h("div", { class: "panel-stub" });
@@ -373,5 +373,14 @@ describe("StaticReportModal", () => {
       expect(buttons).toHaveLength(1);
       expect(buttons[0].text()).toBe("replay.report.modelMissingOpenResources");
     });
+  });
+});
+
+describe("StaticReportModal — battle events passthrough", () => {
+  it("forwards the events array to the panel", () => {
+    const events = [{ t: 60, kind: "capture", side: "self", zone: "A" }];
+    const wrapper = mountModal({ open: true, report: { roster: [], entityId: 1 }, events });
+    const panel = wrapper.findComponent({ name: "StaticReportPanel" });
+    expect(panel.props("events")).toEqual(events);
   });
 });

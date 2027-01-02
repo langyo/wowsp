@@ -387,7 +387,19 @@
       "more": "Le rapport IA complet contient {count} autres fenêtres suspectes.",
       "pos": "case {pos}",
       "tipScore": "Score — vous {self} : ennemi {enemy}",
-      "tipScoreOf": " sur {win}"
+      "tipScoreOf": " sur {win}",
+      "tipEventCaptureSelf": "Votre équipe a capturé {zone}",
+      "tipEventCaptureEnemy": "L'ennemi a capturé {zone}",
+      "tipEventFlipSelf": "Votre équipe a repris {zone}",
+      "tipEventFlipEnemy": "L'ennemi a repris {zone}",
+      "tipEventCvSunkSelf": "Votre porte-avions a coulé",
+      "tipEventCvSunkEnemy": "Porte-avions ennemi coulé",
+      "tipEventSuperSunkSelf": "Votre cuirassé supérieur a coulé",
+      "tipEventSuperSunkEnemy": "Cuirassé supérieur ennemi coulé",
+      "tipEventCaptureNeutral": "{zone} a été capturé",
+      "tipEventFlipNeutral": "{zone} a changé de main",
+      "tipEventCvSunkNeutral": "Un porte-avions a coulé",
+      "tipEventSuperSunkNeutral": "Un cuirassé supérieur a coulé"
     },
     "dataUnavailable": "Les résultats de cette bataille n'ont pas pu être lus — seule l'évaluation de base est affichée ; la prochaine bataille produira l'analyse complète."
   },
