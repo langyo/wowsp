@@ -387,7 +387,19 @@
       "more": "完全な AI 戦闘レポートには他に {count} 件の疑わしい場面があります。",
       "pos": "マス {pos} 付近",
       "tipScore": "スコア — 自分 {self} : 敵 {enemy}",
-      "tipScoreOf": " / {win}"
+      "tipScoreOf": " / {win}",
+      "tipEventCaptureSelf": "味方が {zone} を占拠",
+      "tipEventCaptureEnemy": "敵が {zone} を占拠",
+      "tipEventFlipSelf": "味方が {zone} を奪還",
+      "tipEventFlipEnemy": "敵が {zone} を奪取",
+      "tipEventCvSunkSelf": "味方の空母が撃沈",
+      "tipEventCvSunkEnemy": "敵の空母が撃沈",
+      "tipEventSuperSunkSelf": "味方の超戦艦が撃沈",
+      "tipEventSuperSunkEnemy": "敵の超戦艦が撃沈",
+      "tipEventCaptureNeutral": "{zone} が占拠された",
+      "tipEventFlipNeutral": "{zone} の所属が変わった",
+      "tipEventCvSunkNeutral": "空母が撃沈された",
+      "tipEventSuperSunkNeutral": "超戦艦が撃沈された"
     },
     "dataUnavailable": "今回の戦闘結果を読み込めませんでした。まずは基本評価のみ表示します。次の戦闘で改めて完全なレビューを生成します。"
   },

@@ -340,7 +340,21 @@ never cut off and never lands in a copied image.
   the encourage tone gets the heart icon and the praise tiers the sparkles
   icon. The NEUTRAL report is UNTITLED — no headline chip, no explanation
   line, figures only (the 2027-01-01 review).
-- The × closes this battle's card; the next settled replay re-arms it.
+- Both time axes — the card's tip axis and the AI report's timeline — close
+  with the same battle-event row: zone captures and flips as side-colored
+  dots (own side green, enemy red) and notable sinkings (carriers and
+  tier-XI battleships) as info-tone hollow rings. One derivation module
+  (`features/replay/battleEvents.ts`) and one label module
+  (`features/replay/battleEventHints.ts`) feed BOTH rows, so the same event
+  reads the same everywhere, and a late event stretches the tip horizon a
+  little instead of overflowing it (the 2027-01-02 request: mark the
+  battle's events on the timeline). On the card the row rides the tip
+  axis, so it shows only when the AI block is ready with at least one tip;
+  the AI report's timeline always renders it, clipped to the selected
+  player's horizon.
+- The × closes this battle's card (a borderless ghost button, vertically
+  centred on the title row — the 2027-01-02 feedback); the next settled
+  replay re-arms it.
 - Screen readers get the whole message from the dock's own live region:
   title (praise/encourage only — the neutral report is untitled), the
   supportive line (encourage), battle figures, the same-mode same-ship

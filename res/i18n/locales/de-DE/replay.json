@@ -387,7 +387,19 @@
       "more": "Im vollständigen KI-Schlachtbericht stehen {count} weitere verdächtige Fenster.",
       "pos": "im Feld {pos}",
       "tipScore": "Punkte — du {self} : Gegner {enemy}",
-      "tipScoreOf": " von {win}"
+      "tipScoreOf": " von {win}",
+      "tipEventCaptureSelf": "Dein Team hat {zone} erobert",
+      "tipEventCaptureEnemy": "Der Gegner hat {zone} erobert",
+      "tipEventFlipSelf": "Dein Team hat {zone} zurückerobert",
+      "tipEventFlipEnemy": "Der Gegner hat {zone} übernommen",
+      "tipEventCvSunkSelf": "Dein Flugzeugträger wurde versenkt",
+      "tipEventCvSunkEnemy": "Gegnerischer Flugzeugträger versenkt",
+      "tipEventSuperSunkSelf": "Dein Super-Schlachtschiff wurde versenkt",
+      "tipEventSuperSunkEnemy": "Gegnerisches Super-Schlachtschiff versenkt",
+      "tipEventCaptureNeutral": "{zone} wurde erobert",
+      "tipEventFlipNeutral": "{zone} hat die Besitzer gewechselt",
+      "tipEventCvSunkNeutral": "Ein Flugzeugträger wurde versenkt",
+      "tipEventSuperSunkNeutral": "Ein Super-Schlachtschiff wurde versenkt"
     },
     "dataUnavailable": "Die Kampfergebnisse konnten diesmal nicht gelesen werden – hier steht nur die Basisbewertung; die nächste Schlacht erhält wieder die vollständige Auswertung."
   },

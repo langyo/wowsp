@@ -337,6 +337,37 @@
     white-space: nowrap;
   }
 
+  /* The notable-events row: zone captures and notable sinkings as dots on
+   *  their own thin lane under the chart, so they never collide with the
+   *  score lines or the keyframe diamonds. data-hint carries the story. */
+  &__axis-events {
+    position: relative;
+    height: 0.7rem;
+    border-top: 1px solid rgb(var(--color-border) / 35%);
+  }
+
+  &__axis-event {
+    position: absolute;
+    top: 50%;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    cursor: help;
+
+    &.side-self { background: rgb(var(--color-success)); }
+    &.side-enemy { background: rgb(var(--color-error)); }
+    &.side-neutral { background: rgb(var(--color-muted)); }
+
+    /* Sink events read as hollow rings — a sinking is a loss-shaped event
+     *  even when it helps, so a filled dot would overstate. */
+    &.kind-cv-sunk,
+    &.kind-super-bb-sunk {
+      background: transparent;
+      border: 1.5px solid rgb(var(--color-info));
+    }
+  }
+
   &__axis-key {
     position: absolute;
     /* Rides the chart's top edge, clear of the score lines. The vertical
@@ -526,21 +557,23 @@
     color: rgb(var(--color-muted));
   }
 
-  /* The quiet × dismiss affordance — the toast cards' close grammar. */
+  /* The quiet × dismiss affordance — a borderless ghost: the icon alone on
+   *  the glass, no plate, with a soft wash on hover. Pinned to the card's
+   *  TOP-RIGHT corner inset to the content padding (1.05rem), its centre
+   *  riding the title/tile head row's approximate middle (the icon box is
+   *  a touch taller than the text, so the centring is visual, not exact). */
   &__close {
-    /* Pinned to the card's TOP-RIGHT corner, over the glass panel; the
-     *  content column's right inset keeps every row clear of it. */
     position: absolute;
-    top: 0.6rem;
-    right: 0.65rem;
+    top: 1.05rem;
+    right: 1.05rem;
     display: flex;
     align-items: center;
     justify-content: center;
     width: 1.55rem;
     height: 1.55rem;
     padding: 0;
-    border: 1px solid rgb(var(--color-border) / 45%);
-    border-radius: var(--radius-sm);
+    border: none;
+    border-radius: var(--radius-full);
     background: transparent;
     color: rgb(var(--color-muted));
     cursor: pointer;

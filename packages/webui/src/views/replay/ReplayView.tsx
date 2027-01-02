@@ -23,6 +23,7 @@ import { resultsPillFace, resultsWindowBody } from "@/features/replay/resultsPil
 import { useGameDetect } from "@/features/gamedetect/useGameDetect";
 import HolographicMap, { type HoloMapHandle } from "@/features/holographic/HolographicMap";
 import StaticReportModal from "@/features/replay/StaticReportModal";
+import { battleEventsOf } from "@/features/replay/battleEvents";
 import type { StaticReport } from "@/api";
 import { useGameStatusStore } from "@/stores/gameStatus";
 import { useUpdaterStore } from "@/stores/updater";
@@ -2525,9 +2526,23 @@ export default defineComponent({
     const chatMessages = ref<ChatEvent[]>([]);
     const achievements = ref<AchievementEvent[]>([]);
     const arenaPlayers = ref<ArenaPlayer[]>([]);
+
     /** The recorder's own vehicle entity id — the results modal's self view
      *  (我的战绩) anchors its identity join on it (see buildSelfStats). */
     const recorderVehicleId = ref<number | null>(null);
+    /** Notable battle events (zone captures, carrier / super-battleship
+     *  sinkings) derived from the decoded stream — shared with the AI
+     *  report's timeline so both mark the same nodes. The self side
+     *  resolves through the plots' own fallback chain (battleEventsOf's
+     *  recorderVehicleId hop covers version-drifted arena broadcasts). */
+    const battleEvents = computed(() =>
+      battleEventsOf({
+        trajectories: trajectories.value,
+        arenaPlayers: arenaPlayers.value,
+        selfTeam: arenaPlayers.value.find((p) => p.isSelf)?.teamId ?? null,
+        recorderVehicleId: recorderVehicleId.value,
+      }),
+    );
     /** Entity ids whose deathTime was inferred from the post-battle payload
      *  (ships that sank while un-spotted) — heuristics crediting kills from
      *  death-time proximity must stand down for them (shipHp.ts). */
@@ -3706,6 +3721,7 @@ export default defineComponent({
             error={staticReportError.value}
             modelMissing={staticReportModelMissing.value}
             sheet={reportSheet.value}
+            events={battleEvents.value}
             onClose={closeStaticReport}
             onSeek={jumpToReportMoment}
             onPick={(entityId) => void openStaticReport(entityId)}

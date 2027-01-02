@@ -387,7 +387,19 @@
       "more": "يحتوي تقرير الذكاء الاصطناعي الكامل على {count} نوافذ مشبوهة أخرى.",
       "pos": "في المربع {pos}",
       "tipScore": "النتيجة — أنت {self} : الخصم {enemy}",
-      "tipScoreOf": " من {win}"
+      "tipScoreOf": " من {win}",
+      "tipEventCaptureSelf": "فريقك استولى على {zone}",
+      "tipEventCaptureEnemy": "العدو استولى على {zone}",
+      "tipEventFlipSelf": "فريقك استعاد {zone}",
+      "tipEventFlipEnemy": "العدو استعاد {zone}",
+      "tipEventCvSunkSelf": "حاملة طائرات لك غرقت",
+      "tipEventCvSunkEnemy": "حاملة طائرات للعدو غرقت",
+      "tipEventSuperSunkSelf": "سفينتك الحربية الفائقة غرقت",
+      "tipEventSuperSunkEnemy": "سفينة حربية فائقة للعدو غرقت",
+      "tipEventCaptureNeutral": "تم الاستيلاء على {zone}",
+      "tipEventFlipNeutral": "تبدلت ملكية {zone}",
+      "tipEventCvSunkNeutral": "حاملة طائرات غرقت",
+      "tipEventSuperSunkNeutral": "سفينة حربية فائقة غرقت"
     },
     "dataUnavailable": "تعذّر قراءة نتيجة هذه المعركة — هنا يظهر التقييم الأساسي فقط؛ وستُولَّد المراجعة الكاملة في المعركة التالية."
   },

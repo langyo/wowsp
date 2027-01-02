@@ -387,7 +387,19 @@
       "more": "Additional suspicious windows: {count} — see the full AI battle report.",
       "pos": "at grid {pos}",
       "tipScore": "Score — you {self} : enemy {enemy}",
-      "tipScoreOf": " of {win}"
+      "tipScoreOf": " of {win}",
+      "tipEventCaptureSelf": "Your team captured {zone}",
+      "tipEventCaptureEnemy": "Enemy captured {zone}",
+      "tipEventFlipSelf": "Your team re-took {zone}",
+      "tipEventFlipEnemy": "Enemy re-took {zone}",
+      "tipEventCvSunkSelf": "Your carrier was sunk",
+      "tipEventCvSunkEnemy": "Enemy carrier sunk",
+      "tipEventSuperSunkSelf": "Your super battleship was sunk",
+      "tipEventSuperSunkEnemy": "Enemy super battleship sunk",
+      "tipEventCaptureNeutral": "{zone} was captured",
+      "tipEventFlipNeutral": "{zone} changed hands",
+      "tipEventCvSunkNeutral": "A carrier was sunk",
+      "tipEventSuperSunkNeutral": "A super battleship was sunk"
     },
     "dataUnavailable": "The battle stats couldn't be read this time — this is the basic review only; the next battle will get the full review."
   },

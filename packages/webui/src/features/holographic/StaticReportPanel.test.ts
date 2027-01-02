@@ -916,3 +916,18 @@ describe("StaticReportPanel torpedo diagnostics", () => {
     expect(card.text()).not.toMatch(/\d+%/);
   });
 });
+
+describe("battle events passthrough", () => {
+  it("forwards the events array to the timeline", () => {
+    const events = [{ t: 60, kind: "capture" as const, side: "self" as const, zone: "A" }];
+    const wrapper = mount(StaticReportPanel, {
+      props: {
+        report: sampleReport(),
+        events,
+        onPick: vi.fn(),
+      },
+    });
+    const timeline = wrapper.findComponent({ name: "ReportTimeline" });
+    expect(timeline.props("events")).toEqual(events);
+  });
+});

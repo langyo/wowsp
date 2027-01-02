@@ -13,6 +13,7 @@ import ErrorCard from "@/components/base/ErrorCard";
 import { t } from "@/i18n";
 import { useShareImage } from "@/features/share/useShareImage";
 import StaticReportPanel from "@/features/holographic/StaticReportPanel";
+import type { BattleEvent as TimelineEventMarker } from "@/features/replay/battleEvents";
 import type { ReportSheetView } from "@/features/holographic/reportSheet";
 import { useModelMissingPrompt } from "./modelMissing";
 import "./StaticReportModal.scss";
@@ -87,6 +88,13 @@ export default defineComponent({
     /** Host-resolved sheet faces (player identity, battle meta, roster ship
      *  icons) — passed straight through to the chromeless panel. */
     sheet: { type: Object as PropType<ReportSheetView | null>, default: null },
+    /** Notable battle events (zone captures, notable sinkings) shared from
+     *  the host — forwarded to the panel's timeline so it marks the same
+     *  nodes the post-battle card's axis does. Optional: absent = no row. */
+    events: {
+      type: Array as PropType<TimelineEventMarker[]>,
+      default: () => [],
+    },
   },
   emits: {
     close: () => true,
@@ -269,6 +277,7 @@ export default defineComponent({
                   ref={panelRef}
                   report={props.report}
                   sheet={props.sheet}
+                  events={props.events}
                   onSeek={(t0: number) => emit("seek", t0)}
                   onPick={(entityId: number) => emit("pick", entityId)}
                 />

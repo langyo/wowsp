@@ -423,6 +423,159 @@ describe("LiveBattleKudos", () => {
     expect(read).not.toContain(t("replay.kudos.encourage.baseline"));
   });
 
+  it("marks zone captures and notable sinkings on the events row", () => {
+    const kudos = settled(null);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 120)],
+    });
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        {
+          entityId: 7,
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 7, shipId: 10 },
+          samples: [{ time: 100, entityId: 7, vehicleId: 7, x: 100, y: 0, z: 200, yaw: 0 }],
+        },
+        {
+          kind: { creationTime: -1, entityType: 14, initialTeam: -1, controlPointIndex: 0, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 100 },
+          entityId: 100,
+          samples: [],
+          capSamples: [
+            { time: 90, value: 0 },
+            { time: 200, value: 1 },
+          ],
+        },
+        {
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 8, shipId: 3256858064 },
+          entityId: 8,
+          deathTime: 260,
+          samples: [],
+        },
+      ],
+      arenaPlayers: [
+        { entityId: 7, teamId: 0, isSelf: true, shipParamsId: 10 },
+        { entityId: 8, teamId: 1, shipParamsId: 3256858064 },
+      ],
+      selfTeam: 0,
+      recorderVehicleId: 7,
+      mapName: null,
+    };
+    const wrapper = mountCard();
+
+    const dots = wrapper.findAll(".live-kudos__axis-event");
+    // zone 100: capture(self)@90 + flip(enemy)@200; entity 8 = AirCarrier sunk@260.
+    expect(dots).toHaveLength(3);
+    expect(dots[0]!.classes()).toContain("side-self");
+    expect(dots[1]!.classes()).toContain("side-enemy");
+    expect(dots[2]!.classes()).toContain("side-enemy");
+    expect(dots[2]!.classes()).toContain("kind-cv-sunk");
+    // The hints localize per kind and side.
+    expect(dots[0]!.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipEventCaptureSelf", { zone: "A" }),
+    );
+    expect(dots[2]!.attributes("data-hint")).toBe(
+      t("replay.kudos.ai.tipEventCvSunkEnemy"),
+    );
+  });
+
+  it("reads the neutral copy when neither side can be attributed", () => {
+    // An unjoinable broadcast (no isSelf row, sink hulls unlisted) leaves
+    // the capture and both sinkings neutral: the copy must be the NEUTRAL
+    // variant — pinned against the literal en-US strings so a locale
+    // missing the key (the raw-key-path echo) can never sneak back in, and
+    // a side flip in the derivation can never pass unnoticed.
+    const kudos = settled(null);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 60)],
+    });
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        {
+          entityId: 7,
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 7, shipId: 10 },
+          samples: [],
+        },
+        {
+          entityId: 8,
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 8, shipId: 3256858064 },
+          deathTime: 260,
+          samples: [],
+        },
+        {
+          entityId: 9,
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 9, shipId: 3247388368 },
+          deathTime: 300,
+          samples: [],
+        },
+        {
+          entityId: 100,
+          kind: { creationTime: -1, entityType: 14, initialTeam: -1, controlPointIndex: undefined, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 100 },
+          capSamples: [{ time: 90, value: 0 }],
+          samples: [],
+        },
+      ],
+      arenaPlayers: [{ entityId: 7, teamId: 1, shipParamsId: 10 }],
+      selfTeam: null,
+      recorderVehicleId: null,
+      mapName: null,
+    };
+    uiLocale.value = "en-US";
+    const wrapper = mountCard();
+
+    const dots = wrapper.findAll(".live-kudos__axis-event");
+    // Battle order: zone capture @90, carrier @260, super battleship @300.
+    expect(dots).toHaveLength(3);
+    expect(dots[0]!.classes()).toContain("side-neutral");
+    expect(dots[1]!.classes()).toContain("side-neutral");
+    expect(dots[2]!.classes()).toContain("side-neutral");
+    expect(dots[0]!.attributes("data-hint")).toBe("A was captured");
+    expect(dots[1]!.attributes("data-hint")).toBe("A carrier was sunk");
+    expect(dots[2]!.attributes("data-hint")).toBe("A super battleship was sunk");
+    expect(dots[0]!.attributes("aria-label")).toBe("A was captured");
+    expect(dots[2]!.attributes("aria-label")).toBe("A super battleship was sunk");
+  });
+
+  it("raises the tip axis horizon over a late sinking", () => {
+    // Battle events ride the same axis as the tips: a carrier sunk near the
+    // decoded end must stretch the horizon (+15 s) instead of overflowing
+    // the lane (one mutation away: dropping the events loop in tipDuration).
+    const kudos = settled(null);
+    kudos.aiStatus = "ready";
+    kudos.aiSummary = aiSummaryOf({
+      tips: [momentOf("missedOpportunity", 30)],
+    });
+    const self = useLiveSelfStore();
+    self.track = {
+      trajectories: [
+        {
+          entityId: 8,
+          kind: { creationTime: -1, entityType: 2, initialX: 0, initialY: 0, initialZ: 0, vehicleId: 8, shipId: 3256858064 },
+          deathTime: 275,
+          samples: [],
+        },
+      ],
+      arenaPlayers: [
+        { entityId: 1, teamId: 0, isSelf: true, shipParamsId: 10 },
+        { entityId: 8, teamId: 1, shipParamsId: 3256858064 },
+      ],
+      selfTeam: 0,
+      recorderVehicleId: 1,
+      mapName: null,
+    };
+    const wrapper = mountCard();
+
+    // No battleTime in this harness: the sink's own bound (275 + 15 = 290)
+    // is the horizon; the dot sits inside the lane and the ruler labels it.
+    const dot = wrapper.findAll(".live-kudos__axis-event")[0]!;
+    const frac = Number.parseFloat((dot.element as HTMLElement).style.left);
+    expect(frac).toBeCloseTo(timelineFrac(275, 290), 0);
+    expect(frac).toBeLessThan(100);
+    expect(wrapper.findAll(".live-kudos__axis-tick").at(-1)!.text()).toBe("04:50");
+  });
+
   it("keeps a neutral card untitled even when its self row did not join", () => {
     // A baseline exists but the results' own row failed to join: the review
     // is neutral — still untitled and lead-less, with the unjoined figures

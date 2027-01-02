@@ -66,6 +66,7 @@ import type {
 } from "@/api";
 import ReportPlayerPicker from "./ReportPlayerPicker";
 import ReportTimeline from "./ReportTimeline";
+import type { BattleEvent as TimelineEventMarker } from "@/features/replay/battleEvents";
 import { formatClock, formatDuration, formatHp, pct } from "./reportFormat";
 import type { ReportSheetView } from "./reportSheet";
 import "./StaticReportPanel.scss";
@@ -283,6 +284,11 @@ const ReportSheetBody = defineComponent({
     /** Host-resolved identity/meta/roster faces (avatar, clan, ship icon,
      *  map/mode/start/hash). Null renders the plain report (tests, dev). */
     sheet: { type: Object as PropType<ReportSheetView | null>, default: null },
+    /** Shared battle-event dots — see the main panel's `events` prop. */
+    events: {
+      type: Array as PropType<TimelineEventMarker[]>,
+      default: () => [],
+    },
     /** Export mode: static annotation band, inert tags, no dropdown chrome,
      *  watermark footer. Always false on the live window. */
     capturing: { type: Boolean, default: false },
@@ -545,6 +551,7 @@ const ReportSheetBody = defineComponent({
         <ReportTimeline
           report={props.report}
           capturing={props.capturing}
+          events={props.events}
           onSeek={props.onSeek ?? undefined}
         />
 
@@ -574,6 +581,13 @@ export default defineComponent({
   name: "StaticReportPanel",
   props: {
     report: { type: Object as PropType<StaticReport>, required: true },
+    /** Notable battle events shared from the host (same derivation as the
+     *  post-battle card's axis — battleEvents.ts), rendered as dots under
+     *  the keyframe lane. Optional: absent = no event row. */
+    events: {
+      type: Array as PropType<TimelineEventMarker[]>,
+      default: () => [],
+    },
     /** Keyframe pick (battle-time seek + camera focus); optional — the
      * modal forwards the timeline's jump through to its host. */
     onSeek: { type: Function as PropType<(t: number) => void>, default: null },
@@ -651,6 +665,7 @@ export default defineComponent({
         <HkScrollContainer class="static-report-panel__scroll">
           <div ref={exportRootRef} class="static-report-panel__export-root">
             <ReportSheetBody
+              events={props.events}
               report={props.report}
               sheet={props.sheet}
               capturing={false}
@@ -694,6 +709,7 @@ export default defineComponent({
                   class="static-report-panel__export-root"
                 >
                   <ReportSheetBody
+                    events={props.events}
                     report={props.report}
                     sheet={props.sheet}
                     capturing={true}

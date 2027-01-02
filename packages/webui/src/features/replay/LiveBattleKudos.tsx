@@ -60,6 +60,7 @@ import {
   type BattleReview,
   type KudosBaseline,
 } from "./battleKudos";
+import { battleEventHint } from "./battleEventHints";
 import type { AiReviewSummary } from "./reviewAi";
 import type { TipPlot } from "./tipTracks";
 import LiveKudosTipMap from "./LiveKudosTipMap";
@@ -555,6 +556,27 @@ export default defineComponent({
                       />
                     ))}
                   </div>
+                  {/* Notable battle events (zone captures, notable sinkings):
+                      dots on their own row, data-hint carries the story. */}
+                  {kudos.battleEvents.length > 0 ? (
+                    <div class="live-kudos__axis-events">
+                      {kudos.battleEvents.map((e, i) => (
+                        <span
+                          key={`ev-${i}-${e.t}-${e.kind}`}
+                          class={[
+                            "live-kudos__axis-event",
+                            `side-${e.side}`,
+                            `kind-${e.kind}`,
+                          ]}
+                          style={{
+                            left: `${timelineFrac(e.t, kudos.tipDuration)}%`,
+                          }}
+                          data-hint={battleEventHint(e)}
+                          aria-label={battleEventHint(e)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ) : (
