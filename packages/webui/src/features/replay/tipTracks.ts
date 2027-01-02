@@ -94,6 +94,25 @@ export function gridCellOf(
   return String.fromCharCode(65 + col) + String(row + 1);
 }
 
+/** The recorder's team slot off a track source, by the SAME fallback chain
+ *  the plots use: the explicit side first, then the arena broadcast's
+ *  `isSelf` row, then the recorder-vehicle id's roster row. Exported so the
+ *  card's score chart colors the own side with the exact same attribution
+ *  the plots draw (2027-01-02 review: two resolvers drifted into muted
+ *  lines next to a colored score row). */
+export function selfTeamOf(source: ReplayTrackSource): number | null {
+  let selfTeam = source.selfTeam ?? null;
+  for (const p of source.arenaPlayers ?? []) {
+    if (p.isSelf && selfTeam == null) selfTeam = p.teamId;
+  }
+  const selfEntity = source.recorderVehicleId ?? null;
+  if (selfTeam == null && selfEntity != null) {
+    const own = (source.arenaPlayers ?? []).find((q) => q.entityId === selfEntity);
+    if (own) selfTeam = own.teamId;
+  }
+  return selfTeam;
+}
+
 /** Strip the "spaces/" prefix the map packet may carry — the id both
  *  baked indexes key on. Exported for vitest. */
 export function mapSpaceIdOf(mapName: string | null | undefined): string | null {
@@ -163,19 +182,11 @@ export function tipTrackPlots(
   if (!source || tips.length === 0) return null;
   const selfEntity = source.recorderVehicleId ?? null;
   // Roster side table: the arena broadcast is authoritative (it also
-  // carries isSelf).
+  // carries isSelf). The self-team resolution is the SHARED helper so the
+  // score chart colors the same sides the plots draw.
   const sideByEntity = new Map<number, TipTrack["side"]>();
   const typeByEntity = new Map<number, string>();
-  let selfTeam: number | null = source.selfTeam ?? null;
-  for (const p of source.arenaPlayers ?? []) {
-    if (p.isSelf && selfTeam == null) selfTeam = p.teamId;
-  }
-  // The recorder's own roster entry also pins the self team when the
-  // stream carries no explicit side and no isSelf flag.
-  if (selfTeam == null && selfEntity != null) {
-    const own = (source.arenaPlayers ?? []).find((q) => q.entityId === selfEntity);
-    if (own) selfTeam = own.teamId;
-  }
+  const selfTeam = selfTeamOf(source);
   for (const p of source.arenaPlayers ?? []) {
     const side: TipTrack["side"] =
       p.isSelf === true || (selfEntity != null && p.entityId === selfEntity)

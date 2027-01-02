@@ -234,6 +234,10 @@ no network, no new privacy surface.
      a shot was recorded;
    - `weakWindow`: a stretch where the model's instant score was low.
    `damageRealized` and `strongWindow` are never "problems".
+   Weak windows inside the FIRST MINUTE are dropped too: at battle start
+   every hull is still leaving port, so a movement-model "low score" there
+   is spawn transit, not a misplay (fire categories keep no grace — a
+   forced shot needs an actually fired shot).
 3. Ordering: category priority (missed opportunity > forced shot > weak
    window), then the backend selection weight descending within a category;
    at most **3** tips are shown, finally sorted by battle time ascending. Any
@@ -285,12 +289,18 @@ trajectories — the card shows WHERE, never prose advice:
 - Plot payloads are pure data (no i18n, no Vue); every slicing rule is
   pinned in `tipTracks.test.ts`.
 
-Below the situation cards sits the AI report's own editor-style TIP AXIS
-(the same ruler + keyframe-diamond grammar as `ReportTimeline`, at card
-scale): a horizontal time ruler over the battle horizon, one tone-colored
-keyframe diamond per flagged moment, and a leader line from each situation
-card down to its keyframe. The disclaimer footer is gone (2027-01-01
-review) — the axis replaces it. Each situation card also prints both
+Below the situation cards sits the AI report's own ANALYSIS CHART (the
+same ruler + keyframe-diamond + score-track grammar as `ReportTimeline`,
+at card scale), spanning exactly the situation cards' outer edges (a
+single-card battle spans that card):
+the BattleLogic team-score timeline drawn as two lines (own side in the
+success ink, enemy in the error ink) over the battle horizon, one
+tone-colored keyframe diamond per flagged moment riding the chart's top
+edge, and a leader line from each situation card down to its diamond —
+so every tip reads against how the score was evolving. When the recorder's
+team cannot be attributed (no isSelf / recorder-vehicle join), both lines
+degrade to a muted ink instead of guessing sides. The disclaimer
+footer is gone (2027-01-01 review) — the chart replaces it. Each situation card also prints both
 teams' score AT the flagged moment above the map (own side in the success
 ink, enemy in the error ink, the ceiling muted — "735 : 607 / 1000"),
 resolved from the decoded BattleLogic score timeline (pinned to client

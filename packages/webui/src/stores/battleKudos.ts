@@ -67,7 +67,7 @@ import { expectedPrFromTotals } from "@/components/playtime/prTrend";
 import { prProxyFromWinrate } from "@/utils/shipStatsScope";
 import { isModelPackMissing } from "@/features/replay/modelMissing";
 import { summarizeReviewReport, type AiReviewSummary } from "@/features/replay/reviewAi";
-import { mapSpaceIdOf, tipTrackPlots, type TipPlot } from "@/features/replay/tipTracks";
+import { mapSpaceIdOf, selfTeamOf, tipTrackPlots, type TipPlot } from "@/features/replay/tipTracks";
 import { loadMapBounds, loadMapMinimapImage, type MapBounds } from "@/features/holographic/modelLoader";
 import { useCapabilitiesStore } from "@/stores/capabilities";
 import { useLiveSelfStore } from "@/stores/liveSelf";
@@ -562,6 +562,19 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     return tipTrackPlots(self.track, tips, mapBounds.value);
   });
 
+  /** The raw team-score timeline behind the tip axis's line chart (see
+   *  `ReplayStream.score_events`): both teams' running score over battle
+   *  time, plus the recorder's team slot and the mode's ceiling so the
+   *  chart can color the own side and scale the axis. Display-only. */
+  const tipScoreSeries = computed(() => ({
+    events: self.track?.scoreEvents ?? null,
+    // The SAME attribution the plots draw (isSelf / recorder-vehicle
+    // fallbacks included) — the chart's own-side ink must never disagree
+    // with the score row beside it.
+    selfTeam: self.track ? selfTeamOf(self.track) : null,
+    winScore: self.track?.teamWinScore ?? null,
+  }));
+
   /** The tip axis's battle horizon (seconds): the settled model's furthest
    *  decoded second, raised over every tip (a report that flags near the
    *  end must not clip the lane) and floored at one minute. Display-only. */
@@ -583,6 +596,7 @@ export const useBattleKudosStore = defineStore("battleKudos", () => {
     aiUnavailable,
     tipPlots,
     tipDuration,
+    tipScoreSeries,
     mapArt,
     dismissed,
     arm,

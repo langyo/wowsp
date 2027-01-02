@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { StaticMoment, StaticReport } from "@/api";
-import { REVIEW_MAX_TIPS, summarizeReviewReport } from "./reviewAi";
+import { REVIEW_MAX_TIPS, WEAK_WINDOW_GRACE_S, summarizeReviewReport } from "./reviewAi";
 
 function moment(
   category: StaticMoment["category"],
@@ -95,6 +95,35 @@ function report(opts: {
 }
 
 describe("summarizeReviewReport", () => {
+  it("drops weak windows inside the first-minute grace, keeps later ones and fire categories", () => {
+    // MUT:spawn-grace — at battle start every hull is still leaving port, so
+    // a weakWindow at 00:37 is spawn transit, not a misplay; the same window
+    // at the grace boundary is real evidence, and fire categories never take
+    // the grace (a forced shot needs an actually fired shot).
+    const summary = summarizeReviewReport(
+      report({
+        moments: [
+          moment("weakWindow", 37, 3),
+          moment("weakWindow", WEAK_WINDOW_GRACE_S - 1, 3),
+          moment("weakWindow", WEAK_WINDOW_GRACE_S, 2),
+          moment("weakWindow", 300, 2),
+          moment("forcedShot", 40, 3),
+          moment("missedOpportunity", 45, 3),
+        ],
+      }),
+    )!;
+
+    const shown = summary.tips.map((m) => `${m.category}@${m.t}`);
+    expect(shown).toContain(`forcedShot@40`);
+    expect(shown).toContain(`missedOpportunity@45`);
+    expect(shown).toContain(`weakWindow@${WEAK_WINDOW_GRACE_S}`);
+    expect(shown).not.toContain("weakWindow@300");
+    expect(shown.some((s) => s.startsWith("weakWindow@3"))).toBe(false);
+    // The folded count is computed AFTER the grace filter: the only dropped
+    // candidate beyond the budget is the later weak window.
+    expect(summary.moreTips).toBe(1);
+  });
+
   it("takes the recorder's score, coverage and component scores", () => {
     const out = summarizeReviewReport(report({ coverage: 0.8, wholeGame: 0.72 }));
     expect(out).not.toBeNull();

@@ -274,15 +274,57 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 0 0.45rem;
-    max-width: 42rem;
-    width: 100%;
-    margin-inline: auto;
+    /* Horizontal placement is MEASURED (see measureLines in the component):
+     * the axis spans exactly the situation cards' outer edges, so the chart reads
+     * as one body with the cards above it. */
   }
 
   &__axis-ruler {
     position: relative;
     height: 1.05rem;
+  }
+
+  /* The score line chart body: both teams' running score over the battle
+   *  horizon, the AI report's own track grammar at card scale. The
+   *  non-scaling strokes keep the lines 2px under the stretch mapping. */
+  &__axis-body {
+    position: relative;
+    height: 3.5rem;
+  }
+
+  &__axis-chart {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-bottom: 1px solid rgb(var(--color-border) / 55%);
+  }
+
+  &__axis-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    opacity: 0.75;
+
+    &.self { stroke: rgb(var(--color-success)); }
+    &.enemy { stroke: rgb(var(--color-error)); }
+    &.muted { stroke: rgb(var(--color-muted)); }
+  }
+
+  /* Single-event teams draw a dot instead of a line (an SVG polyline needs
+   *  2+ points). Positioned as a plain span OUTSIDE the stretched SVG so
+   *  the dot stays a circle under the non-uniform mapping. */
+  &__axis-dot {
+    position: absolute;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+
+    &.self { background: rgb(var(--color-success)); }
+    &.enemy { background: rgb(var(--color-error)); }
+    &.muted { background: rgb(var(--color-muted)); }
   }
 
   &__axis-tick {
@@ -295,27 +337,18 @@
     white-space: nowrap;
   }
 
-  &__axis-lane {
-    position: relative;
-    height: 0.7rem;
-
-    /* The lane hairline. */
-    &::before {
-      content: "";
-      position: absolute;
-      inset: 50% 0 auto;
-      border-top: 1px solid rgb(var(--color-border) / 60%);
-    }
-  }
-
   &__axis-key {
     position: absolute;
-    top: 50%;
+    /* Rides the chart's top edge, clear of the score lines. The vertical
+     *  centre is set INLINE by the component (AXIS_KEY_CENTER_Y) — the one
+     *  source of truth the leader lines also read. */
     width: 0.45rem;
     height: 0.45rem;
     /* The keyframe diamond: the rotated square the AI report's lane uses. */
     transform: translate(-50%, -50%) rotate(45deg);
     border-radius: 1px;
+    /* A card-colored rim keeps the diamond readable over the score lines. */
+    box-shadow: 0 0 0 2px rgb(var(--color-bg) / 65%);
 
     &.tone-bad { background: rgb(var(--color-error)); }
     &.tone-warn { background: rgb(var(--color-warning)); }
